@@ -35,6 +35,8 @@
   /* ---- 交叉取值卡片 ---- */
   .xcard { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:12px; min-width:0; }
   .xtop { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .xtitle { flex:1; min-width:0; }
+  .xall { color:var(--accent, #58a6ff); font-size:13px; text-decoration:none; white-space:nowrap; }
   .xtitle { font-weight:700; font-size:16px; }
   .xtitle small { font-weight:400; color:var(--muted); font-size:12px; margin-left:6px; white-space:nowrap; }
   .xtop select { background:var(--panel2, var(--bg)); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:5px 8px; font-size:14px; }
@@ -95,6 +97,7 @@
   <section class="xcard" id="xcard" aria-label="交叉取值">
     <div class="xtop">
       <span class="xtitle">交叉取值<small id="xInst">--</small></span>
+      <a href="cross.html" class="xall">看全部 →</a>
       <select id="xBar" aria-label="取值週期">
         <option value="30m">30 分</option><option value="1H">1 小時</option><option value="2H">2 小時</option>
         <option value="4H">4 小時</option><option value="6H">6 小時</option><option value="12H">12 小時</option><option value="1D">日線</option>
