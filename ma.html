@@ -60,6 +60,41 @@
   canvas { width:100%; height:300px; display:block; background:var(--panel); border:1px solid var(--line); border-radius:12px; touch-action: pan-y; cursor:crosshair; }
   footer { font-size:12px; color:var(--muted); text-align:center; }
   .err { color:var(--down); }
+  .ma-edit { border-top:1px solid var(--line); padding-top:12px; }
+  .ma-edit summary { list-style:none; display:flex; align-items:center; gap:10px; cursor:pointer; }
+  .ma-edit summary::-webkit-details-marker { display:none; }
+  .field-label { font-size:12px; color:var(--muted); letter-spacing:.3px; flex:none; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; flex:1; min-width:0; }
+  .chips span { font-size:12px; padding:2px 8px; border-radius:999px; background:var(--panel2); border:1px solid var(--line); white-space:nowrap; }
+  .chips span.off { opacity:.4; text-decoration:line-through; }
+  .edit-link { color:var(--accent); font-size:14px; flex:none; }
+  .ma-edit[open] .edit-link::after { content:"完成"; } .ma-edit[open] .edit-link { font-size:0; }
+  .ma-edit[open] .edit-link::after { font-size:14px; }
+  .ma-body { display:flex; flex-direction:column; gap:8px; margin-top:12px; }
+  /* ---- 交叉取值卡片 ---- */
+  .xcard { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:12px; min-width:0; }
+  .xtop { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .xtitle { font-weight:700; font-size:16px; }
+  .xtitle small { font-weight:400; color:var(--muted); font-size:12px; margin-left:6px; white-space:nowrap; }
+  .xtop select { background:var(--panel2, var(--bg)); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:5px 8px; font-size:14px; }
+  .xgrid { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+  .xitem { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:3px; min-width:0; }
+  .xpair { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; }
+  .xpair i { width:10px; height:3px; border-radius:2px; display:inline-block; flex:none; }
+  .xval { font: 700 22px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .xmeta { font-size:12px; color:var(--muted); line-height:1.5; }
+  .xtag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:999px; margin-right:4px; font-weight:600; }
+  .xtag.up { color:var(--up); background: color-mix(in srgb, var(--up) 16%, transparent); }
+  .xtag.down { color:var(--down); background: color-mix(in srgb, var(--down) 16%, transparent); }
+  .xnote { font-size:12px; color:#d29922; line-height:1.5; }
+  .xcard details summary { font-size:13px; color:var(--accent, #58a6ff); cursor:pointer; }
+  .xhist { width:100%; border-collapse:collapse; font-size:12px; margin-top:8px; font-variant-numeric:tabular-nums; }
+  .xhist th { text-align:left; color:var(--muted); font-weight:500; padding:4px 4px; border-bottom:1px solid var(--line); }
+  .xhist td { padding:6px 4px; border-top:1px solid var(--line); white-space:nowrap; }
+  .xhist td.num { text-align:right; font-family: ui-monospace, Menlo, monospace; }
+  .xhist tr.skip td { color:var(--muted); }
+  .xrule { font-size:12px; color:var(--muted); line-height:1.6; margin-top:6px; }
+  @media (max-width: 360px) { .xgrid { grid-template-columns: 1fr; } }
   @media (max-width: 380px) { .row2 { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -70,15 +105,37 @@
     <a href="index.html">← 即時行情</a>
   </header>
 
+  <section class="xcard" id="xcard" aria-label="交叉取值">
+    <div class="xtop">
+      <span class="xtitle">交叉取值<small id="xInst">--</small></span>
+      <select id="xBar" aria-label="取值週期">
+        <option value="30m">30 分</option><option value="1H">1 小時</option><option value="2H">2 小時</option>
+        <option value="4H">4 小時</option><option value="6H">6 小時</option><option value="12H">12 小時</option><option value="1D">日線</option>
+      </select>
+    </div>
+    <div class="xgrid" id="xGrid"><div class="xmeta">讀取中…</div></div>
+    <details>
+      <summary>最近的交叉紀錄與規則</summary>
+      <table class="xhist" id="xHist"></table>
+      <div class="xrule">
+        取值規則（最新價、已收盤 K 線）：<br>
+        ① MA90 在兩條線之上，且發生黃金交叉（短線由下往上穿）→ 取交叉後第一根 K 線的長線值（此時長線 &lt; 短線）。<br>
+        ② MA90 在兩條線之下，且發生死亡交叉（短線由上往下穿）→ 取交叉後第一根 K 線的長線值（此時長線 &gt; 短線）。<br>
+        其他交叉（MA90 夾在中間，或方向不符）不取值。MA7×MA15 取 MA15；MA15×MA30 取 MA30。
+      </div>
+    </details>
+    <div class="xmeta" id="xStatus"></div>
+  </section>
+
   <section class="card" aria-label="查詢設定">
     <div class="row2">
-      <label class="field"><span>商品</span>
-        <input type="text" id="inst" list="instList" autocapitalize="characters" spellcheck="false">
-        <datalist id="instList">
-          <option value="BTC-USDT">現貨</option><option value="BTC-USDT-SWAP">永續合約</option>
-          <option value="ETH-USDT">現貨</option><option value="ETH-USDT-SWAP">永續合約</option>
-          <option value="SOL-USDT">現貨</option><option value="SOL-USDT-SWAP">永續合約</option>
-        </datalist>
+      <label class="field"><span>交易對</span>
+        <select id="coin">
+          <option value="BTC">BTC / USDT</option><option value="ETH">ETH / USDT</option><option value="SOL">SOL / USDT</option>
+          <option value="XRP">XRP / USDT</option><option value="DOGE">DOGE / USDT</option><option value="BNB">BNB / USDT</option>
+          <option value="ADA">ADA / USDT</option><option value="TON">TON / USDT</option><option value="LTC">LTC / USDT</option>
+          <option value="TRX">TRX / USDT</option><option value="__custom">其他（自行輸入）</option>
+        </select>
       </label>
       <label class="field"><span>週期</span>
         <select id="bar">
@@ -88,6 +145,14 @@
           <option value="12H">12 小時</option><option value="1D">日線</option><option value="1W">週線</option>
         </select>
       </label>
+    </div>
+
+    <input type="text" id="inst" autocapitalize="characters" spellcheck="false" placeholder="輸入 OKX 代號，例如 PEPE-USDT" aria-label="自訂交易對" hidden>
+
+    <div class="field"><span>市場</span>
+      <div class="seg" id="market" role="group" aria-label="市場">
+        <button data-v="spot">現貨</button><button data-v="swap">永續合約</button>
+      </div>
     </div>
 
     <div class="field"><span>價格類型</span>
@@ -112,13 +177,17 @@
       <span class="hint" id="calcHint"></span>
     </label>
 
-    <div class="field"><span>平滑線（勾選顯示，可改週期、類型、顏色）</span>
-      <div class="ma-list" id="maList"></div>
-      <div class="btns">
-        <button class="btn" id="addMa">＋ 新增一條</button>
-        <button class="btn" id="resetMa">恢復 MA7/15/30/60/90</button>
+    <details class="ma-edit" id="maEdit">
+      <summary><span class="field-label">平滑線</span><span class="chips" id="maChips"></span><span class="edit-link">修改</span></summary>
+      <div class="ma-body">
+        <span class="hint">勾選顯示，可改週期、類型、顏色。設定會同步到即時行情頁。</span>
+        <div class="ma-list" id="maList"></div>
+        <div class="btns">
+          <button class="btn" id="addMa">＋ 新增一條</button>
+          <button class="btn" id="resetMa">恢復 MA7/15/30/60/90</button>
+        </div>
       </div>
-    </div>
+    </details>
 
     <button class="btn primary" id="go">查詢</button>
     <div class="hint" id="msg" role="status">如果按了查詢沒有反應，代表這個 App 的預覽不允許連網，請用手機瀏覽器（Chrome / Safari）開啟此檔案。</div>
@@ -160,6 +229,9 @@ let S = Object.assign({
   inst: "BTC-USDT", bar: "15m", source: "last", timeMode: "live", at: null, calc: "chart",
   mas: DEFAULT_MAS,
 }, store.get("maTool", {}));
+// 平滑線與交易對：與即時行情頁共用
+S.mas = store.get("maLines", S.mas);
+try { const sharedInst = localStorage.getItem("inst"); if (sharedInst) S.inst = sharedInst; } catch {}
 let data = null, timer = null, busy = false;
 
 // ---------- 時間工具（固定台灣時間） ----------
@@ -337,6 +409,8 @@ function drawChart() {
     }
     ctx.stroke();
   });
+  // 交叉取值水平線
+  XC.drawLevels(ctx, y, min - pad, max + pad, L, W - R);
   // 時間軸
   ctx.fillStyle = "#8b949e"; ctx.textAlign = "center";
   [start, start + Math.floor(N / 2), candles.length - 1].forEach(i => {
@@ -355,6 +429,117 @@ $("chart").addEventListener("click", e => {
   S.timeMode = "at"; S.at = c.ts; if (S.calc === "instant") S.calc = "chart";
   syncUI(); save(); query();
 });
+
+// ================= 交叉取值（兩個頁面共用同一段程式） =================
+const XC = (() => {
+  const XAPI = "https://www.okx.com/api/v5/market";
+  const RULES = [[7, 15], [15, 30]];
+  const DEF_COLOR = { 15: "#58a6ff", 30: "#d2a8ff" };
+  const xs = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } },
+               set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+  let bar = xs.get("xBar", "2H"), result = null, getInst = () => "BTC-USDT", onUpdate = () => {};
+  const tw = ms => { const s = new Date(ms + 8 * 3600e3).toISOString(); return `${s.slice(5, 7)}/${s.slice(8, 10)} ${s.slice(11, 16)}`; };
+  const esc = s => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  function colorOf(p) {
+    try { const l = JSON.parse(localStorage.getItem("maLines") || "[]").find(m => m.period === p && m.type !== "EMA"); if (l) return l.color; } catch {}
+    return DEF_COLOR[p];
+  }
+  // 依規則找出所有交叉事件（closes 為已收盤 K 線，由舊到新）
+  function compute(candles) {
+    const cl = candles.map(c => c.c), M = {};
+    for (const p of [7, 15, 30, 90]) M[p] = sma(cl, p);
+    return RULES.map(([a, b]) => {
+      const A = M[a], B = M[b], T = M[90], events = [];
+      for (let i = 1; i < cl.length; i++) {
+        if ([A[i - 1], B[i - 1], A[i], B[i], T[i]].some(v => v == null)) continue;
+        const d0 = A[i - 1] - B[i - 1], d1 = A[i] - B[i];
+        const golden = d0 <= 0 && d1 > 0, death = d0 >= 0 && d1 < 0;
+        if (!golden && !death) continue;
+        let rule = null;
+        if (golden && T[i] > Math.max(A[i], B[i])) rule = 1;        // MA90 在上 + 黃金交叉
+        else if (death && T[i] < Math.min(A[i], B[i])) rule = 2;    // MA90 在下 + 死亡交叉
+        events.push({ ts: candles[i].ts, golden, rule, value: B[i], short: A[i], ma90: T[i], gap: Math.abs(d1) });
+      }
+      const valid = events.filter(e => e.rule);
+      return { a, b, events, latest: valid.at(-1) || null, lastEvent: events.at(-1) || null, color: colorOf(b) };
+    });
+  }
+  function render() {
+    const inst = getInst();
+    $("xInst").textContent = `${inst} · ${bar}`;
+    $("xBar").value = bar;
+    if (!result) return;
+    const px = result.price;
+    $("xGrid").innerHTML = result.pairs.map(r => {
+      const L = r.latest;
+      let body;
+      if (!L) body = `<div class="xval">--</div><div class="xmeta">這段期間沒有符合規則的交叉</div>`;
+      else {
+        const d = digits(L.value), dist = (px - L.value) / L.value * 100;
+        body = `<div class="xval">${fmt(L.value, d)}</div>
+          <div class="xmeta"><span class="xtag ${L.golden ? "up" : "down"}">${L.golden ? "黃金交叉" : "死亡交叉"}</span>${tw(L.ts)}<br>
+          MA90 在${L.rule === 1 ? "上" : "下"} · 兩線差 ${fmt(L.gap, d)}<br>現價${dist >= 0 ? "高於" : "低於"}取值 ${Math.abs(dist).toFixed(2)}%</div>`;
+      }
+      const E = r.lastEvent;
+      const note = E && E !== L ? `<div class="xnote">之後 ${tw(E.ts)} ${E.golden ? "黃金" : "死亡"}交叉，${E.ma90 > Math.max(E.short, E.value) ? "MA90 在上" : E.ma90 < Math.min(E.short, E.value) ? "MA90 在下" : "MA90 在中間"}，方向不符規則，不取值</div>` : "";
+      return `<div class="xitem"><div class="xpair"><i style="background:${esc(r.color)}"></i>MA${r.a}×MA${r.b} 取 MA${r.b}</div>${body}${note}</div>`;
+    }).join("");
+    const rows = result.pairs.flatMap(r => r.events.map(e => ({ ...e, pair: `${r.a}×${r.b}`, b: r.b })))
+      .sort((p, q) => q.ts - p.ts).slice(0, 12);
+    $("xHist").innerHTML = `<tr><th>時間</th><th>線</th><th>交叉</th><th>MA90</th><th style="text-align:right">取值</th></tr>` +
+      rows.map(e => `<tr class="${e.rule ? "" : "skip"}"><td>${tw(e.ts)}</td><td>${e.pair}</td><td class="${e.golden ? "up" : "down"}">${e.golden ? "黃金" : "死亡"}</td>
+        <td>${e.ma90 > Math.max(e.short, e.value) ? "在上" : e.ma90 < Math.min(e.short, e.value) ? "在下" : "中間"}</td>
+        <td class="num">${e.rule ? "MA" + e.b + " " + fmt(e.value, digits(e.value)) : "不取值"}</td></tr>`).join("");
+  }
+  async function refresh() {
+    const inst = getInst();
+    try {
+      const r = await fetch(`${XAPI}/candles?instId=${encodeURIComponent(inst)}&bar=${bar}&limit=300`, { cache: "no-store" });
+      const j = await r.json();
+      if (j.code !== "0") throw new Error(j.msg || "OKX 錯誤");
+      const all = j.data.reverse().map(r => ({ ts: +r[0], c: +r[4], confirm: r[8] === "1" }));
+      const closed = all.filter(c => c.confirm);
+      result = { inst, bar, price: all.at(-1).c, pairs: compute(closed) };
+      render(); onUpdate();
+      $("xStatus").textContent = `以已收盤 K 線計算 · ${new Date().toLocaleTimeString("zh-TW", { hour12: false })} 更新`;
+      $("xStatus").className = "xmeta";
+    } catch (e) {
+      $("xStatus").textContent = e instanceof TypeError ? "無法連線 OKX，稍後自動重試" : `讀取失敗：${e.message}`;
+      $("xStatus").className = "xmeta err";
+    }
+  }
+  // 在 K 線圖上畫取值水平虛線；超出圖表範圍時在上緣或下緣標示
+  function drawLevels(ctx, y, lo, hi, x0, x1) {
+    if (!result || result.inst !== getInst()) return;
+    ctx.save(); ctx.font = "11px ui-monospace, Menlo, monospace"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
+    result.pairs.forEach((r, k) => {
+      if (!r.latest) return;
+      const v = r.latest.value, text = `${bar} MA${r.b}取值 ${fmt(v, digits(v))}`;
+      const w = ctx.measureText(text).width + 10;
+      let yy, label = text;
+      if (v >= lo && v <= hi) {
+        yy = y(v);
+        ctx.strokeStyle = r.color; ctx.lineWidth = 1.2; ctx.setLineDash([6, 4]);
+        ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x1, yy); ctx.stroke(); ctx.setLineDash([]);
+      } else {
+        const above = v > hi; label = (above ? "↑ " : "↓ ") + text;
+        yy = above ? y(hi) + 10 + k * 18 : y(lo) - 10 - k * 18;
+      }
+      const lx = x0 + 4 + k * 0;
+      ctx.fillStyle = "rgba(13,17,23,0.85)"; ctx.fillRect(lx, yy - 8, w + (label === text ? 0 : 14), 16);
+      ctx.fillStyle = r.color; ctx.fillText(label, lx + 5, yy);
+    });
+    ctx.restore();
+  }
+  function init(opts) {
+    getInst = opts.getInst; onUpdate = opts.onUpdate || onUpdate;
+    $("xBar").value = bar;
+    $("xBar").addEventListener("change", e => { bar = e.target.value; xs.set("xBar", bar); result = null; render(); refresh(); });
+    render(); refresh();
+    setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+  }
+  return { init, refresh, drawLevels, get result() { return result; } };
+})();
 
 // ---------- 設定 UI ----------
 function renderMaList() {
@@ -405,6 +590,11 @@ $("go").onclick = query;
 
 function syncUI() {
   $("inst").value = S.inst; $("bar").value = S.bar; $("calc").value = S.calc;
+  const pi = parseInst(S.inst);
+  if (pi) { $("coin").value = pi.coin; $("inst").hidden = true; }
+  else { $("coin").value = "__custom"; $("inst").hidden = false; }
+  const isSwap = /-SWAP$/.test(S.inst);
+  document.querySelectorAll("#market button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.v === "swap") === isSwap));
   document.querySelectorAll("#source button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.source));
   document.querySelectorAll("#timeMode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.timeMode));
   $("at").hidden = S.timeMode !== "at";
@@ -413,7 +603,39 @@ function syncUI() {
   clearInterval(timer);
   if (S.timeMode === "live") timer = setInterval(() => !document.hidden && query(), 5000);
 }
-function save() { store.set("maTool", S); }
+let lastXInst = null;
+function save() {
+  if (lastXInst !== null && lastXInst !== S.inst) setTimeout(() => XC.refresh());
+  lastXInst = S.inst;
+  store.set("maTool", S); store.set("maLines", S.mas);
+  try { localStorage.setItem("inst", S.inst); } catch {}
+  renderChips();
+}
+function renderChips() {
+  $("maChips").innerHTML = S.mas.map(m =>
+    `<span class="${m.on ? "" : "off"}" style="color:${m.color}">${m.type === "EMA" ? "EMA" : "MA"}${m.period}</span>`).join("");
+}
+const COINS = ["BTC","ETH","SOL","XRP","DOGE","BNB","ADA","TON","LTC","TRX"];
+function parseInst(inst) {
+  const m = inst.match(/^([A-Z0-9]+)-USDT(-SWAP)?$/);
+  return m && COINS.includes(m[1]) ? { coin: m[1], swap: !!m[2] } : null;
+}
+function setInstFromPicker() {
+  const coin = $("coin").value;
+  const swap = document.querySelector('#market button[aria-pressed="true"]')?.dataset.v === "swap";
+  if (coin === "__custom") return;
+  S.inst = `${coin}-USDT${swap ? "-SWAP" : ""}`;
+}
+$("coin").addEventListener("change", () => {
+  if ($("coin").value === "__custom") { $("inst").hidden = false; $("inst").focus(); return; }
+  setInstFromPicker(); syncUI(); save(); query();
+});
+$("market").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const p = parseInst(S.inst) || { coin: S.inst.split("-")[0] };
+  S.inst = `${p.coin}-USDT${b.dataset.v === "swap" ? "-SWAP" : ""}`;
+  syncUI(); save(); query();
+});
 
 // 支援網址參數，例如 ma.html?inst=BTC-USDT&bar=15m&at=2026-12-02T19:48&source=mark
 (() => {
@@ -426,7 +648,8 @@ function save() { store.set("maTool", S); }
   if (q.get("ma")) S.mas = q.get("ma").split(",").map((p, i) => ({ on: true, period: +p, type: "SMA", color: PALETTE[i % PALETTE.length] }));
 })();
 
-renderMaList(); syncUI(); query();
+renderMaList(); renderChips(); syncUI(); query();
+XC.init({ getInst: () => S.inst, onUpdate: () => data && drawChart() });
 window.addEventListener("resize", () => data && drawChart());
 </script>
 </body>
