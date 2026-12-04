@@ -98,6 +98,41 @@
   .xrule { font-size:12px; color:var(--muted); line-height:1.6; margin-top:6px; }
   @media (max-width: 360px) { .xgrid { grid-template-columns: 1fr; } }
   @media (max-width: 380px) { .row2 { grid-template-columns: 1fr; } }
+  /* ---- 共用：交易對選單與管理視窗、K 線週期按鈕 ---- */
+  [hidden] { display:none !important; }
+  .pp-mask { position:fixed; inset:0; background:rgba(1,4,9,.72); z-index:50; display:flex; align-items:flex-end; justify-content:center; }
+  .pp-sheet { background:var(--panel); border:1px solid var(--line); border-radius:16px 16px 0 0; width:100%; max-width:640px; max-height:88vh;
+    overflow-y:auto; display:flex; flex-direction:column; gap:10px;
+    padding: 16px max(16px, env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 16px) max(16px, env(safe-area-inset-left,0px)); }
+  .pp-head { display:flex; justify-content:space-between; align-items:center; }
+  .pp-head h2 { font-size:17px; margin:0; }
+  .pp-sheet h3 { font-size:13px; margin:4px 0 0; color:var(--muted); font-weight:600; }
+  .pp-seg { display:flex; background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; padding:3px; gap:3px; }
+  .pp-seg button { flex:1; background:none; border:0; border-radius:6px; padding:7px 4px; color:var(--muted); cursor:pointer; font:inherit; }
+  .pp-seg button[aria-pressed="true"] { background:var(--line); color:var(--fg); font-weight:600; }
+  .pp-sheet input[type=search] { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; padding:8px 10px; color:var(--fg); font:inherit; width:100%; }
+  .pp-results { display:flex; flex-wrap:wrap; gap:6px; max-height:150px; overflow-y:auto; }
+  .pp-results button { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:999px; padding:5px 11px; font-size:13px; color:var(--fg); cursor:pointer; }
+  .pp-results button[disabled] { opacity:.4; }
+  .pp-mine { display:flex; flex-direction:column; gap:6px; }
+  .pp-row { display:grid; grid-template-columns: 1fr 36px 36px 36px; gap:6px; align-items:center; }
+  .pp-row span { font-weight:600; }
+  .pp-row small { color:var(--muted); font-weight:400; margin-left:4px; }
+  .pp-icon { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; height:34px; color:var(--muted); cursor:pointer; font:inherit; }
+  .pp-icon[disabled] { opacity:.35; }
+  .pp-btn { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; padding:8px 14px; color:var(--fg); cursor:pointer; font:inherit; }
+  .pp-btn.primary { background:var(--accent, #58a6ff); border-color:var(--accent, #58a6ff); color:#0d1117; font-weight:600; }
+  .pp-note { font-size:12px; color:var(--muted); }
+  .bt-tabs { display:flex; gap:5px; flex-wrap:wrap; }
+  .bt-tabs button { flex:1; min-width:36px; background:var(--panel); color:var(--muted); border:1px solid var(--line); border-radius:8px; padding:7px 0; font-size:13px; cursor:pointer; font-family:inherit; }
+  .bt-tabs button[aria-pressed="true"] { color:var(--fg); border-color:var(--accent, #58a6ff); }
+  .bt-tabs button.bt-gear { flex:0 0 34px; min-width:0; }
+  .bt-panel { display:flex; flex-direction:column; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; }
+  .bt-all { display:flex; flex-wrap:wrap; gap:6px; }
+  .bt-all button { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:999px; padding:5px 11px; font-size:13px; color:var(--muted); cursor:pointer; font-family:inherit; }
+  .bt-all button[aria-pressed="true"] { color:var(--fg); border-color:var(--accent, #58a6ff); }
+  #xBar { display:none; }  /* 取值週期在行情頁或總覽頁設定 */
+  .xperiod { font-size:12px; color:var(--muted); }
 </style>
 </head>
 <body>
@@ -131,54 +166,40 @@
   </section>
 
   <section class="card" aria-label="查詢設定">
-    <div class="row2">
-      <label class="field"><span>交易對</span>
-        <select id="coin">
-          <option value="BTC">BTC / USDT</option><option value="ETH">ETH / USDT</option><option value="SOL">SOL / USDT</option>
-          <option value="XRP">XRP / USDT</option><option value="DOGE">DOGE / USDT</option><option value="BNB">BNB / USDT</option>
-          <option value="ADA">ADA / USDT</option><option value="TON">TON / USDT</option><option value="LTC">LTC / USDT</option>
-          <option value="TRX">TRX / USDT</option><option value="__custom">其他（自行輸入）</option>
-        </select>
-      </label>
-      <label class="field"><span>週期</span>
-        <select id="bar">
-          <option value="1m">1 分</option><option value="3m">3 分</option><option value="5m">5 分</option>
-          <option value="15m">15 分</option><option value="30m">30 分</option><option value="1H">1 小時</option>
-          <option value="2H">2 小時</option><option value="4H">4 小時</option><option value="6H">6 小時</option>
-          <option value="12H">12 小時</option><option value="1D">日線</option><option value="1W">週線</option>
-        </select>
-      </label>
-    </div>
-
-    <input type="text" id="inst" autocapitalize="characters" spellcheck="false" placeholder="輸入 OKX 代號，例如 PEPE-USDT" aria-label="自訂交易對" hidden>
-
-    <div class="field"><span>市場</span>
-      <div class="seg" id="market" role="group" aria-label="市場">
-        <button data-v="spot">現貨</button><button data-v="swap">永續合約</button>
-      </div>
-    </div>
-
-    <div class="field"><span>價格類型</span>
-      <div class="seg" id="source" role="group" aria-label="價格類型">
-        <button data-v="last">最新價</button><button data-v="mark">標記價格</button><button data-v="index">指數價格</button>
-      </div>
-    </div>
-
-    <div class="field"><span>時間（台灣時間 UTC+8）</span>
-      <div class="seg" id="timeMode" role="group" aria-label="時間">
-        <button data-v="live">即時</button><button data-v="at">指定時間</button>
-      </div>
-      <input type="datetime-local" id="at" step="60" aria-label="指定時間">
-    </div>
-
-    <label class="field"><span>計算方式</span>
-      <select id="calc">
-        <option value="chart">圖表值（同 OKX K 線圖）</option>
-        <option value="instant">該時刻當下的值</option>
-        <option value="closed">只用已收盤 K 線（交易程式用）</option>
-      </select>
-      <span class="hint" id="calcHint"></span>
+    <label class="field"><span>交易對</span>
+      <select id="inst" aria-label="交易對"></select>
     </label>
+
+    <div class="field"><span>K 線週期</span>
+      <div id="bars" role="group" aria-label="K 線週期"></div>
+    </div>
+
+    <input type="datetime-local" id="at" step="60" aria-label="指定時間（台灣時間）">
+
+    <details class="ma-edit" id="optEdit">
+      <summary><span class="field-label">查詢方式</span><span class="chips" id="optChips"></span><span class="edit-link">修改</span></summary>
+      <div class="ma-body">
+        <div class="field"><span>價格類型</span>
+          <div class="seg" id="source" role="group" aria-label="價格類型">
+            <button data-v="last">最新價</button><button data-v="mark">標記價格</button><button data-v="index">指數價格</button>
+          </div>
+        </div>
+        <div class="field"><span>時間（台灣時間 UTC+8）</span>
+          <div class="seg" id="timeMode" role="group" aria-label="時間">
+            <button data-v="live">即時</button><button data-v="at">指定時間</button>
+          </div>
+        </div>
+        <label class="field"><span>計算方式</span>
+          <select id="calc">
+            <option value="chart">圖表值（同 OKX K 線圖）</option>
+            <option value="instant">該時刻當下的值</option>
+            <option value="closed">只用已收盤 K 線（交易程式用）</option>
+          </select>
+          <span class="hint" id="calcHint"></span>
+        </label>
+        <span class="hint">設定會記住，下次打開不用重選。</span>
+      </div>
+    </details>
 
     <details class="ma-edit" id="maEdit">
       <summary><span class="field-label">平滑線</span><span class="chips" id="maChips"></span><span class="edit-link">修改</span></summary>
@@ -302,8 +323,9 @@ function ema(vals, p) {
 const calcMA = (vals, m) => (m.type === "EMA" ? ema : sma)(vals, m.period);
 
 // ---------- 查詢 ----------
+let pendingQuery = false;
 async function query() {
-  if (busy) return;
+  if (busy) { pendingQuery = true; return; }   // 查詢中又改了設定：結束後再查一次
   busy = true;
   const active = S.mas.filter(m => m.on && m.period >= 1);
   const maxP = Math.max(1, ...active.map(m => m.period));
@@ -344,7 +366,10 @@ async function query() {
     const blocked = e instanceof TypeError;  // fetch 被擋（沒有網路或在不允許連網的預覽中）
     setStatus(blocked ? "無法連線 OKX：請確認手機有網路；若在 App 預覽中開啟，請改用瀏覽器（Chrome / Safari）開啟此檔案。"
                       : `查詢失敗：${e.message}`, true);
-  } finally { busy = false; $("go").disabled = false; }
+  } finally {
+    busy = false; $("go").disabled = false;
+    if (pendingQuery) { pendingQuery = false; query(); }
+  }
 }
 
 function setStatus(text, err = false) {
@@ -585,19 +610,16 @@ function bindSeg(id, key) {
   });
 }
 bindSeg("source", "source"); bindSeg("timeMode", "timeMode");
-$("inst").addEventListener("change", e => { S.inst = e.target.value.trim().toUpperCase(); e.target.value = S.inst; save(); query(); });
-$("bar").addEventListener("change", e => { S.bar = e.target.value; save(); query(); });
 $("calc").addEventListener("change", e => { S.calc = e.target.value; syncUI(); save(); query(); });
 $("at").addEventListener("change", e => { S.at = fromLocalInput(e.target.value); S.timeMode = "at"; syncUI(); save(); query(); });
 $("go").onclick = query;
 
 function syncUI() {
-  $("inst").value = S.inst; $("bar").value = S.bar; $("calc").value = S.calc;
-  const pi = parseInst(S.inst);
-  if (pi) { $("coin").value = pi.coin; $("inst").hidden = true; }
-  else { $("coin").value = "__custom"; $("inst").hidden = false; }
-  const isSwap = /-SWAP$/.test(S.inst);
-  document.querySelectorAll("#market button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.v === "swap") === isSwap));
+  $("calc").value = S.calc;
+  const CALC_SHORT = { chart: "圖表值", instant: "當下值", closed: "已收盤" };
+  $("optChips").innerHTML = [SOURCE_NAME[S.source], S.timeMode === "live" ? "即時" : "指定時間", CALC_SHORT[S.calc]]
+    .map(t => `<span>${t}</span>`).join("");
+  renderBars && renderBars();
   document.querySelectorAll("#source button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.source));
   document.querySelectorAll("#timeMode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.timeMode));
   $("at").hidden = S.timeMode !== "at";
@@ -618,27 +640,159 @@ function renderChips() {
   $("maChips").innerHTML = S.mas.map(m =>
     `<span class="${m.on ? "" : "off"}" style="color:${m.color}">${m.type === "EMA" ? "EMA" : "MA"}${m.period}</span>`).join("");
 }
-const COINS = ["BTC","ETH","SOL","XRP","DOGE","BNB","ADA","TON","LTC","TRX"];
-function parseInst(inst) {
-  const m = inst.match(/^([A-Z0-9]+)-USDT(-SWAP)?$/);
-  return m && COINS.includes(m[1]) ? { coin: m[1], swap: !!m[2] } : null;
-}
-function setInstFromPicker() {
-  const coin = $("coin").value;
-  const swap = document.querySelector('#market button[aria-pressed="true"]')?.dataset.v === "swap";
-  if (coin === "__custom") return;
-  S.inst = `${coin}-USDT${swap ? "-SWAP" : ""}`;
-}
-$("coin").addEventListener("change", () => {
-  if ($("coin").value === "__custom") { $("inst").hidden = false; $("inst").focus(); return; }
-  setInstFromPicker(); syncUI(); save(); query();
-});
-$("market").addEventListener("click", e => {
-  const b = e.target.closest("button"); if (!b) return;
-  const p = parseInst(S.inst) || { coin: S.inst.split("-")[0] };
-  S.inst = `${p.coin}-USDT${b.dataset.v === "swap" ? "-SWAP" : ""}`;
-  syncUI(); save(); query();
-});
+// ================= 共用：交易對清單（三個頁面同一份） =================
+const PP = (() => {
+  const KEY = "xList", DEF = ["BTC-USDT", "ETH-USDT", "SOL-USDT"], MAX = 30, API5 = "https://www.okx.com/api/v5";
+  const POPULAR = ["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "ADA", "LTC", "TRX", "AVAX", "LINK", "TON"];
+  const listeners = [];
+  let instruments = null, market = "SPOT", sheet = null;
+  const esc = s => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const isSwap = id => /-SWAP$/.test(id);
+  const coin = id => id.split("-")[0];
+  const label = id => `${coin(id)} ${isSwap(id) ? "永續" : "現貨"}`;
+  function getList() {
+    try { const v = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(v) && v.length) return v.filter(x => typeof x === "string"); } catch {}
+    return [...DEF];
+  }
+  function setList(l) {
+    try { localStorage.setItem(KEY, JSON.stringify(l)); } catch {}
+    listeners.forEach(f => f());
+  }
+  window.addEventListener("storage", e => { if (e.key === KEY) listeners.forEach(f => f()); });
+
+  // 交易對下拉選單：現貨、永續分組，最後一項是「新增／管理」
+  function fillSelect(sel, current) {
+    const l = getList(), grp = (name, arr) => arr.length
+      ? `<optgroup label="${name}">${arr.map(id => `<option value="${esc(id)}">${esc(label(id))}</option>`).join("")}</optgroup>` : "";
+    let html = grp("現貨", l.filter(x => !isSwap(x))) + grp("永續合約", l.filter(isSwap));
+    if (current && !l.includes(current)) html += grp("其他", [current]);
+    sel.innerHTML = html + `<option value="__manage">＋ 新增／管理交易對…</option>`;
+    sel.value = current;
+  }
+  function bindSelect(sel, get, set) {
+    const render = () => fillSelect(sel, get());
+    listeners.push(render); render();
+    sel.addEventListener("change", () => {
+      if (sel.value === "__manage") { sel.value = get(); open(); }
+      else set(sel.value);
+    });
+    return render;
+  }
+
+  // ---------- 管理視窗 ----------
+  function build() {
+    sheet = document.createElement("div");
+    sheet.className = "pp-mask"; sheet.hidden = true;
+    sheet.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="管理交易對">
+      <div class="pp-head"><h2>管理交易對</h2><button class="pp-btn primary" data-pp="close">完成</button></div>
+      <div class="pp-seg" role="group" aria-label="市場"><button data-mkt="SPOT" aria-pressed="true">現貨</button><button data-mkt="SWAP" aria-pressed="false">永續合約</button></div>
+      <input type="search" id="ppQ" placeholder="輸入幣種搜尋，例如 BTC、PEPE" autocapitalize="characters" spellcheck="false" aria-label="搜尋交易對">
+      <div class="pp-results" id="ppResults"><span class="pp-note">讀取 OKX 交易對清單中…</span></div>
+      <h3>我的交易對 <span id="ppCount"></span></h3>
+      <div class="pp-mine" id="ppMine"></div>
+      <div class="pp-note">這份清單在即時行情、MA 查詢、交叉取值總覽三個頁面共用，存在這支手機的瀏覽器裡。</div>
+    </div>`;
+    document.body.appendChild(sheet);
+    sheet.addEventListener("click", e => {
+      if (e.target === sheet || e.target.closest('[data-pp="close"]')) return close();
+      const m = e.target.closest("[data-mkt]");
+      if (m) { market = m.dataset.mkt; sheet.querySelectorAll("[data-mkt]").forEach(b => b.setAttribute("aria-pressed", b === m)); return renderResults(); }
+      const add = e.target.closest("[data-add]");
+      if (add && !add.disabled) { const l = getList(); l.push(add.dataset.add); setList(l); return renderSheet(); }
+      const act = e.target.closest("[data-act]");
+      if (act && !act.disabled) {
+        const l = getList(), i = +act.dataset.i;
+        if (act.dataset.act === "del") { if (l.length > 1) l.splice(i, 1); }
+        else { const j = act.dataset.act === "up" ? i - 1 : i + 1; [l[i], l[j]] = [l[j], l[i]]; }
+        setList(l); renderSheet();
+      }
+    });
+    sheet.querySelector("#ppQ").addEventListener("input", renderResults);
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && !sheet.hidden) close(); });
+  }
+  function renderSheet() { renderMine(); renderResults(); }
+  function renderMine() {
+    const l = getList();
+    sheet.querySelector("#ppCount").textContent = `${l.length} / ${MAX}`;
+    sheet.querySelector("#ppMine").innerHTML = l.map((id, i) => `<div class="pp-row"><span>${esc(coin(id))}<small>${isSwap(id) ? "永續" : "現貨"}</small></span>
+      <button class="pp-icon" data-act="up" data-i="${i}" aria-label="上移 ${esc(id)}" ${i === 0 ? "disabled" : ""}>↑</button>
+      <button class="pp-icon" data-act="down" data-i="${i}" aria-label="下移 ${esc(id)}" ${i === l.length - 1 ? "disabled" : ""}>↓</button>
+      <button class="pp-icon" data-act="del" data-i="${i}" aria-label="移除 ${esc(id)}" ${l.length === 1 ? "disabled" : ""}>✕</button></div>`).join("");
+  }
+  function renderResults() {
+    const box = sheet.querySelector("#ppResults");
+    if (!instruments) return;
+    const l = getList(), q = sheet.querySelector("#ppQ").value.trim().toUpperCase();
+    let ids = instruments[market];
+    ids = q ? ids.filter(id => coin(id).includes(q)).sort((a, b) => coin(a).indexOf(q) - coin(b).indexOf(q) || a.length - b.length)
+            : POPULAR.map(c => market === "SPOT" ? `${c}-USDT` : `${c}-USDT-SWAP`).filter(id => ids.includes(id));
+    box.innerHTML = ids.slice(0, 40).map(id => {
+      const has = l.includes(id);
+      return `<button data-add="${esc(id)}" ${has || l.length >= MAX ? "disabled" : ""}>${has ? "✓" : "＋"} ${esc(coin(id))}</button>`;
+    }).join("") || `<span class="pp-note">找不到「${esc(q)}」</span>`;
+  }
+  async function loadInstruments() {
+    if (instruments) return renderResults();
+    try {
+      const get = async t => { const j = await (await fetch(`${API5}/public/instruments?instType=${t}`)).json(); if (j.code !== "0") throw new Error(j.msg); return j.data; };
+      const [spot, swap] = await Promise.all([get("SPOT"), get("SWAP")]);
+      instruments = {
+        SPOT: spot.filter(x => x.quoteCcy === "USDT" && x.state === "live").map(x => x.instId).sort(),
+        SWAP: swap.filter(x => x.settleCcy === "USDT" && x.state === "live").map(x => x.instId).sort(),
+      };
+      renderResults();
+    } catch (e) {
+      sheet.querySelector("#ppResults").innerHTML = `<span class="pp-note err">無法讀取 OKX 交易對清單，請確認網路後再開一次。</span>`;
+    }
+  }
+  function open() { if (!sheet) build(); sheet.hidden = false; renderSheet(); loadInstruments(); }
+  function close() { sheet.hidden = true; }
+  return { getList, setList, bindSelect, open, onChange: f => listeners.push(f), label, isSwap, coin };
+})();
+
+// ================= 共用：K 線週期按鈕（可自訂要顯示哪些） =================
+const BT = (() => {
+  const ALL = [["1m", "1分"], ["3m", "3分"], ["5m", "5分"], ["15m", "15分"], ["30m", "30分"], ["1H", "1時"], ["2H", "2時"],
+               ["4H", "4時"], ["6H", "6時"], ["12H", "12時"], ["1D", "日"], ["1W", "週"]];
+  const KEY = "barTabs", DEF = ["5m", "15m", "1H", "4H", "1D"];
+  const order = b => ALL.findIndex(x => x[0] === b);
+  function get() {
+    try { const v = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(v) && v.length) return v.filter(b => order(b) >= 0).sort((a, b) => order(a) - order(b)); } catch {}
+    return [...DEF];
+  }
+  function mount(box, getBar, setBar) {
+    box.classList.add("bt-tabs");
+    const panel = document.createElement("div");
+    panel.className = "bt-panel"; panel.hidden = true;
+    box.after(panel);
+    function render() {
+      const tabs = get(), cur = getBar();
+      const show = tabs.includes(cur) ? tabs : [...tabs, cur].sort((a, b) => order(a) - order(b));
+      box.innerHTML = show.map(b => `<button data-bar="${b}" aria-pressed="${b === cur}">${ALL[order(b)][1]}</button>`).join("") +
+        `<button class="bt-gear" aria-label="設定要顯示的週期" aria-expanded="${!panel.hidden}">⚙</button>`;
+      panel.innerHTML = `<span class="pp-note">選擇要顯示的 K 線週期（至少一個）</span><div class="bt-all">` +
+        ALL.map(([b, n]) => `<button data-toggle="${b}" aria-pressed="${tabs.includes(b)}">${n}</button>`).join("") + `</div>`;
+    }
+    box.addEventListener("click", e => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.classList.contains("bt-gear")) { panel.hidden = !panel.hidden; return render(); }
+      setBar(b.dataset.bar); render();
+    });
+    panel.addEventListener("click", e => {
+      const b = e.target.closest("[data-toggle]"); if (!b) return;
+      let tabs = get();
+      tabs = tabs.includes(b.dataset.toggle) ? tabs.filter(x => x !== b.dataset.toggle) : [...tabs, b.dataset.toggle];
+      if (!tabs.length) return;
+      try { localStorage.setItem(KEY, JSON.stringify(tabs)); } catch {}
+      render();
+    });
+    window.addEventListener("storage", e => { if (e.key === KEY) render(); });
+    render();
+    return render;
+  }
+  return { mount, ALL };
+})();
+let renderBars = null;
 
 // 支援網址參數，例如 ma.html?inst=BTC-USDT&bar=15m&at=2026-12-02T19:48&source=mark
 (() => {
@@ -651,6 +805,8 @@ $("market").addEventListener("click", e => {
   if (q.get("ma")) S.mas = q.get("ma").split(",").map((p, i) => ({ on: true, period: +p, type: "SMA", color: PALETTE[i % PALETTE.length] }));
 })();
 
+PP.bindSelect($("inst"), () => S.inst, id => { S.inst = id; syncUI(); save(); query(); });
+renderBars = BT.mount($("bars"), () => S.bar, b => { S.bar = b; save(); query(); });
 renderMaList(); renderChips(); syncUI(); query();
 XC.init({ getInst: () => S.inst, onUpdate: () => data && drawChart() });
 window.addEventListener("resize", () => data && drawChart());

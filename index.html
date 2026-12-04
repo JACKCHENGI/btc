@@ -74,15 +74,46 @@
   .signal b { display:block; font-size:12px; color:var(--muted); font-weight:500; margin-bottom:2px; }
   footer { color:var(--muted); font-size:12px; text-align:center; }
   .err { color:var(--down); }
+  /* ---- 共用：交易對選單與管理視窗、K 線週期按鈕 ---- */
+  [hidden] { display:none !important; }
+  .pp-mask { position:fixed; inset:0; background:rgba(1,4,9,.72); z-index:50; display:flex; align-items:flex-end; justify-content:center; }
+  .pp-sheet { background:var(--panel); border:1px solid var(--line); border-radius:16px 16px 0 0; width:100%; max-width:640px; max-height:88vh;
+    overflow-y:auto; display:flex; flex-direction:column; gap:10px;
+    padding: 16px max(16px, env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 16px) max(16px, env(safe-area-inset-left,0px)); }
+  .pp-head { display:flex; justify-content:space-between; align-items:center; }
+  .pp-head h2 { font-size:17px; margin:0; }
+  .pp-sheet h3 { font-size:13px; margin:4px 0 0; color:var(--muted); font-weight:600; }
+  .pp-seg { display:flex; background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; padding:3px; gap:3px; }
+  .pp-seg button { flex:1; background:none; border:0; border-radius:6px; padding:7px 4px; color:var(--muted); cursor:pointer; font:inherit; }
+  .pp-seg button[aria-pressed="true"] { background:var(--line); color:var(--fg); font-weight:600; }
+  .pp-sheet input[type=search] { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; padding:8px 10px; color:var(--fg); font:inherit; width:100%; }
+  .pp-results { display:flex; flex-wrap:wrap; gap:6px; max-height:150px; overflow-y:auto; }
+  .pp-results button { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:999px; padding:5px 11px; font-size:13px; color:var(--fg); cursor:pointer; }
+  .pp-results button[disabled] { opacity:.4; }
+  .pp-mine { display:flex; flex-direction:column; gap:6px; }
+  .pp-row { display:grid; grid-template-columns: 1fr 36px 36px 36px; gap:6px; align-items:center; }
+  .pp-row span { font-weight:600; }
+  .pp-row small { color:var(--muted); font-weight:400; margin-left:4px; }
+  .pp-icon { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; height:34px; color:var(--muted); cursor:pointer; font:inherit; }
+  .pp-icon[disabled] { opacity:.35; }
+  .pp-btn { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; padding:8px 14px; color:var(--fg); cursor:pointer; font:inherit; }
+  .pp-btn.primary { background:var(--accent, #58a6ff); border-color:var(--accent, #58a6ff); color:#0d1117; font-weight:600; }
+  .pp-note { font-size:12px; color:var(--muted); }
+  .bt-tabs { display:flex; gap:5px; flex-wrap:wrap; }
+  .bt-tabs button { flex:1; min-width:36px; background:var(--panel); color:var(--muted); border:1px solid var(--line); border-radius:8px; padding:7px 0; font-size:13px; cursor:pointer; font-family:inherit; }
+  .bt-tabs button[aria-pressed="true"] { color:var(--fg); border-color:var(--accent, #58a6ff); }
+  .bt-tabs button.bt-gear { flex:0 0 34px; min-width:0; }
+  .bt-panel { display:flex; flex-direction:column; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; }
+  .bt-all { display:flex; flex-wrap:wrap; gap:6px; }
+  .bt-all button { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:999px; padding:5px 11px; font-size:13px; color:var(--muted); cursor:pointer; font-family:inherit; }
+  .bt-all button[aria-pressed="true"] { color:var(--fg); border-color:var(--accent, #58a6ff); }
 </style>
 </head>
 <body>
 <main>
   <header>
     <span class="pair" id="pairLabel">BTC-USDT</span>
-    <select id="inst" aria-label="交易對">
-      <option>BTC-USDT</option><option>ETH-USDT</option><option>SOL-USDT</option><option>XRP-USDT</option><option>DOGE-USDT</option>
-    </select>
+    <select id="inst" aria-label="交易對"></select>
   </header>
 
   <section>
@@ -117,10 +148,7 @@
     <div class="xmeta" id="xStatus"></div>
   </section>
 
-  <div class="tabs" id="bars" role="group" aria-label="K 線週期">
-    <button data-bar="5m">5分</button><button data-bar="15m">15分</button><button data-bar="1H">1時</button>
-    <button data-bar="4H">4時</button><button data-bar="1D">日</button>
-  </div>
+  <div id="bars" role="group" aria-label="K 線週期"></div>
 
   <canvas id="chart" aria-label="收盤價與 MA 走勢圖"></canvas>
 
@@ -388,13 +416,162 @@ async function refresh(full) {
   }
 }
 
-function setActive() {
-  if (![...$("inst").options].some(o => o.value === inst)) $("inst").add(new Option(inst.replace("-SWAP", " 永續"), inst));
-  $("inst").value = inst; $("pairLabel").textContent = inst;
-  document.querySelectorAll("#bars button").forEach(b => b.setAttribute("aria-pressed", b.dataset.bar === bar));
-}
-$("inst").onchange = e => { inst = e.target.value; store.set("inst", inst); lastPrice = null; setActive(); refresh(true); XC.refresh(); };
-$("bars").onclick = e => { const b = e.target.closest("button"); if (!b) return; bar = b.dataset.bar; store.set("bar", bar); setActive(); refresh(true); };
+// ================= 共用：交易對清單（三個頁面同一份） =================
+const PP = (() => {
+  const KEY = "xList", DEF = ["BTC-USDT", "ETH-USDT", "SOL-USDT"], MAX = 30, API5 = "https://www.okx.com/api/v5";
+  const POPULAR = ["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "ADA", "LTC", "TRX", "AVAX", "LINK", "TON"];
+  const listeners = [];
+  let instruments = null, market = "SPOT", sheet = null;
+  const esc = s => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const isSwap = id => /-SWAP$/.test(id);
+  const coin = id => id.split("-")[0];
+  const label = id => `${coin(id)} ${isSwap(id) ? "永續" : "現貨"}`;
+  function getList() {
+    try { const v = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(v) && v.length) return v.filter(x => typeof x === "string"); } catch {}
+    return [...DEF];
+  }
+  function setList(l) {
+    try { localStorage.setItem(KEY, JSON.stringify(l)); } catch {}
+    listeners.forEach(f => f());
+  }
+  window.addEventListener("storage", e => { if (e.key === KEY) listeners.forEach(f => f()); });
+
+  // 交易對下拉選單：現貨、永續分組，最後一項是「新增／管理」
+  function fillSelect(sel, current) {
+    const l = getList(), grp = (name, arr) => arr.length
+      ? `<optgroup label="${name}">${arr.map(id => `<option value="${esc(id)}">${esc(label(id))}</option>`).join("")}</optgroup>` : "";
+    let html = grp("現貨", l.filter(x => !isSwap(x))) + grp("永續合約", l.filter(isSwap));
+    if (current && !l.includes(current)) html += grp("其他", [current]);
+    sel.innerHTML = html + `<option value="__manage">＋ 新增／管理交易對…</option>`;
+    sel.value = current;
+  }
+  function bindSelect(sel, get, set) {
+    const render = () => fillSelect(sel, get());
+    listeners.push(render); render();
+    sel.addEventListener("change", () => {
+      if (sel.value === "__manage") { sel.value = get(); open(); }
+      else set(sel.value);
+    });
+    return render;
+  }
+
+  // ---------- 管理視窗 ----------
+  function build() {
+    sheet = document.createElement("div");
+    sheet.className = "pp-mask"; sheet.hidden = true;
+    sheet.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="管理交易對">
+      <div class="pp-head"><h2>管理交易對</h2><button class="pp-btn primary" data-pp="close">完成</button></div>
+      <div class="pp-seg" role="group" aria-label="市場"><button data-mkt="SPOT" aria-pressed="true">現貨</button><button data-mkt="SWAP" aria-pressed="false">永續合約</button></div>
+      <input type="search" id="ppQ" placeholder="輸入幣種搜尋，例如 BTC、PEPE" autocapitalize="characters" spellcheck="false" aria-label="搜尋交易對">
+      <div class="pp-results" id="ppResults"><span class="pp-note">讀取 OKX 交易對清單中…</span></div>
+      <h3>我的交易對 <span id="ppCount"></span></h3>
+      <div class="pp-mine" id="ppMine"></div>
+      <div class="pp-note">這份清單在即時行情、MA 查詢、交叉取值總覽三個頁面共用，存在這支手機的瀏覽器裡。</div>
+    </div>`;
+    document.body.appendChild(sheet);
+    sheet.addEventListener("click", e => {
+      if (e.target === sheet || e.target.closest('[data-pp="close"]')) return close();
+      const m = e.target.closest("[data-mkt]");
+      if (m) { market = m.dataset.mkt; sheet.querySelectorAll("[data-mkt]").forEach(b => b.setAttribute("aria-pressed", b === m)); return renderResults(); }
+      const add = e.target.closest("[data-add]");
+      if (add && !add.disabled) { const l = getList(); l.push(add.dataset.add); setList(l); return renderSheet(); }
+      const act = e.target.closest("[data-act]");
+      if (act && !act.disabled) {
+        const l = getList(), i = +act.dataset.i;
+        if (act.dataset.act === "del") { if (l.length > 1) l.splice(i, 1); }
+        else { const j = act.dataset.act === "up" ? i - 1 : i + 1; [l[i], l[j]] = [l[j], l[i]]; }
+        setList(l); renderSheet();
+      }
+    });
+    sheet.querySelector("#ppQ").addEventListener("input", renderResults);
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && !sheet.hidden) close(); });
+  }
+  function renderSheet() { renderMine(); renderResults(); }
+  function renderMine() {
+    const l = getList();
+    sheet.querySelector("#ppCount").textContent = `${l.length} / ${MAX}`;
+    sheet.querySelector("#ppMine").innerHTML = l.map((id, i) => `<div class="pp-row"><span>${esc(coin(id))}<small>${isSwap(id) ? "永續" : "現貨"}</small></span>
+      <button class="pp-icon" data-act="up" data-i="${i}" aria-label="上移 ${esc(id)}" ${i === 0 ? "disabled" : ""}>↑</button>
+      <button class="pp-icon" data-act="down" data-i="${i}" aria-label="下移 ${esc(id)}" ${i === l.length - 1 ? "disabled" : ""}>↓</button>
+      <button class="pp-icon" data-act="del" data-i="${i}" aria-label="移除 ${esc(id)}" ${l.length === 1 ? "disabled" : ""}>✕</button></div>`).join("");
+  }
+  function renderResults() {
+    const box = sheet.querySelector("#ppResults");
+    if (!instruments) return;
+    const l = getList(), q = sheet.querySelector("#ppQ").value.trim().toUpperCase();
+    let ids = instruments[market];
+    ids = q ? ids.filter(id => coin(id).includes(q)).sort((a, b) => coin(a).indexOf(q) - coin(b).indexOf(q) || a.length - b.length)
+            : POPULAR.map(c => market === "SPOT" ? `${c}-USDT` : `${c}-USDT-SWAP`).filter(id => ids.includes(id));
+    box.innerHTML = ids.slice(0, 40).map(id => {
+      const has = l.includes(id);
+      return `<button data-add="${esc(id)}" ${has || l.length >= MAX ? "disabled" : ""}>${has ? "✓" : "＋"} ${esc(coin(id))}</button>`;
+    }).join("") || `<span class="pp-note">找不到「${esc(q)}」</span>`;
+  }
+  async function loadInstruments() {
+    if (instruments) return renderResults();
+    try {
+      const get = async t => { const j = await (await fetch(`${API5}/public/instruments?instType=${t}`)).json(); if (j.code !== "0") throw new Error(j.msg); return j.data; };
+      const [spot, swap] = await Promise.all([get("SPOT"), get("SWAP")]);
+      instruments = {
+        SPOT: spot.filter(x => x.quoteCcy === "USDT" && x.state === "live").map(x => x.instId).sort(),
+        SWAP: swap.filter(x => x.settleCcy === "USDT" && x.state === "live").map(x => x.instId).sort(),
+      };
+      renderResults();
+    } catch (e) {
+      sheet.querySelector("#ppResults").innerHTML = `<span class="pp-note err">無法讀取 OKX 交易對清單，請確認網路後再開一次。</span>`;
+    }
+  }
+  function open() { if (!sheet) build(); sheet.hidden = false; renderSheet(); loadInstruments(); }
+  function close() { sheet.hidden = true; }
+  return { getList, setList, bindSelect, open, onChange: f => listeners.push(f), label, isSwap, coin };
+})();
+
+// ================= 共用：K 線週期按鈕（可自訂要顯示哪些） =================
+const BT = (() => {
+  const ALL = [["1m", "1分"], ["3m", "3分"], ["5m", "5分"], ["15m", "15分"], ["30m", "30分"], ["1H", "1時"], ["2H", "2時"],
+               ["4H", "4時"], ["6H", "6時"], ["12H", "12時"], ["1D", "日"], ["1W", "週"]];
+  const KEY = "barTabs", DEF = ["5m", "15m", "1H", "4H", "1D"];
+  const order = b => ALL.findIndex(x => x[0] === b);
+  function get() {
+    try { const v = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(v) && v.length) return v.filter(b => order(b) >= 0).sort((a, b) => order(a) - order(b)); } catch {}
+    return [...DEF];
+  }
+  function mount(box, getBar, setBar) {
+    box.classList.add("bt-tabs");
+    const panel = document.createElement("div");
+    panel.className = "bt-panel"; panel.hidden = true;
+    box.after(panel);
+    function render() {
+      const tabs = get(), cur = getBar();
+      const show = tabs.includes(cur) ? tabs : [...tabs, cur].sort((a, b) => order(a) - order(b));
+      box.innerHTML = show.map(b => `<button data-bar="${b}" aria-pressed="${b === cur}">${ALL[order(b)][1]}</button>`).join("") +
+        `<button class="bt-gear" aria-label="設定要顯示的週期" aria-expanded="${!panel.hidden}">⚙</button>`;
+      panel.innerHTML = `<span class="pp-note">選擇要顯示的 K 線週期（至少一個）</span><div class="bt-all">` +
+        ALL.map(([b, n]) => `<button data-toggle="${b}" aria-pressed="${tabs.includes(b)}">${n}</button>`).join("") + `</div>`;
+    }
+    box.addEventListener("click", e => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.classList.contains("bt-gear")) { panel.hidden = !panel.hidden; return render(); }
+      setBar(b.dataset.bar); render();
+    });
+    panel.addEventListener("click", e => {
+      const b = e.target.closest("[data-toggle]"); if (!b) return;
+      let tabs = get();
+      tabs = tabs.includes(b.dataset.toggle) ? tabs.filter(x => x !== b.dataset.toggle) : [...tabs, b.dataset.toggle];
+      if (!tabs.length) return;
+      try { localStorage.setItem(KEY, JSON.stringify(tabs)); } catch {}
+      render();
+    });
+    window.addEventListener("storage", e => { if (e.key === KEY) render(); });
+    render();
+    return render;
+  }
+  return { mount, ALL };
+})();
+
+function setActive() { $("pairLabel").textContent = inst; }
+PP.bindSelect($("inst"), () => inst, id => { inst = id; store.set("inst", inst); lastPrice = null; setActive(); refresh(true); XC.refresh(); });
+BT.mount($("bars"), () => bar, b => { bar = b; store.set("bar", bar); refresh(true); });
 window.addEventListener("resize", render);
 
 setActive(); refresh(true);

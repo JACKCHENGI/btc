@@ -76,6 +76,44 @@
   .mine-row small { color:var(--muted); font-weight:400; margin-left:4px; }
   .icon { background:var(--panel2); border:1px solid var(--line); border-radius:8px; height:34px; cursor:pointer; color:var(--muted); }
   .rule { font-size:12px; color:var(--muted); line-height:1.6; }
+  .mtabs { display:flex; gap:0; border-bottom:1px solid var(--line); }
+  .mtabs button { flex:1; background:none; border:0; border-bottom:2px solid transparent; padding:10px 4px; color:var(--muted); font-size:15px; cursor:pointer; }
+  .mtabs button[aria-selected="true"] { color:var(--fg); border-bottom-color:var(--accent); font-weight:600; }
+  .mtabs .n { font-size:12px; color:var(--muted); margin-left:4px; font-weight:400; }
+  .mtabs .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--warn); margin-left:4px; vertical-align:2px; }
+  /* ---- 共用：交易對選單與管理視窗、K 線週期按鈕 ---- */
+  [hidden] { display:none !important; }
+  .pp-mask { position:fixed; inset:0; background:rgba(1,4,9,.72); z-index:50; display:flex; align-items:flex-end; justify-content:center; }
+  .pp-sheet { background:var(--panel); border:1px solid var(--line); border-radius:16px 16px 0 0; width:100%; max-width:640px; max-height:88vh;
+    overflow-y:auto; display:flex; flex-direction:column; gap:10px;
+    padding: 16px max(16px, env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 16px) max(16px, env(safe-area-inset-left,0px)); }
+  .pp-head { display:flex; justify-content:space-between; align-items:center; }
+  .pp-head h2 { font-size:17px; margin:0; }
+  .pp-sheet h3 { font-size:13px; margin:4px 0 0; color:var(--muted); font-weight:600; }
+  .pp-seg { display:flex; background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; padding:3px; gap:3px; }
+  .pp-seg button { flex:1; background:none; border:0; border-radius:6px; padding:7px 4px; color:var(--muted); cursor:pointer; font:inherit; }
+  .pp-seg button[aria-pressed="true"] { background:var(--line); color:var(--fg); font-weight:600; }
+  .pp-sheet input[type=search] { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; padding:8px 10px; color:var(--fg); font:inherit; width:100%; }
+  .pp-results { display:flex; flex-wrap:wrap; gap:6px; max-height:150px; overflow-y:auto; }
+  .pp-results button { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:999px; padding:5px 11px; font-size:13px; color:var(--fg); cursor:pointer; }
+  .pp-results button[disabled] { opacity:.4; }
+  .pp-mine { display:flex; flex-direction:column; gap:6px; }
+  .pp-row { display:grid; grid-template-columns: 1fr 36px 36px 36px; gap:6px; align-items:center; }
+  .pp-row span { font-weight:600; }
+  .pp-row small { color:var(--muted); font-weight:400; margin-left:4px; }
+  .pp-icon { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; height:34px; color:var(--muted); cursor:pointer; font:inherit; }
+  .pp-icon[disabled] { opacity:.35; }
+  .pp-btn { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; padding:8px 14px; color:var(--fg); cursor:pointer; font:inherit; }
+  .pp-btn.primary { background:var(--accent, #58a6ff); border-color:var(--accent, #58a6ff); color:#0d1117; font-weight:600; }
+  .pp-note { font-size:12px; color:var(--muted); }
+  .bt-tabs { display:flex; gap:5px; flex-wrap:wrap; }
+  .bt-tabs button { flex:1; min-width:36px; background:var(--panel); color:var(--muted); border:1px solid var(--line); border-radius:8px; padding:7px 0; font-size:13px; cursor:pointer; font-family:inherit; }
+  .bt-tabs button[aria-pressed="true"] { color:var(--fg); border-color:var(--accent, #58a6ff); }
+  .bt-tabs button.bt-gear { flex:0 0 34px; min-width:0; }
+  .bt-panel { display:flex; flex-direction:column; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; }
+  .bt-all { display:flex; flex-wrap:wrap; gap:6px; }
+  .bt-all button { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:999px; padding:5px 11px; font-size:13px; color:var(--muted); cursor:pointer; font-family:inherit; }
+  .bt-all button[aria-pressed="true"] { color:var(--fg); border-color:var(--accent, #58a6ff); }
   @media (max-width: 380px) { .controls { grid-template-columns: 1fr 1fr; } .controls .btn { grid-column: 1 / 3; } }
 </style>
 </head>
@@ -98,20 +136,13 @@
         <option value="recent">最近交叉</option><option value="near">離現價最近</option><option value="custom">自訂順序</option>
       </select>
     </label>
-    <button class="btn" id="editBtn" aria-expanded="false">編輯清單</button>
+    <button class="btn" id="editBtn">編輯清單</button>
   </div>
 
-  <section class="editor" id="editor" hidden aria-label="編輯交易對清單">
-    <h2>加入交易對</h2>
-    <div class="seg" id="mkt" role="group" aria-label="市場">
-      <button data-v="SPOT" aria-pressed="true">現貨</button><button data-v="SWAP" aria-pressed="false">永續合約</button>
-    </div>
-    <input type="search" id="q" placeholder="輸入幣種搜尋，例如 BTC、PEPE" autocapitalize="characters" spellcheck="false" aria-label="搜尋交易對">
-    <div class="results" id="results"><span class="status">讀取 OKX 交易對清單中…</span></div>
-    <h2>我的清單 <small class="status" id="count"></small></h2>
-    <div class="mine" id="mine"></div>
-    <button class="btn primary" id="doneBtn">完成</button>
-  </section>
+  <div class="mtabs" role="tablist" aria-label="市場">
+    <button role="tab" data-tab="spot" id="tabSpot">現貨</button>
+    <button role="tab" data-tab="swap" id="tabSwap">永續合約</button>
+  </div>
 
   <div class="status" id="status">讀取中…</div>
   <div class="list" id="list"></div>
@@ -131,8 +162,9 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
 };
-let list = (() => { try { const v = JSON.parse(store.get("xList", "null")); if (Array.isArray(v) && v.length) return v; } catch {} return ["BTC-USDT", "ETH-USDT", "SOL-USDT"]; })();
-let bar = store.get("xBar", "2H"), sort = store.get("xSort", "recent");
+let bar = store.get("xBar", "2H"), sort = store.get("xSort", "recent"), tab = store.get("xTab", "spot");
+const listAll = () => PP.getList();
+const listTab = () => listAll().filter(id => /-SWAP$/.test(id) === (tab === "swap"));
 const results = new Map();   // instId → {price, pairs, lastClosedTs, error}
 const openRows = new Set();
 let market = "SPOT", instruments = null;
@@ -192,8 +224,9 @@ let loading = false;
 async function refreshAll() {
   if (loading) return;
   loading = true;
+  const list = listAll();
   $("status").className = "status"; $("status").textContent = `讀取 ${list.length} 個交易對…`;
-  const queue = [...list];
+  const queue = [...listTab(), ...list.filter(id => !listTab().includes(id))];   // 先讀目前分頁
   const worker = async () => { while (queue.length) { await loadOne(queue.shift()); render(); } };
   await Promise.all([worker(), worker(), worker(), worker()]);   // 同時 4 個請求，避免超過 OKX 速度限制
   loading = false;
@@ -214,8 +247,17 @@ function sortKey(id) {
   if (sort === "near") return Math.min(Infinity, ...ls.map(e => Math.abs((r.price - e.value) / e.value)));
   return Math.max(-Infinity, ...ls.map(e => e.ts));
 }
+function renderTabs() {
+  const all = listAll(), fresh = id => { const r = results.get(id); return r && !r.error && r.bar === bar && r.pairs.some(p => p.latest && p.latest.ts === r.lastClosedTs); };
+  for (const [t, el] of [["spot", $("tabSpot")], ["swap", $("tabSwap")]]) {
+    const ids = all.filter(id => /-SWAP$/.test(id) === (t === "swap"));
+    el.setAttribute("aria-selected", t === tab);
+    el.innerHTML = `${t === "spot" ? "現貨" : "永續合約"}<span class="n">${ids.length}</span>${ids.some(fresh) ? '<span class="dot" aria-label="有新取值"></span>' : ""}`;
+  }
+}
 function render() {
-  let ids = [...list];
+  renderTabs();
+  let ids = listTab();
   if (sort === "recent") ids.sort((a, b) => sortKey(b) - sortKey(a));
   else if (sort === "near") ids.sort((a, b) => sortKey(a) - sortKey(b));
   $("list").innerHTML = ids.map(id => {
@@ -245,78 +287,172 @@ function render() {
         <div class="rlinks"><a href="ma.html?inst=${encodeURIComponent(id)}&bar=${bar}">用 MA 查詢頁查看 →</a></div>
       </div>
     </details>`;
-  }).join("") || `<div class="status">清單是空的，按「編輯清單」加入交易對。</div>`;
+  }).join("") || `<div class="status">「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「編輯清單」加入。</div>`;
 }
 $("list").addEventListener("toggle", e => {
   const id = e.target.dataset?.id; if (!id) return;
   e.target.open ? openRows.add(id) : openRows.delete(id);
 }, true);
 
-// ---------- 編輯清單 ----------
-function saveList() { store.set("xList", JSON.stringify(list)); }
-function renderMine() {
-  $("count").textContent = `${list.length} / ${MAX_ITEMS}`;
-  $("mine").innerHTML = list.map((id, i) => {
-    const n = nameOf(id);
-    return `<div class="mine-row"><span>${esc(n.coin)}<small>${n.kind}</small></span>
-      <button class="icon" data-act="up" data-i="${i}" aria-label="上移 ${esc(id)}" ${i === 0 ? "disabled" : ""}>↑</button>
-      <button class="icon" data-act="down" data-i="${i}" aria-label="下移 ${esc(id)}" ${i === list.length - 1 ? "disabled" : ""}>↓</button>
-      <button class="icon" data-act="del" data-i="${i}" aria-label="移除 ${esc(id)}">✕</button></div>`;
-  }).join("") || `<span class="status">還沒有交易對</span>`;
-}
-$("mine").addEventListener("click", e => {
-  const b = e.target.closest("button[data-act]"); if (!b) return;
-  const i = +b.dataset.i, act = b.dataset.act;
-  if (act === "del") list.splice(i, 1);
-  else { const j = act === "up" ? i - 1 : i + 1; [list[i], list[j]] = [list[j], list[i]]; }
-  saveList(); renderMine(); renderResults(); render();
-});
-async function loadInstruments() {
-  if (instruments) return;
-  try {
-    const [spot, swap] = await Promise.all([
-      getJSON(`${API}/public/instruments?instType=SPOT`), getJSON(`${API}/public/instruments?instType=SWAP`)]);
-    instruments = {
-      SPOT: spot.filter(x => x.quoteCcy === "USDT" && x.state === "live").map(x => x.instId).sort(),
-      SWAP: swap.filter(x => x.settleCcy === "USDT" && x.state === "live").map(x => x.instId).sort(),
-    };
-  } catch (e) {
-    $("results").innerHTML = `<span class="status err">無法讀取交易對清單：${esc(e.message)}</span>`;
-    return;
+// ================= 共用：交易對清單（三個頁面同一份） =================
+const PP = (() => {
+  const KEY = "xList", DEF = ["BTC-USDT", "ETH-USDT", "SOL-USDT"], MAX = 30, API5 = "https://www.okx.com/api/v5";
+  const POPULAR = ["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "ADA", "LTC", "TRX", "AVAX", "LINK", "TON"];
+  const listeners = [];
+  let instruments = null, market = "SPOT", sheet = null;
+  const esc = s => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const isSwap = id => /-SWAP$/.test(id);
+  const coin = id => id.split("-")[0];
+  const label = id => `${coin(id)} ${isSwap(id) ? "永續" : "現貨"}`;
+  function getList() {
+    try { const v = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(v) && v.length) return v.filter(x => typeof x === "string"); } catch {}
+    return [...DEF];
   }
-  renderResults();
-}
-const POPULAR = ["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "ADA", "TON", "LTC", "TRX", "AVAX", "LINK"];
-function renderResults() {
-  if (!instruments) return;
-  const q = $("q").value.trim().toUpperCase();
-  let ids = instruments[market];
-  ids = q ? ids.filter(id => id.split("-")[0].includes(q)).sort((a, b) => a.split("-")[0].indexOf(q) - b.split("-")[0].indexOf(q) || a.length - b.length)
-          : POPULAR.map(c => market === "SPOT" ? `${c}-USDT` : `${c}-USDT-SWAP`).filter(id => ids.includes(id));
-  ids = ids.slice(0, 40);
-  $("results").innerHTML = ids.map(id => {
-    const has = list.includes(id);
-    return `<button data-id="${esc(id)}" ${has || list.length >= MAX_ITEMS ? "disabled" : ""}>${has ? "✓ " : "＋ "}${esc(id.split("-")[0])}</button>`;
-  }).join("") || `<span class="status">找不到「${esc(q)}」</span>`;
-}
-$("results").addEventListener("click", e => {
-  const b = e.target.closest("button[data-id]"); if (!b || b.disabled) return;
-  list.push(b.dataset.id); saveList(); renderMine(); renderResults(); render(); loadOne(b.dataset.id).then(render);
+  function setList(l) {
+    try { localStorage.setItem(KEY, JSON.stringify(l)); } catch {}
+    listeners.forEach(f => f());
+  }
+  window.addEventListener("storage", e => { if (e.key === KEY) listeners.forEach(f => f()); });
+
+  // 交易對下拉選單：現貨、永續分組，最後一項是「新增／管理」
+  function fillSelect(sel, current) {
+    const l = getList(), grp = (name, arr) => arr.length
+      ? `<optgroup label="${name}">${arr.map(id => `<option value="${esc(id)}">${esc(label(id))}</option>`).join("")}</optgroup>` : "";
+    let html = grp("現貨", l.filter(x => !isSwap(x))) + grp("永續合約", l.filter(isSwap));
+    if (current && !l.includes(current)) html += grp("其他", [current]);
+    sel.innerHTML = html + `<option value="__manage">＋ 新增／管理交易對…</option>`;
+    sel.value = current;
+  }
+  function bindSelect(sel, get, set) {
+    const render = () => fillSelect(sel, get());
+    listeners.push(render); render();
+    sel.addEventListener("change", () => {
+      if (sel.value === "__manage") { sel.value = get(); open(); }
+      else set(sel.value);
+    });
+    return render;
+  }
+
+  // ---------- 管理視窗 ----------
+  function build() {
+    sheet = document.createElement("div");
+    sheet.className = "pp-mask"; sheet.hidden = true;
+    sheet.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="管理交易對">
+      <div class="pp-head"><h2>管理交易對</h2><button class="pp-btn primary" data-pp="close">完成</button></div>
+      <div class="pp-seg" role="group" aria-label="市場"><button data-mkt="SPOT" aria-pressed="true">現貨</button><button data-mkt="SWAP" aria-pressed="false">永續合約</button></div>
+      <input type="search" id="ppQ" placeholder="輸入幣種搜尋，例如 BTC、PEPE" autocapitalize="characters" spellcheck="false" aria-label="搜尋交易對">
+      <div class="pp-results" id="ppResults"><span class="pp-note">讀取 OKX 交易對清單中…</span></div>
+      <h3>我的交易對 <span id="ppCount"></span></h3>
+      <div class="pp-mine" id="ppMine"></div>
+      <div class="pp-note">這份清單在即時行情、MA 查詢、交叉取值總覽三個頁面共用，存在這支手機的瀏覽器裡。</div>
+    </div>`;
+    document.body.appendChild(sheet);
+    sheet.addEventListener("click", e => {
+      if (e.target === sheet || e.target.closest('[data-pp="close"]')) return close();
+      const m = e.target.closest("[data-mkt]");
+      if (m) { market = m.dataset.mkt; sheet.querySelectorAll("[data-mkt]").forEach(b => b.setAttribute("aria-pressed", b === m)); return renderResults(); }
+      const add = e.target.closest("[data-add]");
+      if (add && !add.disabled) { const l = getList(); l.push(add.dataset.add); setList(l); return renderSheet(); }
+      const act = e.target.closest("[data-act]");
+      if (act && !act.disabled) {
+        const l = getList(), i = +act.dataset.i;
+        if (act.dataset.act === "del") { if (l.length > 1) l.splice(i, 1); }
+        else { const j = act.dataset.act === "up" ? i - 1 : i + 1; [l[i], l[j]] = [l[j], l[i]]; }
+        setList(l); renderSheet();
+      }
+    });
+    sheet.querySelector("#ppQ").addEventListener("input", renderResults);
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && !sheet.hidden) close(); });
+  }
+  function renderSheet() { renderMine(); renderResults(); }
+  function renderMine() {
+    const l = getList();
+    sheet.querySelector("#ppCount").textContent = `${l.length} / ${MAX}`;
+    sheet.querySelector("#ppMine").innerHTML = l.map((id, i) => `<div class="pp-row"><span>${esc(coin(id))}<small>${isSwap(id) ? "永續" : "現貨"}</small></span>
+      <button class="pp-icon" data-act="up" data-i="${i}" aria-label="上移 ${esc(id)}" ${i === 0 ? "disabled" : ""}>↑</button>
+      <button class="pp-icon" data-act="down" data-i="${i}" aria-label="下移 ${esc(id)}" ${i === l.length - 1 ? "disabled" : ""}>↓</button>
+      <button class="pp-icon" data-act="del" data-i="${i}" aria-label="移除 ${esc(id)}" ${l.length === 1 ? "disabled" : ""}>✕</button></div>`).join("");
+  }
+  function renderResults() {
+    const box = sheet.querySelector("#ppResults");
+    if (!instruments) return;
+    const l = getList(), q = sheet.querySelector("#ppQ").value.trim().toUpperCase();
+    let ids = instruments[market];
+    ids = q ? ids.filter(id => coin(id).includes(q)).sort((a, b) => coin(a).indexOf(q) - coin(b).indexOf(q) || a.length - b.length)
+            : POPULAR.map(c => market === "SPOT" ? `${c}-USDT` : `${c}-USDT-SWAP`).filter(id => ids.includes(id));
+    box.innerHTML = ids.slice(0, 40).map(id => {
+      const has = l.includes(id);
+      return `<button data-add="${esc(id)}" ${has || l.length >= MAX ? "disabled" : ""}>${has ? "✓" : "＋"} ${esc(coin(id))}</button>`;
+    }).join("") || `<span class="pp-note">找不到「${esc(q)}」</span>`;
+  }
+  async function loadInstruments() {
+    if (instruments) return renderResults();
+    try {
+      const get = async t => { const j = await (await fetch(`${API5}/public/instruments?instType=${t}`)).json(); if (j.code !== "0") throw new Error(j.msg); return j.data; };
+      const [spot, swap] = await Promise.all([get("SPOT"), get("SWAP")]);
+      instruments = {
+        SPOT: spot.filter(x => x.quoteCcy === "USDT" && x.state === "live").map(x => x.instId).sort(),
+        SWAP: swap.filter(x => x.settleCcy === "USDT" && x.state === "live").map(x => x.instId).sort(),
+      };
+      renderResults();
+    } catch (e) {
+      sheet.querySelector("#ppResults").innerHTML = `<span class="pp-note err">無法讀取 OKX 交易對清單，請確認網路後再開一次。</span>`;
+    }
+  }
+  function open() { if (!sheet) build(); sheet.hidden = false; renderSheet(); loadInstruments(); }
+  function close() { sheet.hidden = true; }
+  return { getList, setList, bindSelect, open, onChange: f => listeners.push(f), label, isSwap, coin };
+})();
+
+// ================= 共用：K 線週期按鈕（可自訂要顯示哪些） =================
+const BT = (() => {
+  const ALL = [["1m", "1分"], ["3m", "3分"], ["5m", "5分"], ["15m", "15分"], ["30m", "30分"], ["1H", "1時"], ["2H", "2時"],
+               ["4H", "4時"], ["6H", "6時"], ["12H", "12時"], ["1D", "日"], ["1W", "週"]];
+  const KEY = "barTabs", DEF = ["5m", "15m", "1H", "4H", "1D"];
+  const order = b => ALL.findIndex(x => x[0] === b);
+  function get() {
+    try { const v = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(v) && v.length) return v.filter(b => order(b) >= 0).sort((a, b) => order(a) - order(b)); } catch {}
+    return [...DEF];
+  }
+  function mount(box, getBar, setBar) {
+    box.classList.add("bt-tabs");
+    const panel = document.createElement("div");
+    panel.className = "bt-panel"; panel.hidden = true;
+    box.after(panel);
+    function render() {
+      const tabs = get(), cur = getBar();
+      const show = tabs.includes(cur) ? tabs : [...tabs, cur].sort((a, b) => order(a) - order(b));
+      box.innerHTML = show.map(b => `<button data-bar="${b}" aria-pressed="${b === cur}">${ALL[order(b)][1]}</button>`).join("") +
+        `<button class="bt-gear" aria-label="設定要顯示的週期" aria-expanded="${!panel.hidden}">⚙</button>`;
+      panel.innerHTML = `<span class="pp-note">選擇要顯示的 K 線週期（至少一個）</span><div class="bt-all">` +
+        ALL.map(([b, n]) => `<button data-toggle="${b}" aria-pressed="${tabs.includes(b)}">${n}</button>`).join("") + `</div>`;
+    }
+    box.addEventListener("click", e => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.classList.contains("bt-gear")) { panel.hidden = !panel.hidden; return render(); }
+      setBar(b.dataset.bar); render();
+    });
+    panel.addEventListener("click", e => {
+      const b = e.target.closest("[data-toggle]"); if (!b) return;
+      let tabs = get();
+      tabs = tabs.includes(b.dataset.toggle) ? tabs.filter(x => x !== b.dataset.toggle) : [...tabs, b.dataset.toggle];
+      if (!tabs.length) return;
+      try { localStorage.setItem(KEY, JSON.stringify(tabs)); } catch {}
+      render();
+    });
+    window.addEventListener("storage", e => { if (e.key === KEY) render(); });
+    render();
+    return render;
+  }
+  return { mount, ALL };
+})();
+
+$("editBtn").onclick = () => PP.open();
+PP.onChange(() => { render(); const missing = listAll().filter(id => !results.has(id) || results.get(id).bar !== bar); missing.forEach(id => loadOne(id).then(render)); });
+document.querySelector(".mtabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-tab]"); if (!b) return;
+  tab = b.dataset.tab; store.set("xTab", tab); render();
 });
-$("q").addEventListener("input", renderResults);
-$("mkt").addEventListener("click", e => {
-  const b = e.target.closest("button"); if (!b) return;
-  market = b.dataset.v;
-  document.querySelectorAll("#mkt button").forEach(x => x.setAttribute("aria-pressed", x === b));
-  renderResults();
-});
-function toggleEditor(open) {
-  $("editor").hidden = !open; $("editBtn").setAttribute("aria-expanded", open);
-  $("editBtn").textContent = open ? "收起" : "編輯清單";
-  if (open) { renderMine(); loadInstruments(); }
-}
-$("editBtn").onclick = () => toggleEditor($("editor").hidden);
-$("doneBtn").onclick = () => toggleEditor(false);
 
 // ---------- 控制列 ----------
 $("bar").value = bar; $("sort").value = sort;
