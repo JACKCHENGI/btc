@@ -129,7 +129,7 @@ const XC = (() => {
     setInterval(() => { if (!document.hidden) refresh(); }, 30000);
     window.addEventListener("storage", e => { if (e.key === "xBar") { result = null; render(); refresh(); } });
   }
-  return { init, refresh, drawLevels };
+  return { init, refresh, drawLevels, get: () => result };
 })();
 
 // ================= 共用：交易對清單（兩個頁面同一份） =================

@@ -58,6 +58,11 @@
   .tip-btns { display:flex; gap:6px; margin-top:6px; }
   .tip-btns button { flex:1; white-space:nowrap; background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:5px 8px; font-size:12px; cursor:pointer; }
   .tip-btns button.primary { background:var(--accent); border-color:var(--accent); color:#0d1117; font-weight:600; }
+  .jump { display:flex; gap:6px; align-items:center; flex-wrap:nowrap; overflow-x:auto; margin-bottom:-6px; white-space:nowrap; font-size:12px; color:var(--muted); }
+  .jump button { background:var(--panel2); border:1px solid var(--line); border-radius:999px; padding:4px 10px; font-size:12px; color:var(--fg); cursor:pointer; display:inline-flex; align-items:center; gap:5px; font-variant-numeric:tabular-nums; }
+  .jump button i { width:8px; height:8px; border-radius:50%; display:inline-block; }
+  .jump .step { padding:4px 9px; }
+  .xitem.can-jump { cursor:pointer; }
   .chart-tools { display:flex; gap:6px; align-items:center; margin-top:8px; }
   .chart-tools .hint { flex:1; text-align:right; margin:0; }
   .chart-tools button { background:rgba(28,35,44,.9); border:1px solid var(--line); border-radius:999px; padding:4px 10px; font-size:12px; color:var(--fg); cursor:pointer; }
@@ -162,9 +167,11 @@
     <table id="resTable"></table>
   </section>
 
-  <div class="chart-wrap">
+  <div class="jump" id="jump" hidden></div>
+  <div class="chart-wrap" id="chartWrap">
     <canvas id="chart" aria-label="K 線圖：左右拖動看歷史，兩指縮放，點 K 線看數值"></canvas>
     <div class="tip" id="tip" hidden></div>
+    <div class="hint" id="olderMsg" style="position:absolute;left:12px;top:48px" hidden>載入更早的 K 線…</div>
     <div class="chart-tools">
       <button id="zoomOut" aria-label="縮小">－</button><button id="zoomIn" aria-label="放大">＋</button>
       <button id="toLatest" hidden>回到最新 ⇥</button>
@@ -260,7 +267,7 @@ async function query() {
     if (!live && (T == null || isNaN(T))) throw new Error("請選擇指定時間");
     if (!live && T > Date.now()) throw new Error("指定時間還沒到");
     const tickerP = live ? getJSON(`${API}/ticker?instId=${encodeURIComponent(S.inst.trim().toUpperCase())}`).catch(() => null) : null;
-    let candles = await fetchCandles(S.source, S.inst.trim().toUpperCase(), S.bar, T, count);
+    let candles = mergeOlder(await fetchCandles(S.source, S.inst.trim().toUpperCase(), S.bar, T, count));
     if (!candles.length) throw new Error("沒有資料，請確認商品代號與價格類型（現貨若不支援槓桿則沒有標記價格）");
     const sel = candles.length - 1;            // 時間所在的 K 線（或最新一根）
     const at = live ? Date.now() : T;
@@ -282,7 +289,8 @@ async function query() {
     const lines = active.map(m => ({ ...m, series: calcMA(closes, m) }));
     const tk = live ? (await tickerP)?.[0] : null;
     data = { candles, closes, lines, sel, px, label, live, usedLen: closes.length, tk };
-    render();
+    render(); renderJump();
+    if (pendingJump != null) { const t = pendingJump; pendingJump = null; setTimeout(() => jumpTo(t)); }
     const usedCandle = S.calc === "closed" && !selClosedAtT ? candles[sel - 1] : candles[sel];
     setStatus(`資料來源 OKX ${instFor(S.source, S.inst.toUpperCase())} · ${S.bar} · 計算到 ${fmtTime(usedCandle.ts)} 開盤的 K 線` +
       (live ? ` · ${new Date().toLocaleTimeString("zh-TW", { hour12: false })} 更新` : ""));
@@ -328,14 +336,48 @@ function render() {
 }
 
 // ---------- K 線圖：拖動、縮放、十字線 ----------
-// view.n = 畫面上幾根 K 線；view.off = 最右邊往回推幾根（0 = 最新）；crossTs = 十字線所在 K 線的時間
-const view = { n: 60, off: 0 };
+// view.n = 畫面上幾格；view.off = 最右邊往回推幾根（負數 = 最新 K 線右邊留空白）；crossTs = 十字線所在 K 線
+const view = { n: 60, off: -Infinity };
 let crossTs = null, geom = null;
+const rightGap = () => Math.max(3, Math.round(view.n * 0.12));   // 最新 K 線右邊留的空格
 const clampView = () => {
   const total = data ? data.candles.length : 0;
-  view.n = Math.max(15, Math.min(Math.max(15, total), 300, view.n));
-  view.off = Math.max(0, Math.min(Math.max(0, total - view.n), view.off));
+  view.n = Math.max(15, Math.min(300, view.n));
+  view.off = Math.max(-rightGap(), Math.min(Math.max(0, total - view.n * 0.5), view.off));
 };
+const goLatest = () => { view.off = -Infinity; };
+
+// 往回拖到最左邊時，自動多讀更早的 K 線（同一個交易對、週期、價格類型才沿用）
+let older = { key: "", candles: [], done: false }, loadingOlder = false;
+const histKey = () => `${S.source}|${S.inst.trim().toUpperCase()}|${S.bar}`;
+function mergeOlder(candles) {
+  if (older.key !== histKey()) { older = { key: histKey(), candles: [], done: false }; return candles; }
+  if (!older.candles.length || !candles.length) return candles;
+  const first = candles[0].ts;
+  if (older.candles.at(-1).ts < first - BAR_MS[S.bar] * 1.5) { older.candles = []; older.done = false; return candles; }  // 接不上就丟掉
+  return older.candles.filter(c => c.ts < first).concat(candles);
+}
+async function loadOlder(untilTs = null) {
+  if (loadingOlder || !data || older.done) return;
+  loadingOlder = true; $("olderMsg").hidden = false;
+  const key = histKey();
+  try {
+    let oldest = data.candles[0].ts, add = [];
+    for (let k = 0; k < (untilTs == null ? 3 : 20); k++) {
+      const rows = await getJSON(`${endpoint(S.source, true)}?instId=${instFor(S.source, S.inst.trim().toUpperCase())}&bar=${S.bar}&limit=100&after=${oldest}`);
+      if (!rows.length) { if (older.key === key) older.done = true; break; }
+      const cs = rows.reverse().map(r => parseRow(r, S.source));
+      add = cs.concat(add); oldest = cs[0].ts;
+      if (untilTs == null ? false : oldest <= untilTs) break;
+    }
+    if (key !== histKey() || !add.length) return;
+    if (older.key !== key) older = { key, candles: [], done: false };
+    older.candles = add.concat(older.candles.filter(c => c.ts > add.at(-1).ts)).slice(-3000);
+  } catch {} finally { loadingOlder = false; $("olderMsg").hidden = true; }
+  await new Promise(r => { const t = setInterval(() => { if (!busy) { clearInterval(t); r(); } }, 50); });
+  await query();
+}
+
 function drawChart() {
   const cv = $("chart"), dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth, H = cv.clientHeight;
@@ -343,17 +385,18 @@ function drawChart() {
   const ctx = cv.getContext("2d"); ctx.scale(dpr, dpr);
   const { candles, lines, sel } = data;
   clampView();
-  const end = candles.length - Math.round(view.off);           // 畫到 end-1
-  const N = Math.min(Math.round(view.n), end), start = end - N;
-  const vis = candles.slice(start, end);
+  const len = candles.length, N = Math.round(view.n);
+  const e = len - Math.round(view.off), start = e - N;            // 畫面格子：start … e-1
+  const i0 = Math.max(0, start), i1 = Math.min(len, e);           // 實際有 K 線的範圍
+  const vis = candles.slice(i0, i1);
   const vals = vis.flatMap(c => [c.h, c.l]);
-  lines.forEach(m => m.series.slice(start, end).forEach(v => v != null && vals.push(v)));
+  lines.forEach(m => m.series.slice(i0, i1).forEach(v => v != null && vals.push(v)));
   const min = Math.min(...vals), max = Math.max(...vals), pad = (max - min) * 0.06 || 1;
   const L = 6, R = 64, T = 10, B = 22;
   const cw = (W - L - R) / N;
   const x = i => L + (i - start + 0.5) * cw;
   const y = v => T + (max + pad - v) / (max - min + 2 * pad) * (H - T - B);
-  geom = { start, N, cw, L, R, W };
+  geom = { start, i0, i1, N, cw, L, R, W, x, y };
   ctx.font = "11px ui-monospace, Menlo, monospace"; ctx.textBaseline = "middle";
   for (let k = 0; k <= 4; k++) {
     const v = min - pad + (max - min + 2 * pad) * k / 4, yy = y(v);
@@ -361,10 +404,9 @@ function drawChart() {
     ctx.fillStyle = "#8b949e"; ctx.fillText(fmt(v, digits(v)), W - R + 6, yy);
   }
   ctx.save(); ctx.beginPath(); ctx.rect(L, 0, W - L - R, H); ctx.clip();
-  // 查詢中的那根 K 線
-  if (sel >= start && sel < end) { ctx.fillStyle = "rgba(88,166,255,0.14)"; ctx.fillRect(x(sel) - cw / 2, T, cw, H - T - B); }
+  if (sel >= i0 && sel < i1) { ctx.fillStyle = "rgba(88,166,255,0.14)"; ctx.fillRect(x(sel) - cw / 2, T, cw, H - T - B); }
   vis.forEach((c, j) => {
-    const i = start + j, up = c.c >= c.o, col = up ? "#2ea043" : "#f85149";
+    const i = i0 + j, up = c.c >= c.o, col = up ? "#2ea043" : "#f85149";
     ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(x(i), y(c.h)); ctx.lineTo(x(i), y(c.l)); ctx.stroke();
     const top = y(Math.max(c.o, c.c)), h = Math.max(1, Math.abs(y(c.o) - y(c.c)));
@@ -372,35 +414,105 @@ function drawChart() {
   });
   lines.forEach(m => {
     ctx.strokeStyle = m.color; ctx.lineWidth = 1.4; ctx.beginPath(); let on = false;
-    for (let i = Math.max(0, start - 1); i < Math.min(end + 1, m.series.length); i++) {
+    for (let i = Math.max(0, i0 - 1); i < Math.min(i1 + 1, m.series.length); i++) {
       const v = m.series[i]; if (v == null) { on = false; continue; }
       on ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)); on = true;
     }
     ctx.stroke();
   });
+  // 取值點：在取值那根 K 線、取值價格的位置畫圓點
+  jumpEvents().forEach(ev => {
+    const ci = candleIndexOf(ev.ts);
+    if (ci < i0 || ci >= i1) return;
+    ctx.beginPath(); ctx.arc(x(ci), y(ev.value), Math.max(3.5, Math.min(6, cw * 0.45)), 0, Math.PI * 2);
+    ctx.fillStyle = colorOf(ev.b); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#0d1117"; ctx.stroke();
+  });
   ctx.restore();
   XC.drawLevels(ctx, y, min - pad, max + pad, L, W - R);
+  // 最新價水平線與右側標籤
+  const last = candles[len - 1], ly = y(last.c);
+  if (last.c >= min - pad && last.c <= max + pad) {
+    const col = last.c >= last.o ? "#2ea043" : "#f85149";
+    ctx.strokeStyle = col; ctx.setLineDash([2, 3]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(Math.max(L, x(len - 1)), ly); ctx.lineTo(W - R, ly); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = col; ctx.fillRect(W - R + 1, ly - 8, R - 2, 16);
+    ctx.fillStyle = "#fff"; ctx.fillText(fmt(last.c, digits(last.c)), W - R + 4, ly);
+  }
   // 十字線
   const ci = crossTs == null ? -1 : candles.findIndex(c => c.ts === crossTs);
-  if (ci >= start && ci < end) {
+  if (ci >= i0 && ci < i1) {
     ctx.strokeStyle = "rgba(230,237,243,.55)"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(x(ci), T); ctx.lineTo(x(ci), H - B); ctx.stroke();
     const yc = y(candles[ci].c);
     ctx.beginPath(); ctx.moveTo(L, yc); ctx.lineTo(W - R, yc); ctx.stroke(); ctx.setLineDash([]);
-    const d = digits(candles[ci].c), txt = fmt(candles[ci].c, d);
     ctx.fillStyle = "#e6edf3"; ctx.fillRect(W - R + 1, yc - 8, R - 2, 16);
-    ctx.fillStyle = "#0d1117"; ctx.fillText(txt, W - R + 4, yc);
+    ctx.fillStyle = "#0d1117"; ctx.fillText(fmt(candles[ci].c, digits(candles[ci].c)), W - R + 4, yc);
   }
   // 時間軸
   ctx.fillStyle = "#8b949e"; ctx.textAlign = "center";
   const showDate = BAR_MS[S.bar] >= 36e5;
-  [start, start + Math.floor(N / 2), end - 1].forEach(i => {
+  [...new Set([i0, Math.floor((i0 + i1 - 1) / 2), i1 - 1])].forEach(i => {
     ctx.fillText(showDate ? fmtTime(candles[i].ts).slice(5) : fmtTime(candles[i].ts, false), Math.min(Math.max(x(i), 30), W - R - 30), H - 10);
   });
   ctx.textAlign = "left";
-  $("toLatest").hidden = view.off < 1;
-  renderTip(ci >= start && ci < end ? ci : -1);
+  $("toLatest").hidden = view.off <= 0.5;
+  renderTip(ci >= i0 && ci < i1 ? ci : -1);
+  if (start <= 2 && !older.done) loadOlder();                     // 拖到最左邊：讀更早的 K 線
 }
+
+// ---------- 快速跳到取值點 ----------
+// 取值點來自上方交叉取值卡片（同一個交易對，週期為交叉取值週期）
+function jumpEvents() {
+  const r = XC.get();
+  if (!r || r.inst !== S.inst || r.bar !== S.bar) return [];
+  return r.pairs.flatMap(p => p.events.filter(e => e.rule).map(e => ({ ...e, a: p.a, b: p.b }))).sort((p, q) => p.ts - q.ts);
+}
+function candleIndexOf(ts) {
+  const cs = data.candles, ms = BAR_MS[S.bar];
+  for (let i = cs.length - 1; i >= 0; i--) if (cs[i].ts <= ts) return ts < cs[i].ts + ms ? i : -1;
+  return -1;
+}
+let pendingJump = null;
+async function jumpTo(ts) {
+  if (!data) { pendingJump = ts; return; }
+  if (S.bar !== crossBar()) {                                     // 圖表週期不同：先切到交叉取值週期
+    S.bar = crossBar(); crossTs = null; save(); renderBars && renderBars();
+    pendingJump = ts; query(); return;
+  }
+  if (ts < data.candles[0].ts) { pendingJump = ts; loadOlder(ts); return; }
+  const i = candleIndexOf(ts); if (i < 0) return;
+  crossTs = data.candles[i].ts;
+  view.off = data.candles.length - 1 - i - Math.floor(view.n / 2);   // 取值點放在畫面中間
+  drawChart();
+  $("chartWrap").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+function renderJump() {
+  const r = XC.get(), box = $("jump");
+  if (!r || r.inst !== S.inst) { box.hidden = true; return; }
+  const latest = r.pairs.filter(p => p.latest);
+  box.hidden = !latest.length;
+  const sameBar = r.bar === S.bar;
+  box.innerHTML = `<span>取值${sameBar ? "" : `<br>${BAR_NAME[r.bar] || r.bar}`}</span>` +
+    latest.map(p => `<button data-ts="${p.latest.ts}"><i style="background:${esc(colorOf(p.b))}"></i>MA${p.b} ${fmt(p.latest.value, digits(p.latest.value))}</button>`).join("") +
+    (sameBar ? `<button class="step" data-step="-1" aria-label="上一個取值點">◀</button><button class="step" data-step="1" aria-label="下一個取值點">▶</button>` : "");
+  document.querySelectorAll("#xGrid .xitem").forEach((el, k) => {
+    const p = r.pairs[k]; el.classList.toggle("can-jump", !!p?.latest);
+    el.dataset.ts = p?.latest ? p.latest.ts : "";
+  });
+}
+$("jump").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.ts) return jumpTo(+b.dataset.ts);
+  const evs = jumpEvents(); if (!evs.length) return;
+  const cur = crossTs ?? Infinity, dir = +b.dataset.step;
+  const target = dir < 0 ? evs.filter(ev => ev.ts < (crossTs == null ? Infinity : cur)).at(-1) || evs.at(-1)
+                         : evs.find(ev => ev.ts > (crossTs == null ? -Infinity : cur)) || evs[0];
+  jumpTo(target.ts);
+});
+// 點上方卡片的取值也能跳到圖上
+$("xGrid").addEventListener("click", e => {
+  const it = e.target.closest(".xitem"); if (it && it.dataset.ts) jumpTo(+it.dataset.ts);
+});
 
 function renderTip(ci) {
   const tip = $("tip");
@@ -423,7 +535,7 @@ $("tip").addEventListener("click", e => {
   if (e.target.id === "tipClose") { crossTs = null; drawChart(); }
   if (e.target.id === "tipQuery" && crossTs != null) {
     S.timeMode = "at"; S.at = crossTs; if (S.calc === "instant") S.calc = "chart";
-    crossTs = null; view.off = 0; syncUI(); save(); query();
+    crossTs = null; goLatest(); syncUI(); save(); query();
   }
 });
 
@@ -483,7 +595,7 @@ $("tip").addEventListener("click", e => {
   const zoom = f => { if (!data) return; view.n *= f; drawChart(); };
   $("zoomIn").onclick = () => zoom(1 / 1.4);
   $("zoomOut").onclick = () => zoom(1.4);
-  $("toLatest").onclick = () => { view.off = 0; drawChart(); };
+  $("toLatest").onclick = () => { goLatest(); drawChart(); };
 })();
 
 function renderMaList() {
@@ -569,10 +681,10 @@ let renderBars = null;
   if (q.get("ma")) S.mas = q.get("ma").split(",").map((p, i) => ({ on: true, period: +p, type: "SMA", color: PALETTE[i % PALETTE.length] }));
 })();
 
-PP.bindSelect($("inst"), () => S.inst, id => { S.inst = id; view.off = 0; crossTs = null; syncUI(); save(); query(); });
-renderBars = BT.mount($("bars"), () => S.bar, b => { S.bar = b; view.off = 0; crossTs = null; save(); query(); });
+PP.bindSelect($("inst"), () => S.inst, id => { S.inst = id; goLatest(); crossTs = null; syncUI(); save(); query(); });
+renderBars = BT.mount($("bars"), () => S.bar, b => { S.bar = b; goLatest(); crossTs = null; save(); query(); });
 renderMaList(); renderChips(); syncUI(); query();
-XC.init({ getInst: () => S.inst, onUpdate: () => data && drawChart() });
+XC.init({ getInst: () => S.inst, onUpdate: () => { renderJump(); data && drawChart(); } });
 window.addEventListener("resize", () => data && drawChart());
 </script>
 </body>
