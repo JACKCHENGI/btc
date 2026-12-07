@@ -9,15 +9,54 @@
 <title>BTC 行情</title>
 <link rel="stylesheet" href="common.css">
 <style>
-  /* 行情頁：上方交叉取值、設定，中間結果，下方 K 線圖（共用樣式在 common.css） */
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:12px; min-width:0; }
+  /* 行情頁：交易對與價格 → 週期 → K 線圖 → 交叉取值 → 設定（共用樣式在 common.css） */
+  main { gap:10px; }
+  .top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .inst-wrap { position:relative; display:inline-flex; align-items:center; min-width:0; }
+  .inst-wrap select { appearance:none; -webkit-appearance:none; background:transparent; border:0; padding:2px 20px 2px 0;
+    font-size:19px; font-weight:700; max-width:100%; text-overflow:ellipsis; cursor:pointer; field-sizing:content; }
+  .inst-wrap::after { content:"▾"; position:absolute; right:2px; color:var(--muted); pointer-events:none; font-size:13px; }
+  .top a { font-size:13px; white-space:nowrap; }
+  .quote { display:flex; justify-content:space-between; align-items:flex-end; gap:10px; }
+  .qmain { display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .qlabel { font-size:12px; color:var(--muted); }
+  .qlabel.at { color:var(--warn); }
+  .qline { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  .price { font: 700 30px/1.1 var(--mono); font-variant-numeric: tabular-nums; }
+  .chg { font-size:13px; font-weight:600; font-variant-numeric: tabular-nums; }
+  .qside { font-size:12px; color:var(--muted); text-align:right; line-height:1.5; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .qside b { color:var(--fg); font-weight:500; }
+  .chart-wrap { position:relative; }
+  canvas { width:100%; height:360px; display:block; background:var(--panel); border:1px solid var(--line); border-radius:12px;
+    touch-action: pan-y; cursor:grab; user-select:none; -webkit-user-select:none; }
+  .legend { position:absolute; left:9px; right:70px; top:6px; font: 11px/1.45 var(--mono); color:var(--muted);
+    font-variant-numeric: tabular-nums; pointer-events:none; display:flex; flex-direction:column; gap:1px; }
+  .legend > div { display:flex; flex-wrap:wrap; gap:0 9px; align-items:center; }
+  .legend .lg-c { color:var(--fg); }
+  .legend button { pointer-events:auto; background:var(--accent); color:#0d1117; border:0; border-radius:999px; padding:1px 9px; font: 600 11px/1.6 inherit; cursor:pointer; }
+  .older { position:absolute; left:10px; bottom:28px; font-size:11px; color:var(--muted); }
+  .chart-tools { display:flex; gap:6px; align-items:center; }
+  .grp { display:inline-flex; border:1px solid var(--line); border-radius:999px; overflow:hidden; flex:none; }
+  .grp button { background:var(--panel2); border:0; padding:4px 11px; font-size:12px; cursor:pointer; }
+  .grp button + button { border-left:1px solid var(--line); }
+  .mini { background:var(--panel2); border:1px solid var(--accent); color:var(--accent); border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer; white-space:nowrap; flex:none; }
+  #status { flex:1; text-align:right; font-size:11px; color:var(--muted); min-width:0; }
+  #status.err { color:var(--down); }
+  /* 設定（收合） */
+  .settings { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .settings summary { list-style:none; display:flex; align-items:center; gap:8px; cursor:pointer; }
+  .settings summary::-webkit-details-marker { display:none; }
+  .settings summary > b { font-size:13px; flex:none; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; flex:1; min-width:0; }
+  .chips span { font-size:11px; padding:1px 7px; border-radius:999px; background:var(--panel2); border:1px solid var(--line); white-space:nowrap; }
+  .chips span.off { opacity:.4; text-decoration:line-through; }
+  .edit-link { color:var(--accent); font-size:13px; flex:none; }
+  .settings[open] .edit-link { font-size:0; } .settings[open] .edit-link::after { content:"完成"; font-size:13px; }
+  .set-body { display:flex; flex-direction:column; gap:12px; margin-top:12px; }
   .field { display:flex; flex-direction:column; gap:6px; min-width:0; }
-  .field > span { font-size:12px; color:var(--muted); letter-spacing:.3px; }
-  .row2 { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
-  input, select, button { font: inherit; color:var(--fg); }
-  input[type=text], input[type=number], input[type=datetime-local], select {
+  .field > span { font-size:12px; color:var(--muted); }
+  input[type=number], input[type=datetime-local], select.in {
     background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 10px; width:100%; min-width:0; }
-  input:focus-visible, select:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
   .seg { display:flex; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:3px; gap:3px; }
   .seg button { flex:1; background:none; border:0; border-radius:6px; padding:7px 4px; color:var(--muted); font-size:14px; cursor:pointer; }
   .seg button[aria-pressed="true"] { background:var(--line); color:var(--fg); font-weight:600; }
@@ -26,158 +65,87 @@
   .ma-row { display:grid; grid-template-columns: 24px 1fr 1fr 40px 36px; gap:8px; align-items:center; }
   .ma-row input[type=checkbox] { width:20px; height:20px; accent-color: var(--accent); }
   .ma-row input[type=color] { width:40px; height:36px; padding:2px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; }
+  .ma-row select { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 6px; min-width:0; }
   .icon-btn { background:var(--panel2); border:1px solid var(--line); border-radius:8px; height:36px; cursor:pointer; color:var(--muted); }
   .btns { display:flex; gap:8px; flex-wrap:wrap; }
   .btn { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 12px; cursor:pointer; }
-  .btn.primary { background:var(--accent); border-color:var(--accent); color:#0d1117; font-weight:600; }
-  .btn.primary:disabled { opacity:.6; }
-  .result-head { display:flex; flex-direction:column; gap:2px; }
-  .result-head .label { font-size:13px; color:var(--muted); }
-  .price { font: 700 34px/1.15 var(--mono); font-variant-numeric: tabular-nums; }
-  .d24 { font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums; display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; }
-  .d24 .chip { font-weight:600; padding:1px 8px; border-radius:999px; }
-  .d24 .chip.up { background: color-mix(in srgb, var(--up) 16%, transparent); }
-  .d24 .chip.down { background: color-mix(in srgb, var(--down) 16%, transparent); }
-  .result-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
-  .refresh { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:4px 10px; font-size:13px; color:var(--muted); cursor:pointer; }
-  .ohlc { font: 12px/1.5 var(--mono); color:var(--muted); font-variant-numeric: tabular-nums; }
-  table { width:100%; border-collapse:collapse; }
-  td { padding:9px 4px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; white-space:nowrap; }
-  tr:first-child td { border-top:none; }
-  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:8px; vertical-align:middle; }
-  td.val { text-align:right; font: 600 16px var(--mono); }
-  td.dist { text-align:right; font-size:13px; width:1%; padding-left:12px; }
-  .chart-wrap { position:relative; }
-  canvas { width:100%; height:340px; display:block; background:var(--panel); border:1px solid var(--line); border-radius:12px; touch-action: pan-y; cursor:grab; user-select:none; -webkit-user-select:none; }
-  .tip { position:absolute; top:8px; background:rgba(13,17,23,.92); border:1px solid var(--line); border-radius:10px; padding:8px 10px;
-    font-size:12px; line-height:1.45; font-variant-numeric:tabular-nums; max-width:62%; z-index:1; pointer-events:auto; }
-  .tip b { font-size:13px; }
-  .tip .tr { display:flex; justify-content:space-between; gap:10px; }
-  .tip .tr span:first-child { color:var(--muted); }
-  .tip .dot { width:8px; height:8px; }
-  .tip-btns { display:flex; gap:6px; margin-top:6px; }
-  .tip-btns button { flex:1; white-space:nowrap; background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:5px 8px; font-size:12px; cursor:pointer; }
-  .tip-btns button.primary { background:var(--accent); border-color:var(--accent); color:#0d1117; font-weight:600; }
-  .jump { display:flex; gap:6px; align-items:center; flex-wrap:nowrap; overflow-x:auto; margin-bottom:-6px; white-space:nowrap; font-size:12px; color:var(--muted); }
-  .jump button { background:var(--panel2); border:1px solid var(--line); border-radius:999px; padding:4px 10px; font-size:12px; color:var(--fg); cursor:pointer; display:inline-flex; align-items:center; gap:5px; font-variant-numeric:tabular-nums; }
-  .jump button i { width:8px; height:8px; border-radius:50%; display:inline-block; }
-  .jump .step { padding:4px 9px; }
-  .xitem.can-jump { cursor:pointer; }
-  .chart-tools { display:flex; gap:6px; align-items:center; margin-top:8px; }
-  .chart-tools .hint { flex:1; text-align:right; margin:0; }
-  .chart-tools button { background:rgba(28,35,44,.9); border:1px solid var(--line); border-radius:999px; padding:4px 10px; font-size:12px; color:var(--fg); cursor:pointer; }
-  .ma-edit { border-top:1px solid var(--line); padding-top:12px; }
-  .ma-edit summary { list-style:none; display:flex; align-items:center; gap:10px; cursor:pointer; }
-  .ma-edit summary::-webkit-details-marker { display:none; }
-  .field-label { font-size:12px; color:var(--muted); letter-spacing:.3px; flex:none; }
-  .chips { display:flex; flex-wrap:wrap; gap:6px; flex:1; min-width:0; }
-  .chips span { font-size:12px; padding:2px 8px; border-radius:999px; background:var(--panel2); border:1px solid var(--line); white-space:nowrap; }
-  .chips span.off { opacity:.4; text-decoration:line-through; }
-  .edit-link { color:var(--accent); font-size:14px; flex:none; }
-  .ma-edit[open] .edit-link::after { content:"完成"; } .ma-edit[open] .edit-link { font-size:0; }
-  .ma-edit[open] .edit-link::after { font-size:14px; }
-  .ma-body { display:flex; flex-direction:column; gap:8px; margin-top:12px; }
-  @media (max-width: 380px) { .row2 { grid-template-columns: 1fr; } }
+  .xcard details summary { font-size:12px; }
 </style>
 </head>
 <body>
 <main>
-  <header>
-    <h1>行情</h1>
-    <a href="cross.html">交叉取值總覽 →</a>
+  <header class="top">
+    <label class="inst-wrap"><select id="inst" aria-label="交易對"></select></label>
+    <a href="cross.html">取值總覽 →</a>
   </header>
 
-  <section class="xcard" id="xcard" aria-label="交叉取值">
-    <div class="xtop">
-      <span class="xtitle">交叉取值<small id="xInst">--</small></span>
-      <a href="cross.html" class="xall">看全部 →</a>
+  <section class="quote" aria-live="polite">
+    <div class="qmain">
+      <span class="qlabel" id="qlabel">--</span>
+      <div class="qline"><span class="price" id="price">--</span><span class="chg" id="chg"></span></div>
     </div>
-    <div class="xgrid" id="xGrid"><div class="xmeta">讀取中…</div></div>
-    <details>
-      <summary>最近的交叉紀錄與規則</summary>
-      <table class="xhist" id="xHist"></table>
-      <div class="xrule">
-        取值規則（最新價、已收盤 K 線）：<br>
-        ① MA90 在兩條線之上，且發生黃金交叉（短線由下往上穿）→ 取交叉後第一根 K 線的長線值（此時長線 &lt; 短線）。<br>
-        ② MA90 在兩條線之下，且發生死亡交叉（短線由上往下穿）→ 取交叉後第一根 K 線的長線值（此時長線 &gt; 短線）。<br>
-        其他交叉（MA90 夾在中間，或方向不符）不取值。MA7×MA15 取 MA15；MA15×MA30 取 MA30。
-      </div>
-    </details>
-    <div class="xmeta" id="xStatus"></div>
+    <div class="qside" id="qside"></div>
   </section>
 
-  <section class="card" aria-label="查詢設定">
-    <label class="field"><span>交易對</span>
-      <select id="inst" aria-label="交易對"></select>
-    </label>
+  <div id="bars" role="group" aria-label="K 線週期"></div>
 
-    <div class="field"><span>K 線週期</span>
-      <div id="bars" role="group" aria-label="K 線週期"></div>
-    </div>
+  <div class="chart-wrap">
+    <canvas id="chart" aria-label="K 線圖：左右拖動看歷史，兩指縮放，點 K 線看數值"></canvas>
+    <div class="legend" id="legend"></div>
+    <div class="older" id="olderMsg" hidden>載入更早的 K 線…</div>
+  </div>
+  <div class="chart-tools">
+    <span class="grp"><button id="zoomOut" aria-label="縮小">－</button><button id="zoomIn" aria-label="放大">＋</button></span>
+    <span class="grp" id="stepGrp" hidden><button data-step="-1" aria-label="上一個取值點">◀</button><button data-step="0">取值</button><button data-step="1" aria-label="下一個取值點">▶</button></span>
+    <button class="mini" id="toLatest" hidden>回到最新</button>
+    <span id="status" role="status">讀取中…</span>
+  </div>
 
-    <input type="datetime-local" id="at" step="60" aria-label="指定時間（台灣時間）">
-
-    <details class="ma-edit" id="optEdit">
-      <summary><span class="field-label">查詢方式</span><span class="chips" id="optChips"></span><span class="edit-link">修改</span></summary>
-      <div class="ma-body">
-        <div class="field"><span>價格類型</span>
-          <div class="seg" id="source" role="group" aria-label="價格類型">
-            <button data-v="last">最新價</button><button data-v="mark">標記價格</button><button data-v="index">指數價格</button>
-          </div>
-        </div>
-        <div class="field"><span>時間（台灣時間 UTC+8）</span>
-          <div class="seg" id="timeMode" role="group" aria-label="時間">
-            <button data-v="live">即時</button><button data-v="at">指定時間</button>
-          </div>
-        </div>
-        <label class="field"><span>計算方式</span>
-          <select id="calc">
-            <option value="chart">圖表值（同 OKX K 線圖）</option>
-            <option value="instant">該時刻當下的值</option>
-            <option value="closed">只用已收盤 K 線（交易程式用）</option>
-          </select>
-          <span class="hint" id="calcHint"></span>
-        </label>
-        <span class="hint">設定會記住，下次打開不用重選。</span>
+  <section class="xcard" aria-label="交叉取值">
+    <div class="xtop"><span class="xtitle">交叉取值<small id="xInst">--</small></span><small>點一下跳到圖上</small></div>
+    <div id="xGrid"><div class="xmeta">讀取中…</div></div>
+    <details>
+      <summary>交叉紀錄與規則</summary>
+      <table class="xhist" id="xHist"></table>
+      <div class="xrule">
+        用最新價、已收盤 K 線計算，取交叉後第一根 K 線的長線值：<br>
+        ① MA90 在兩條線之上，且黃金交叉（長線 &lt; 短線）　② MA90 在兩條線之下，且死亡交叉（長線 &gt; 短線）。<br>
+        其他交叉不取值。MA7×MA15 取 MA15；MA15×MA30 取 MA30。週期在「取值總覽」頁設定。
       </div>
     </details>
+  </section>
 
-    <details class="ma-edit" id="maEdit">
-      <summary><span class="field-label">平滑線</span><span class="chips" id="maChips"></span><span class="edit-link">修改</span></summary>
-      <div class="ma-body">
-        <span class="hint">勾選顯示，可改週期、類型、顏色。設定會同步到即時行情頁。</span>
+  <details class="settings" id="optEdit">
+    <summary><b>⚙ 設定</b><span class="chips" id="optChips"></span><span class="edit-link">修改</span></summary>
+    <div class="set-body">
+      <div class="field"><span>價格類型</span>
+        <div class="seg" id="source" role="group" aria-label="價格類型">
+          <button data-v="last">最新價</button><button data-v="mark">標記價格</button><button data-v="index">指數價格</button>
+        </div>
+      </div>
+      <div class="field"><span>時間（台灣時間）</span>
+        <div class="seg" id="timeMode" role="group" aria-label="時間">
+          <button data-v="live">即時</button><button data-v="at">指定時間</button>
+        </div>
+        <input type="datetime-local" id="at" step="60" aria-label="指定時間（台灣時間）">
+      </div>
+      <label class="field"><span>計算方式</span>
+        <select id="calc" class="in">
+          <option value="chart">圖表值（同 OKX K 線圖）</option>
+          <option value="instant">該時刻當下的值</option>
+          <option value="closed">只用已收盤 K 線（交易程式用）</option>
+        </select>
+        <span class="hint" id="calcHint"></span>
+      </label>
+      <div class="field"><span>平滑線（勾選顯示，可改週期、類型、顏色）</span>
         <div class="ma-list" id="maList"></div>
         <div class="btns">
           <button class="btn" id="addMa">＋ 新增一條</button>
           <button class="btn" id="resetMa">恢復 MA7/15/30/60/90</button>
         </div>
       </div>
-    </details>
-
-    <div class="hint" id="status" role="status">讀取中…（若一直沒有反應，請改用手機瀏覽器 Chrome / Safari 開啟）</div>
-  </section>
-
-  <section class="card" aria-label="查詢結果" aria-live="polite">
-    <div class="result-head">
-      <div class="result-top"><span class="label" id="resLabel">--</span><button class="refresh" id="refresh" aria-label="重新整理">↻ 重新整理</button></div>
-      <span class="price" id="resPrice">--</span>
-      <span class="d24" id="res24" hidden></span>
-      <span class="ohlc" id="resOhlc"></span>
     </div>
-    <table id="resTable"></table>
-  </section>
-
-  <div class="jump" id="jump" hidden></div>
-  <div class="chart-wrap" id="chartWrap">
-    <canvas id="chart" aria-label="K 線圖：左右拖動看歷史，兩指縮放，點 K 線看數值"></canvas>
-    <div class="tip" id="tip" hidden></div>
-    <div class="hint" id="olderMsg" style="position:absolute;left:12px;top:48px" hidden>載入更早的 K 線…</div>
-    <div class="chart-tools">
-      <button id="zoomOut" aria-label="縮小">－</button><button id="zoomIn" aria-label="放大">＋</button>
-      <button id="toLatest" hidden>回到最新 ⇥</button>
-      <span class="hint">左右拖動 · 兩指縮放 · 點 K 線看數值</span>
-    </div>
-  </div>
+  </details>
 </main>
 
 <script src="common.js"></script>
@@ -251,87 +219,127 @@ async function priceAt(source, inst, ms) {
 // ---------- 指標 ----------
 const calcMA = (vals, m) => (m.type === "EMA" ? ema : sma)(vals, m.period);
 
+// ---------- 歷史 K 線快取 ----------
+// 讀過的 K 線都留著（同一個交易對、週期、價格類型），往回拖或查較早的時間時不必重讀
+let older = { key: "", candles: [], done: false }, loadingOlder = false;
+const histKey = () => `${S.source}|${S.inst.trim().toUpperCase()}|${S.bar}`;
+function mergeOlder(candles) {
+  if (older.key !== histKey()) { older = { key: histKey(), candles: [], done: false }; return candles; }
+  if (!older.candles.length || !candles.length) return candles;
+  const first = candles[0].ts;
+  if (older.candles.at(-1).ts < first - BAR_MS[S.bar] * 1.5) { older.candles = []; older.done = false; return candles; }
+  return older.candles.filter(c => c.ts < first).concat(candles);
+}
+// 從 oldestTs 往前讀，讀到 untilTs（或讀滿 maxPages 頁，每頁 100 根）
+async function fetchOlder(oldestTs, untilTs, maxPages) {
+  const key = histKey(), inst = instFor(S.source, S.inst.trim().toUpperCase());
+  let oldest = oldestTs, add = [], done = false;
+  for (let k = 0; k < maxPages; k++) {
+    if (k) await sleep(150);                    // 歷史 K 線限速：每秒最多約 10 次
+    const rows = await getJSON(`${endpoint(S.source, true)}?instId=${inst}&bar=${S.bar}&limit=100&after=${oldest}`);
+    if (!rows.length) { done = true; break; }
+    const cs = rows.reverse().map(r => parseRow(r, S.source));
+    add = cs.concat(add); oldest = cs[0].ts;
+    if (untilTs != null && oldest <= untilTs) break;
+  }
+  if (key !== histKey()) return;
+  if (older.key !== key) older = { key, candles: [], done: false };
+  if (done) older.done = true;
+  if (add.length) older.candles = add.concat(older.candles.filter(c => c.ts > add.at(-1).ts)).slice(-6000);
+}
+async function loadOlder() {           // 拖到最左邊時呼叫
+  if (loadingOlder || !data || data.detached || older.done) return;
+  loadingOlder = true; $("olderMsg").hidden = false;
+  try { await fetchOlder(data.candles[0].ts, null, 3); } catch {}
+  loadingOlder = false; $("olderMsg").hidden = true;
+  query();
+}
+const idxOf = (candles, ts) => {
+  for (let i = candles.length - 1; i >= 0; i--) if (candles[i].ts <= ts) return ts < candles[i].ts + BAR_MS[S.bar] ? i : -1;
+  return -1;
+};
+
 // ---------- 查詢 ----------
-let pendingQuery = false;
+// K 線圖一律讀到最新；指定時間只是在圖上選一根 K 線計算，所以隨時可以拖回現在
+let pendingQuery = false, centerSel = false;
 async function query() {
   if (busy) { pendingQuery = true; return; }   // 查詢中又改了設定：結束後再查一次
   busy = true;
   const active = S.mas.filter(m => m.on && m.period >= 1);
   const maxP = Math.max(1, ...active.map(m => m.period));
   const warm = active.some(m => m.type === "EMA") ? maxP * 4 : maxP;
-  const count = Math.min(1500, warm + 300);   // 多抓一些，讓圖可以往回拖
+  const count = Math.min(1500, warm + 300);
   const live = S.timeMode === "live";
   const T = live ? null : S.at;
-  setStatus("查詢中…");
+  const inst = S.inst.trim().toUpperCase();
+  if (!data) setStatus("讀取中…");
   try {
-    if (!live && (T == null || isNaN(T))) throw new Error("請選擇指定時間");
+    if (!live && (T == null || isNaN(T))) throw new Error("請在設定裡選擇指定時間");
     if (!live && T > Date.now()) throw new Error("指定時間還沒到");
-    const tickerP = live ? getJSON(`${API}/ticker?instId=${encodeURIComponent(S.inst.trim().toUpperCase())}`).catch(() => null) : null;
-    let candles = mergeOlder(await fetchCandles(S.source, S.inst.trim().toUpperCase(), S.bar, T, count));
-    if (!candles.length) throw new Error("沒有資料，請確認商品代號與價格類型（現貨若不支援槓桿則沒有標記價格）");
-    const sel = candles.length - 1;            // 時間所在的 K 線（或最新一根）
+    const tickerP = S.source === "last" ? getJSON(`${API}/ticker?instId=${encodeURIComponent(inst)}`).catch(() => null) : null;
+    let candles = mergeOlder(await fetchCandles(S.source, inst, S.bar, null, count)), detached = false;
+    if (!candles.length) throw new Error("沒有資料，請確認交易對與價格類型（現貨若不支援槓桿則沒有標記價格）");
+    if (!live && T < candles[0].ts) {           // 指定時間比已讀的還早：往前補讀
+      await fetchOlder(candles[0].ts, T, 15);
+      candles = mergeOlder(candles);
+      if (T < candles[0].ts) {                  // 太久以前：只讀那段時間（圖上按「回到即時」可回到現在）
+        candles = await fetchCandles(S.source, inst, S.bar, T, count); detached = true;
+      }
+    }
+    const sel = live ? candles.length - 1 : idxOf(candles, T);
+    if (sel < 0) throw new Error("查不到指定時間的 K 線");
     const at = live ? Date.now() : T;
     const selClosedAtT = candles[sel].ts + BAR_MS[S.bar] <= at;
-    let px = candles[sel].c;                    // 圖表算法：用它的收盤價（或最新價）
-    let closes = candles.map(c => c.c);
-    let label;
+    const closes = candles.map(c => c.c);
+    let rc = closes.slice(0, sel + 1), px = candles[sel].c, label, changed = false;
+    const SRC = SOURCE_NAME[S.source];
     if (S.calc === "instant" && !live) {
-      px = await priceAt(S.source, S.inst.trim().toUpperCase(), T);
-      closes[sel] = px;
-      label = `${fmtTime(T)} 當下的${SOURCE_NAME[S.source]}`;
+      px = await priceAt(S.source, inst, T); rc[sel] = px; changed = true;
+      label = `指定時間 ${fmtTime(T)} 當下的${SRC}`;
     } else if (S.calc === "closed") {
-      if (!selClosedAtT) closes = closes.slice(0, sel);
-      label = live ? `目前${SOURCE_NAME[S.source]}` : `${fmtTime(T)}（K 線收盤價）`;
-      if (!live) px = closes.at(-1);
+      if (!selClosedAtT) { rc = rc.slice(0, sel); changed = true; if (!live) px = rc.at(-1); }
+      label = live ? `${SRC} · 均線只用已收盤 K 線` : `指定時間 ${fmtTime(T)} · 已收盤 K 線`;
     } else {
-      label = live ? `目前${SOURCE_NAME[S.source]}` : `${fmtTime(candles[sel].ts)} 這根 K 線的收盤${SOURCE_NAME[S.source]}`;
+      label = live ? SRC : `指定時間 ${fmtTime(candles[sel].ts)} 這根 K 線收盤`;
     }
     const lines = active.map(m => ({ ...m, series: calcMA(closes, m) }));
-    const tk = live ? (await tickerP)?.[0] : null;
-    data = { candles, closes, lines, sel, px, label, live, usedLen: closes.length, tk };
-    render(); renderJump();
+    const resVals = lines.map(m => changed ? (rc.length ? calcMA(rc, m).at(-1) : null) : m.series[sel]);
+    const tk = tickerP ? (await tickerP)?.[0] : null;
+    data = { candles, lines, sel, px, label, live, tk, resVals, detached };
+    if (!detached) older.candles = candles.slice(-6000);   // 記住，下次接著用
+    if (!live && (centerSel || !selVisible())) { view.off = candles.length - 1 - sel - Math.floor(view.n / 2); }
+    centerSel = false;
+    render();
     if (pendingJump != null) { const t = pendingJump; pendingJump = null; setTimeout(() => jumpTo(t)); }
-    const usedCandle = S.calc === "closed" && !selClosedAtT ? candles[sel - 1] : candles[sel];
-    setStatus(`資料來源 OKX ${instFor(S.source, S.inst.toUpperCase())} · ${S.bar} · 計算到 ${fmtTime(usedCandle.ts)} 開盤的 K 線` +
-      (live ? ` · ${new Date().toLocaleTimeString("zh-TW", { hour12: false })} 更新` : ""));
+    setStatus(live ? `${new Date().toLocaleTimeString("zh-TW", { hour12: false })} 更新` : detached ? "只顯示指定時間以前的 K 線" : "");
   } catch (e) {
     const blocked = e instanceof TypeError;  // fetch 被擋（沒有網路或在不允許連網的預覽中）
-    setStatus(blocked ? "無法連線 OKX：請確認手機有網路；若在 App 預覽中開啟，請改用瀏覽器（Chrome / Safari）開啟此檔案。"
-                      : `查詢失敗：${e.message}`, true);
+    setStatus(blocked ? "無法連線 OKX：請確認網路，或改用 Chrome / Safari 開啟" : `查詢失敗：${e.message}`, true);
   } finally {
     busy = false;
     if (pendingQuery) { pendingQuery = false; query(); }
   }
 }
+function setStatus(text, err = false) { $("status").textContent = text; $("status").className = err ? "err" : ""; }
 
-function setStatus(text, err = false) {
-  $("status").textContent = text; $("status").className = "hint" + (err ? " err" : "");
-}
-
-// ---------- 畫面 ----------
+// ---------- 價格區 ----------
 function render() {
   if (!data) return;
-  const { candles, lines, sel, px, label, usedLen } = data;
-  const d = digits(px);
-  $("resLabel").textContent = label;
-  $("resPrice").textContent = fmt(px, d);
-  const c = candles[sel];
-  const tk = data.tk;
-  $("res24").hidden = !tk;
-  if (tk) {
-    const last = +tk.last, open = +tk.open24h, chg = open ? (last - open) / open * 100 : 0;
-    const cls = chg >= 0 ? "up" : "down";
-    $("res24").innerHTML = `<span class="chip ${cls}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</span>` +
-      `<span>24h 高 ${fmt(+tk.high24h, d)}</span><span>低 ${fmt(+tk.low24h, d)}</span>`;
+  const { candles, sel, px, label, live, tk } = data, d = digits(px), c = candles[sel];
+  $("qlabel").textContent = label;
+  $("qlabel").className = "qlabel" + (live ? "" : " at");
+  $("price").textContent = fmt(px, d);
+  let chg = null, side = "";
+  if (live && tk) {
+    chg = (+tk.last - +tk.open24h) / +tk.open24h * 100;
+    side = `24h 高 <b>${fmt(+tk.high24h, d)}</b><br>24h 低 <b>${fmt(+tk.low24h, d)}</b>`;
+  } else {
+    const p = candles[sel - 1]; if (p) chg = (c.c - p.c) / p.c * 100;
+    side = `高 <b>${fmt(c.h, d)}</b><br>低 <b>${fmt(c.l, d)}</b>`;
   }
-  $("resOhlc").textContent = `K 線 ${fmtTime(c.ts)}–${fmtTime(c.ts + BAR_MS[S.bar], false)}  開 ${fmt(c.o, d)}  高 ${fmt(c.h, d)}  低 ${fmt(c.l, d)}  收 ${fmt(c.c, d)}${!c.confirm ? "（未收盤）" : S.calc === "instant" && !data.live ? "（最終收盤；查詢時刻尚未收盤）" : ""}`;
-  $("resTable").innerHTML = lines.length ? lines.map(m => {
-    const v = m.series[usedLen - 1];
-    const dist = v ? (px - v) / v * 100 : null;
-    return `<tr><td><span class="dot" style="background:${m.color}"></span>${m.type === "EMA" ? "EMA" : "MA"}(${m.period})</td>
-      <td class="val">${v == null ? "資料不足" : fmt(v, d + 1)}</td>
-      <td class="dist ${dist == null ? "" : dist >= 0 ? "up" : "down"}">${dist == null ? "" : (dist >= 0 ? "▲ +" : "▼ ") + dist.toFixed(2) + "%"}</td></tr>`;
-  }).join("") : `<tr><td>請至少勾選一條平滑線</td></tr>`;
+  $("chg").textContent = chg == null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%" + (live && tk ? "" : "");
+  $("chg").className = "chg " + (chg == null ? "" : chg >= 0 ? "up" : "down");
+  $("qside").innerHTML = side;
   drawChart();
 }
 
@@ -339,64 +347,65 @@ function render() {
 // view.n = 畫面上幾格；view.off = 最右邊往回推幾根（負數 = 最新 K 線右邊留空白）；crossTs = 十字線所在 K 線
 const view = { n: 60, off: -Infinity };
 let crossTs = null, geom = null;
-const rightGap = () => Math.max(3, Math.round(view.n * 0.12));   // 最新 K 線右邊留的空格
+const rightGap = () => Math.max(3, Math.round(view.n * 0.12));
 const clampView = () => {
   const total = data ? data.candles.length : 0;
   view.n = Math.max(15, Math.min(300, view.n));
   view.off = Math.max(-rightGap(), Math.min(Math.max(0, total - view.n * 0.5), view.off));
 };
 const goLatest = () => { view.off = -Infinity; };
+function selVisible() {
+  clampView();
+  const e = data.candles.length - Math.round(view.off);
+  return data.sel >= e - Math.round(view.n) && data.sel < e;
+}
 
-// 往回拖到最左邊時，自動多讀更早的 K 線（同一個交易對、週期、價格類型才沿用）
-let older = { key: "", candles: [], done: false }, loadingOlder = false;
-const histKey = () => `${S.source}|${S.inst.trim().toUpperCase()}|${S.bar}`;
-function mergeOlder(candles) {
-  if (older.key !== histKey()) { older = { key: histKey(), candles: [], done: false }; return candles; }
-  if (!older.candles.length || !candles.length) return candles;
-  const first = candles[0].ts;
-  if (older.candles.at(-1).ts < first - BAR_MS[S.bar] * 1.5) { older.candles = []; older.done = false; return candles; }  // 接不上就丟掉
-  return older.candles.filter(c => c.ts < first).concat(candles);
+// 圖左上角：均線數值（十字線所在 K 線，沒有十字線時為目前查詢的值），十字線時另顯示開高低收
+function renderLegend(ci) {
+  const { candles, lines } = data;
+  const mas = lines.map((m, k) => {
+    const v = ci >= 0 ? m.series[ci] : data.resVals[k];
+    return `<span style="color:${esc(m.color)}">${m.type === "EMA" ? "EMA" : "MA"}${m.period} ${v == null ? "--" : fmt(v, digits(v) + 1)}</span>`;
+  }).join("");
+  let head = "";
+  if (ci >= 0) {
+    const c = candles[ci], d = digits(c.c), p = candles[ci - 1], chg = p ? (c.c - p.c) / p.c * 100 : null;
+    head = `<div class="lg-c"><span>${fmtTime(c.ts).slice(5)}</span><span>開 ${fmt(c.o, d)}</span><span>高 ${fmt(c.h, d)}</span>` +
+      `<span>低 ${fmt(c.l, d)}</span><span>收 ${fmt(c.c, d)}</span>` +
+      (chg == null ? "" : `<span class="${chg >= 0 ? "up" : "down"}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</span>`) +
+      `<button id="lgQuery">查詢這根</button></div>`;
+  }
+  $("legend").innerHTML = head + `<div>${mas}</div>`;
 }
-async function loadOlder(untilTs = null) {
-  if (loadingOlder || !data || older.done) return;
-  loadingOlder = true; $("olderMsg").hidden = false;
-  const key = histKey();
-  try {
-    let oldest = data.candles[0].ts, add = [];
-    for (let k = 0; k < (untilTs == null ? 3 : 20); k++) {
-      const rows = await getJSON(`${endpoint(S.source, true)}?instId=${instFor(S.source, S.inst.trim().toUpperCase())}&bar=${S.bar}&limit=100&after=${oldest}`);
-      if (!rows.length) { if (older.key === key) older.done = true; break; }
-      const cs = rows.reverse().map(r => parseRow(r, S.source));
-      add = cs.concat(add); oldest = cs[0].ts;
-      if (untilTs == null ? false : oldest <= untilTs) break;
-    }
-    if (key !== histKey() || !add.length) return;
-    if (older.key !== key) older = { key, candles: [], done: false };
-    older.candles = add.concat(older.candles.filter(c => c.ts > add.at(-1).ts)).slice(-3000);
-  } catch {} finally { loadingOlder = false; $("olderMsg").hidden = true; }
-  await new Promise(r => { const t = setInterval(() => { if (!busy) { clearInterval(t); r(); } }, 50); });
-  await query();
-}
+$("legend").addEventListener("click", e => {
+  if (e.target.id !== "lgQuery" || crossTs == null) return;
+  S.timeMode = "at"; S.at = crossTs; if (S.calc === "instant") S.calc = "chart";
+  crossTs = null; syncUI(); save(); query();
+});
 
 function drawChart() {
+  if (!data) return;
   const cv = $("chart"), dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth, H = cv.clientHeight;
   cv.width = W * dpr; cv.height = H * dpr;
   const ctx = cv.getContext("2d"); ctx.scale(dpr, dpr);
-  const { candles, lines, sel } = data;
+  const { candles, lines, sel, live } = data;
   clampView();
   const len = candles.length, N = Math.round(view.n);
   const e = len - Math.round(view.off), start = e - N;            // 畫面格子：start … e-1
   const i0 = Math.max(0, start), i1 = Math.min(len, e);           // 實際有 K 線的範圍
+  let ci = crossTs == null ? -1 : candles.findIndex(c => c.ts === crossTs);
+  if (ci < i0 || ci >= i1) ci = -1;
+  renderLegend(ci);
   const vis = candles.slice(i0, i1);
   const vals = vis.flatMap(c => [c.h, c.l]);
   lines.forEach(m => m.series.slice(i0, i1).forEach(v => v != null && vals.push(v)));
-  const min = Math.min(...vals), max = Math.max(...vals), pad = (max - min) * 0.06 || 1;
-  const L = 6, R = 64, T = 10, B = 22;
+  const min = Math.min(...vals), max = Math.max(...vals), pad = (max - min) * 0.05 || 1;
+  const L = 6, R = 64, T = $("legend").offsetHeight + 12, B = 22;
   const cw = (W - L - R) / N;
   const x = i => L + (i - start + 0.5) * cw;
   const y = v => T + (max + pad - v) / (max - min + 2 * pad) * (H - T - B);
-  geom = { start, i0, i1, N, cw, L, R, W, x, y };
+  geom = { start, N, cw, L, R, W };
   ctx.font = "11px ui-monospace, Menlo, monospace"; ctx.textBaseline = "middle";
   for (let k = 0; k <= 4; k++) {
     const v = min - pad + (max - min + 2 * pad) * k / 4, yy = y(v);
@@ -404,9 +413,10 @@ function drawChart() {
     ctx.fillStyle = "#8b949e"; ctx.fillText(fmt(v, digits(v)), W - R + 6, yy);
   }
   ctx.save(); ctx.beginPath(); ctx.rect(L, 0, W - L - R, H); ctx.clip();
-  if (sel >= i0 && sel < i1) { ctx.fillStyle = "rgba(88,166,255,0.14)"; ctx.fillRect(x(sel) - cw / 2, T, cw, H - T - B); }
+  // 指定時間查詢的那根 K 線
+  if (!live && sel >= i0 && sel < i1) { ctx.fillStyle = "rgba(210,153,34,0.16)"; ctx.fillRect(x(sel) - cw / 2, T, cw, H - T - B); }
   vis.forEach((c, j) => {
-    const i = i0 + j, up = c.c >= c.o, col = up ? "#2ea043" : "#f85149";
+    const i = i0 + j, col = c.c >= c.o ? "#2ea043" : "#f85149";
     ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(x(i), y(c.h)); ctx.lineTo(x(i), y(c.l)); ctx.stroke();
     const top = y(Math.max(c.o, c.c)), h = Math.max(1, Math.abs(y(c.o) - y(c.c)));
@@ -420,18 +430,18 @@ function drawChart() {
     }
     ctx.stroke();
   });
-  // 取值點：在取值那根 K 線、取值價格的位置畫圓點
-  jumpEvents().forEach(ev => {
-    const ci = candleIndexOf(ev.ts);
-    if (ci < i0 || ci >= i1) return;
-    ctx.beginPath(); ctx.arc(x(ci), y(ev.value), Math.max(3.5, Math.min(6, cw * 0.45)), 0, Math.PI * 2);
+  // 取值點：取值那根 K 線、取值價格的位置畫圓點
+  if (XC.get()?.bar === S.bar) allEvents().forEach(ev => {
+    const k = idxOf(candles, ev.ts);
+    if (k < i0 || k >= i1) return;
+    ctx.beginPath(); ctx.arc(x(k), y(ev.value), Math.max(3.5, Math.min(6, cw * 0.45)), 0, Math.PI * 2);
     ctx.fillStyle = colorOf(ev.b); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#0d1117"; ctx.stroke();
   });
   ctx.restore();
   XC.drawLevels(ctx, y, min - pad, max + pad, L, W - R);
-  // 最新價水平線與右側標籤
+  // 最新價虛線與右側標籤
   const last = candles[len - 1], ly = y(last.c);
-  if (last.c >= min - pad && last.c <= max + pad) {
+  if (!data.detached && last.c >= min - pad && last.c <= max + pad) {
     const col = last.c >= last.o ? "#2ea043" : "#f85149";
     ctx.strokeStyle = col; ctx.setLineDash([2, 3]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(Math.max(L, x(len - 1)), ly); ctx.lineTo(W - R, ly); ctx.stroke(); ctx.setLineDash([]);
@@ -439,8 +449,7 @@ function drawChart() {
     ctx.fillStyle = "#fff"; ctx.fillText(fmt(last.c, digits(last.c)), W - R + 4, ly);
   }
   // 十字線
-  const ci = crossTs == null ? -1 : candles.findIndex(c => c.ts === crossTs);
-  if (ci >= i0 && ci < i1) {
+  if (ci >= 0) {
     ctx.strokeStyle = "rgba(230,237,243,.55)"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(x(ci), T); ctx.lineTo(x(ci), H - B); ctx.stroke();
     const yc = y(candles[ci].c);
@@ -455,88 +464,41 @@ function drawChart() {
     ctx.fillText(showDate ? fmtTime(candles[i].ts).slice(5) : fmtTime(candles[i].ts, false), Math.min(Math.max(x(i), 30), W - R - 30), H - 10);
   });
   ctx.textAlign = "left";
-  $("toLatest").hidden = view.off <= 0.5;
-  renderTip(ci >= i0 && ci < i1 ? ci : -1);
-  if (start <= 2 && !older.done) loadOlder();                     // 拖到最左邊：讀更早的 K 線
+  // 指定時間模式：「回到即時」；即時模式往回拖了：「回到最新」
+  $("toLatest").hidden = live && view.off <= 0.5;
+  $("toLatest").textContent = live ? "回到最新" : "回到即時";
+  if (start <= 2 && !older.done) loadOlder();
 }
 
-// ---------- 快速跳到取值點 ----------
-// 取值點來自上方交叉取值卡片（同一個交易對，週期為交叉取值週期）
-function jumpEvents() {
+// ---------- 跳到取值點 ----------
+function allEvents() {
   const r = XC.get();
-  if (!r || r.inst !== S.inst || r.bar !== S.bar) return [];
-  return r.pairs.flatMap(p => p.events.filter(e => e.rule).map(e => ({ ...e, a: p.a, b: p.b }))).sort((p, q) => p.ts - q.ts);
-}
-function candleIndexOf(ts) {
-  const cs = data.candles, ms = BAR_MS[S.bar];
-  for (let i = cs.length - 1; i >= 0; i--) if (cs[i].ts <= ts) return ts < cs[i].ts + ms ? i : -1;
-  return -1;
+  if (!r || r.inst !== S.inst) return [];
+  return r.pairs.flatMap(p => p.events.filter(e => e.rule).map(e => ({ ...e, b: p.b }))).sort((p, q) => p.ts - q.ts);
 }
 let pendingJump = null;
-async function jumpTo(ts) {
+function jumpTo(ts) {
   if (!data) { pendingJump = ts; return; }
   if (S.bar !== crossBar()) {                                     // 圖表週期不同：先切到交叉取值週期
     S.bar = crossBar(); crossTs = null; save(); renderBars && renderBars();
     pendingJump = ts; query(); return;
   }
-  if (ts < data.candles[0].ts) { pendingJump = ts; loadOlder(ts); return; }
-  const i = candleIndexOf(ts); if (i < 0) return;
+  if (ts < data.candles[0].ts) { pendingJump = ts; fetchOlder(data.candles[0].ts, ts, 15).then(query).catch(() => {}); return; }
+  const i = idxOf(data.candles, ts); if (i < 0) return;
   crossTs = data.candles[i].ts;
   view.off = data.candles.length - 1 - i - Math.floor(view.n / 2);   // 取值點放在畫面中間
   drawChart();
-  $("chartWrap").scrollIntoView({ behavior: "smooth", block: "center" });
+  $("chart").scrollIntoView({ behavior: "smooth", block: "center" });
 }
-function renderJump() {
-  const r = XC.get(), box = $("jump");
-  if (!r || r.inst !== S.inst) { box.hidden = true; return; }
-  const latest = r.pairs.filter(p => p.latest);
-  box.hidden = !latest.length;
-  const sameBar = r.bar === S.bar;
-  box.innerHTML = `<span>取值${sameBar ? "" : `<br>${BAR_NAME[r.bar] || r.bar}`}</span>` +
-    latest.map(p => `<button data-ts="${p.latest.ts}"><i style="background:${esc(colorOf(p.b))}"></i>MA${p.b} ${fmt(p.latest.value, digits(p.latest.value))}</button>`).join("") +
-    (sameBar ? `<button class="step" data-step="-1" aria-label="上一個取值點">◀</button><button class="step" data-step="1" aria-label="下一個取值點">▶</button>` : "");
-  document.querySelectorAll("#xGrid .xitem").forEach((el, k) => {
-    const p = r.pairs[k]; el.classList.toggle("can-jump", !!p?.latest);
-    el.dataset.ts = p?.latest ? p.latest.ts : "";
-  });
-}
-$("jump").addEventListener("click", e => {
+function renderStep() { $("stepGrp").hidden = !allEvents().length; }
+$("stepGrp").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
-  if (b.dataset.ts) return jumpTo(+b.dataset.ts);
-  const evs = jumpEvents(); if (!evs.length) return;
-  const cur = crossTs ?? Infinity, dir = +b.dataset.step;
-  const target = dir < 0 ? evs.filter(ev => ev.ts < (crossTs == null ? Infinity : cur)).at(-1) || evs.at(-1)
-                         : evs.find(ev => ev.ts > (crossTs == null ? -Infinity : cur)) || evs[0];
-  jumpTo(target.ts);
-});
-// 點上方卡片的取值也能跳到圖上
-$("xGrid").addEventListener("click", e => {
-  const it = e.target.closest(".xitem"); if (it && it.dataset.ts) jumpTo(+it.dataset.ts);
-});
-
-function renderTip(ci) {
-  const tip = $("tip");
-  if (ci < 0) { tip.hidden = true; return; }
-  const c = data.candles[ci], d = digits(c.c), prev = data.candles[ci - 1];
-  const chg = prev ? (c.c - prev.c) / prev.c * 100 : null;
-  const row = (k, v, cls = "") => `<div class="tr"><span>${k}</span><span class="${cls}">${v}</span></div>`;
-  tip.innerHTML = `<b>${fmtTime(c.ts)}</b>${c.confirm ? "" : " <span class='hint'>未收盤</span>"}` +
-    row("開", fmt(c.o, d)) + row("高", fmt(c.h, d)) + row("低", fmt(c.l, d)) + row("收", fmt(c.c, d), c.c >= c.o ? "up" : "down") +
-    (chg == null ? "" : row("漲跌", (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%", chg >= 0 ? "up" : "down")) +
-    data.lines.map(m => { const v = m.series[ci]; return row(`<span class="dot" style="background:${m.color}"></span> ${m.type === "EMA" ? "EMA" : "MA"}${m.period}`, v == null ? "--" : fmt(v, d + 1)); }).join("") +
-    `<div class="tip-btns"><button class="primary" id="tipQuery">查詢這根</button><button id="tipClose" aria-label="關閉">✕</button></div>`;
-  tip.hidden = false;
-  // 十字線在右半邊時，資訊框放左邊，反之放右邊
-  const xPos = geom.L + (ci - geom.start + 0.5) * geom.cw;
-  if (xPos > (geom.W - geom.R) / 2) { tip.style.left = "8px"; tip.style.right = ""; }
-  else { tip.style.right = (geom.R + 8) + "px"; tip.style.left = ""; }
-}
-$("tip").addEventListener("click", e => {
-  if (e.target.id === "tipClose") { crossTs = null; drawChart(); }
-  if (e.target.id === "tipQuery" && crossTs != null) {
-    S.timeMode = "at"; S.at = crossTs; if (S.calc === "instant") S.calc = "chart";
-    crossTs = null; goLatest(); syncUI(); save(); query();
-  }
+  const evs = allEvents(); if (!evs.length) return;
+  const dir = +b.dataset.step, cur = crossTs;
+  let t = evs.at(-1);                                             // 「取值」：最新的取值點
+  if (dir < 0 && cur != null) t = evs.filter(ev => ev.ts < cur).at(-1) || evs.at(-1);
+  if (dir > 0) t = cur == null ? evs[0] : evs.find(ev => ev.ts > cur) || evs[0];
+  jumpTo(t.ts);
 });
 
 // 手勢：單指左右拖動、兩指縮放、輕點顯示十字線
@@ -545,24 +507,26 @@ $("tip").addEventListener("click", e => {
   let startX = 0, startOff = 0, moved = false, pinch = null;
   const idxAt = clientX => {
     const r = cv.getBoundingClientRect();
-    const j = Math.floor((clientX - r.left - geom.L) / geom.cw);
-    return j >= 0 && j < geom.N ? geom.start + j : -1;
+    const j = Math.floor((clientX - r.left - geom.L) / geom.cw), i = geom.start + j;
+    return j >= 0 && j < geom.N && i >= 0 && i < data.candles.length ? i : -1;
+  };
+  const fracAt = clientX => {
+    const r = cv.getBoundingClientRect();
+    return 1 - Math.min(1, Math.max(0, (clientX - r.left - geom.L) / (geom.W - geom.L - geom.R)));
   };
   cv.addEventListener("pointerdown", e => {
     if (!data || !geom) return;
     cv.setPointerCapture(e.pointerId);
     pts.set(e.pointerId, e.clientX);
     if (pts.size === 1) { startX = e.clientX; startOff = view.off; moved = false; cv.style.cursor = "grabbing"; }
-    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.abs(a - b) || 1, n: view.n, off: view.off, mid: (a + b) / 2 }; moved = true; }
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.abs(a - b) || 1, n: view.n, off: view.off, frac: fracAt((a + b) / 2) }; moved = true; }
   });
   cv.addEventListener("pointermove", e => {
     if (!pts.has(e.pointerId) || !geom) return;
     pts.set(e.pointerId, e.clientX);
     if (pinch && pts.size >= 2) {
-      const [a, b] = [...pts.values()], d = Math.abs(a - b) || 1;
-      const r = cv.getBoundingClientRect(), frac = 1 - Math.min(1, Math.max(0, (pinch.mid - r.left - geom.L) / (geom.W - geom.L - geom.R)));
-      const n = pinch.n * pinch.d / d;
-      view.n = n; view.off = pinch.off + (pinch.n - n) * frac;   // 以兩指中間為中心縮放
+      const [a, b] = [...pts.values()], n = pinch.n * pinch.d / (Math.abs(a - b) || 1);
+      view.n = n; view.off = pinch.off + (pinch.n - n) * pinch.frac;   // 以兩指中間為中心縮放
       drawChart();
     } else if (pts.size === 1 && !pinch) {
       const dx = e.clientX - startX;
@@ -575,27 +539,28 @@ $("tip").addEventListener("click", e => {
     pts.delete(e.pointerId);
     if (pts.size === 0) {
       cv.style.cursor = "";
-      if (!moved && !pinch && geom) {
+      if (!moved && !pinch && geom && e.type === "pointerup") {
         const i = idxAt(e.clientX);
-        if (i >= 0) { const ts = data.candles[i].ts; crossTs = crossTs === ts ? null : ts; drawChart(); }
+        crossTs = i < 0 || data.candles[i].ts === crossTs ? null : data.candles[i].ts;
+        drawChart();
       }
       pinch = null;
     } else if (pts.size === 1) { startX = [...pts.values()][0]; startOff = view.off; pinch = null; }
   };
   cv.addEventListener("pointerup", end);
   cv.addEventListener("pointercancel", end);
-  // 電腦：滑鼠滾輪縮放
-  cv.addEventListener("wheel", e => {
+  cv.addEventListener("wheel", e => {                              // 電腦：滾輪縮放
     if (!data || !geom) return;
     e.preventDefault();
     const n = view.n * (e.deltaY > 0 ? 1.15 : 1 / 1.15);
-    const r = cv.getBoundingClientRect(), frac = 1 - Math.min(1, Math.max(0, (e.clientX - r.left - geom.L) / (geom.W - geom.L - geom.R)));
-    view.off += (view.n - n) * frac; view.n = n; drawChart();
+    view.off += (view.n - n) * fracAt(e.clientX); view.n = n; drawChart();
   }, { passive: false });
-  const zoom = f => { if (!data) return; view.n *= f; drawChart(); };
-  $("zoomIn").onclick = () => zoom(1 / 1.4);
-  $("zoomOut").onclick = () => zoom(1.4);
-  $("toLatest").onclick = () => { goLatest(); drawChart(); };
+  $("zoomIn").onclick = () => { view.n /= 1.4; drawChart(); };
+  $("zoomOut").onclick = () => { view.n *= 1.4; drawChart(); };
+  $("toLatest").onclick = () => {
+    goLatest(); crossTs = null;
+    if (S.timeMode !== "live") { S.timeMode = "live"; syncUI(); save(); query(); } else drawChart();
+  };
 })();
 
 function renderMaList() {
@@ -639,20 +604,18 @@ function bindSeg(id, key) {
 }
 bindSeg("source", "source"); bindSeg("timeMode", "timeMode");
 $("calc").addEventListener("change", e => { S.calc = e.target.value; syncUI(); save(); query(); });
-$("at").addEventListener("change", e => { S.at = fromLocalInput(e.target.value); S.timeMode = "at"; syncUI(); save(); query(); });
-$("refresh").onclick = query;
+
+$("at").addEventListener("change", e => { S.at = fromLocalInput(e.target.value); S.timeMode = "at"; centerSel = true; syncUI(); save(); query(); });
 
 function syncUI() {
   $("calc").value = S.calc;
-  const CALC_SHORT = { chart: "圖表值", instant: "當下值", closed: "已收盤" };
-  $("optChips").innerHTML = [SOURCE_NAME[S.source], S.timeMode === "live" ? "即時" : "指定時間", CALC_SHORT[S.calc]]
-    .map(t => `<span>${t}</span>`).join("");
   renderBars && renderBars();
   document.querySelectorAll("#source button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.source));
   document.querySelectorAll("#timeMode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.timeMode));
   $("at").hidden = S.timeMode !== "at";
   if (S.at != null) $("at").value = toLocalInput(S.at);
-  $("calcHint").textContent = CALC_HINT[S.calc] + (S.calc === "instant" && S.timeMode === "live" ? "（即時模式下與圖表算法相同）" : "");
+  $("calcHint").textContent = CALC_HINT[S.calc] + (S.calc === "instant" && S.timeMode === "live" ? "（即時模式下與圖表值相同）" : "");
+  renderChips();
   clearInterval(timer);
   if (S.timeMode === "live") timer = setInterval(() => !document.hidden && query(), 5000);
 }
@@ -665,12 +628,13 @@ function save() {
   renderChips();
 }
 function renderChips() {
-  $("maChips").innerHTML = S.mas.map(m =>
-    `<span class="${m.on ? "" : "off"}" style="color:${m.color}">${m.type === "EMA" ? "EMA" : "MA"}${m.period}</span>`).join("");
+  const CALC_SHORT = { chart: "圖表值", instant: "當下值", closed: "已收盤" };
+  $("optChips").innerHTML = [SOURCE_NAME[S.source], S.timeMode === "live" ? "即時" : "指定時間", CALC_SHORT[S.calc]].map(t => `<span>${t}</span>`).join("") +
+    S.mas.map(m => `<span class="${m.on ? "" : "off"}" style="color:${esc(m.color)}">${m.type === "EMA" ? "EMA" : "MA"}${m.period}</span>`).join("");
 }
 let renderBars = null;
 
-// 支援網址參數，例如 ma.html?inst=BTC-USDT&bar=15m&at=2026-12-02T19:48&source=mark
+// 網址參數，例如 index.html?inst=BTC-USDT&bar=15m&at=2026-12-02T19:48&source=mark&calc=instant&ma=7,15,30
 (() => {
   const q = new URLSearchParams(location.search);
   if (q.get("inst")) S.inst = q.get("inst").toUpperCase();
@@ -683,9 +647,10 @@ let renderBars = null;
 
 PP.bindSelect($("inst"), () => S.inst, id => { S.inst = id; goLatest(); crossTs = null; syncUI(); save(); query(); });
 renderBars = BT.mount($("bars"), () => S.bar, b => { S.bar = b; goLatest(); crossTs = null; save(); query(); });
-renderMaList(); renderChips(); syncUI(); query();
-XC.init({ getInst: () => S.inst, onUpdate: () => { renderJump(); data && drawChart(); } });
-window.addEventListener("resize", () => data && drawChart());
+centerSel = S.timeMode === "at";
+renderMaList(); syncUI(); query();
+XC.init({ getInst: () => S.inst, onUpdate: () => { renderStep(); drawChart(); }, onPick: jumpTo });
+window.addEventListener("resize", drawChart);
 </script>
 </body>
 </html>

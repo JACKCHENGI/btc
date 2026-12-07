@@ -23,23 +23,23 @@ select, input, button { font: inherit; color: var(--fg); }
 :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .up { color:var(--up); } .down { color:var(--down); }
 .err { color:var(--down); }
-/* ---- 交叉取值卡片 ---- */
-.xcard { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:12px; min-width:0; }
-.xtop { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.xtitle { flex:1; min-width:0; }
-.xall { color:var(--accent, #58a6ff); font-size:13px; text-decoration:none; white-space:nowrap; }
-.xtitle { font-weight:700; font-size:16px; }
-.xtitle small { font-weight:400; color:var(--muted); font-size:12px; margin-left:6px; white-space:nowrap; }
-.xgrid { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
-.xitem { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:3px; min-width:0; }
-.xpair { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; }
-.xpair i { width:10px; height:3px; border-radius:2px; display:inline-block; flex:none; }
-.xval { font: 700 22px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+/* ---- 交叉取值卡片（行情頁） ---- */
+.xcard { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; display:flex; flex-direction:column; gap:4px; min-width:0; }
+.xtop { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+.xtitle { font-weight:700; font-size:14px; }
+.xtitle small, .xtop > small { font-weight:400; color:var(--muted); font-size:12px; margin-left:4px; white-space:nowrap; }
+.xrow { display:grid; grid-template-columns: 8px auto 1fr auto auto auto; gap:8px; align-items:center; width:100%;
+  background:none; border:0; border-top:1px solid var(--line); padding:8px 0; text-align:left; color:var(--fg); font:inherit; cursor:pointer; }
+.xrow i { width:8px; height:8px; border-radius:50%; }
+.xk { font-size:12px; color:var(--muted); }
+.xv { font: 700 15px ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.xt { font-size:11px; color:var(--muted); font-variant-numeric: tabular-nums; white-space:nowrap; }
+.xd { font-size:12px; font-variant-numeric: tabular-nums; min-width:42px; text-align:right; }
 .xmeta { font-size:12px; color:var(--muted); line-height:1.5; }
-.xtag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:999px; margin-right:4px; font-weight:600; }
+.xtag { display:inline-block; font-size:11px; padding:0 6px; border-radius:999px; font-weight:600; }
 .xtag.up { color:var(--up); background: color-mix(in srgb, var(--up) 16%, transparent); }
 .xtag.down { color:var(--down); background: color-mix(in srgb, var(--down) 16%, transparent); }
-.xnote { font-size:12px; color:#d29922; line-height:1.5; }
+.xnote { font-size:11px; color:var(--warn); line-height:1.4; margin:-4px 0 4px 16px; }
 .xcard details summary { font-size:13px; color:var(--accent, #58a6ff); cursor:pointer; }
 .xhist { width:100%; border-collapse:collapse; font-size:12px; margin-top:8px; font-variant-numeric:tabular-nums; }
 .xhist th { text-align:left; color:var(--muted); font-weight:500; padding:4px 4px; border-bottom:1px solid var(--line); }
@@ -47,7 +47,6 @@ select, input, button { font: inherit; color: var(--fg); }
 .xhist td.num { text-align:right; font-family: ui-monospace, Menlo, monospace; }
 .xhist tr.skip td { color:var(--muted); }
 .xrule { font-size:12px; color:var(--muted); line-height:1.6; margin-top:6px; }
-@media (max-width: 360px) { .xgrid { grid-template-columns: 1fr; } }
 /* ---- 共用：交易對選單與管理視窗、K 線週期按鈕 ---- */
 .pp-mask { position:fixed; inset:0; background:rgba(1,4,9,.72); z-index:50; display:flex; align-items:flex-end; justify-content:center; }
 .pp-sheet { background:var(--panel); border:1px solid var(--line); border-radius:16px 16px 0 0; width:100%; max-width:640px; max-height:88vh;
