@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>BTC 行情</title>
-<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="common.css?v=5">
 <style>
   /* 行情頁：交易對與價格 → 週期 → K 線圖 → 交叉取值 → 設定（共用樣式在 common.css） */
   main { gap:10px; }
@@ -19,7 +19,11 @@
   .top a { font-size:13px; white-space:nowrap; }
   .quote { display:flex; justify-content:space-between; align-items:flex-end; gap:10px; }
   .qmain { display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .qhead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .src { font-size:13px; font-weight:700; padding:2px 10px; border-radius:6px; color:#0d1117; background:var(--accent); }
+  .src.mark { background:var(--warn); } .src.index { background:#d2a8ff; }
   .qlabel { font-size:12px; color:var(--muted); }
+  .price { transition: color .3s; }
   .qlabel.at { color:var(--warn); }
   .qline { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
   .price { font: 700 30px/1.1 var(--mono); font-variant-numeric: tabular-nums; }
@@ -33,12 +37,12 @@
     font-variant-numeric: tabular-nums; pointer-events:none; display:flex; flex-direction:column; gap:1px; }
   .legend > div { display:flex; flex-wrap:wrap; gap:0 9px; align-items:center; }
   .legend .lg-c { color:var(--fg); }
-  .legend button { pointer-events:auto; background:var(--accent); color:#0d1117; border:0; border-radius:999px; padding:1px 9px; font: 600 11px/1.6 inherit; cursor:pointer; }
   .older { position:absolute; left:10px; bottom:28px; font-size:11px; color:var(--muted); }
   .chart-tools { display:flex; gap:6px; align-items:center; }
   .grp { display:inline-flex; border:1px solid var(--line); border-radius:999px; overflow:hidden; flex:none; }
   .grp button { background:var(--panel2); border:0; padding:4px 11px; font-size:12px; cursor:pointer; }
   .grp button + button { border-left:1px solid var(--line); }
+  .grp button:disabled { color:var(--muted); opacity:.4; cursor:default; }
   .mini { background:var(--panel2); border:1px solid var(--accent); color:var(--accent); border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer; white-space:nowrap; flex:none; }
   #status { flex:1; text-align:right; font-size:11px; color:var(--muted); min-width:0; }
   #status.err { color:var(--down); }
@@ -81,7 +85,7 @@
 
   <section class="quote" aria-live="polite">
     <div class="qmain">
-      <span class="qlabel" id="qlabel">--</span>
+      <div class="qhead"><span class="src" id="srcBadge">最新價</span><span class="qlabel" id="qlabel"></span></div>
       <div class="qline"><span class="price" id="price">--</span><span class="chg" id="chg"></span></div>
     </div>
     <div class="qside" id="qside"></div>
@@ -96,13 +100,13 @@
   </div>
   <div class="chart-tools">
     <span class="grp"><button id="zoomOut" aria-label="縮小">－</button><button id="zoomIn" aria-label="放大">＋</button></span>
-    <span class="grp" id="stepGrp" hidden><button data-step="-1" aria-label="上一個取值點">◀</button><button data-step="0">取值</button><button data-step="1" aria-label="下一個取值點">▶</button></span>
+    <span class="grp" id="stepGrp" hidden><button data-step="-1" aria-label="上一個取值點">◀</button><button data-step="0" id="stepLbl">取值</button><button data-step="1" aria-label="下一個取值點">▶</button></span>
     <button class="mini" id="toLatest" hidden>回到最新</button>
     <span id="status" role="status">讀取中…</span>
   </div>
 
   <section class="xcard" aria-label="交叉取值">
-    <div class="xtop"><span class="xtitle">交叉取值<small id="xInst">--</small></span><small>點一下跳到圖上</small></div>
+    <div class="xtop"><span class="xtitle">交叉取值</span><span class="xbar" id="xInst">--</span></div>
     <div id="xGrid"><div class="xmeta">讀取中…</div></div>
     <details>
       <summary>交叉紀錄與規則</summary>
@@ -148,7 +152,7 @@
   </details>
 </main>
 
-<script src="common.js"></script>
+<script src="common.js?v=5"></script>
 <script>
 const API = `${OKX}/market`;
 const BAR_MS = { "1m":6e4, "3m":18e4, "5m":3e5, "15m":9e5, "30m":18e5, "1H":36e5, "2H":72e5, "4H":144e5, "6H":216e5, "12H":432e5, "1D":864e5, "1W":6048e5 };
@@ -298,9 +302,9 @@ async function query() {
       label = `指定時間 ${fmtTime(T)} 當下的${SRC}`;
     } else if (S.calc === "closed") {
       if (!selClosedAtT) { rc = rc.slice(0, sel); changed = true; if (!live) px = rc.at(-1); }
-      label = live ? `${SRC} · 均線只用已收盤 K 線` : `指定時間 ${fmtTime(T)} · 已收盤 K 線`;
+      label = `指定時間 ${fmtTime(T)} · 已收盤 K 線`;
     } else {
-      label = live ? SRC : `指定時間 ${fmtTime(candles[sel].ts)} 這根 K 線收盤`;
+      label = `指定時間 ${fmtTime(candles[sel].ts)} 這根 K 線收盤`;
     }
     const lines = active.map(m => ({ ...m, series: calcMA(closes, m) }));
     const resVals = lines.map(m => changed ? (rc.length ? calcMA(rc, m).at(-1) : null) : m.series[sel]);
@@ -323,12 +327,21 @@ async function query() {
 function setStatus(text, err = false) { $("status").textContent = text; $("status").className = err ? "err" : ""; }
 
 // ---------- 價格區 ----------
+const lastTick = { key: "", px: null, dir: "" };
 function render() {
   if (!data) return;
   const { candles, sel, px, label, live, tk } = data, d = digits(px), c = candles[sel];
-  $("qlabel").textContent = label;
+  $("srcBadge").textContent = SOURCE_NAME[S.source];
+  $("srcBadge").className = "src " + S.source;
+  $("qlabel").textContent = live ? (S.calc === "closed" ? "均線只用已收盤 K 線" : "") : label;
   $("qlabel").className = "qlabel" + (live ? "" : " at");
+  // 價格跳動：比上一筆高顯示綠色、低顯示紅色，相同則維持
+  const pk = histKey();
+  if (live && lastTick.key === pk && lastTick.px != null && px !== lastTick.px) lastTick.dir = px > lastTick.px ? "up" : "down";
+  if (!live || lastTick.key !== pk) lastTick.dir = "";
+  lastTick.key = pk; lastTick.px = px;
   $("price").textContent = fmt(px, d);
+  $("price").className = "price " + lastTick.dir;
   let chg = null, side = "";
   if (live && tk) {
     chg = (+tk.last - +tk.open24h) / +tk.open24h * 100;
@@ -372,16 +385,10 @@ function renderLegend(ci) {
     const c = candles[ci], d = digits(c.c), p = candles[ci - 1], chg = p ? (c.c - p.c) / p.c * 100 : null;
     head = `<div class="lg-c"><span>${fmtTime(c.ts).slice(5)}</span><span>開 ${fmt(c.o, d)}</span><span>高 ${fmt(c.h, d)}</span>` +
       `<span>低 ${fmt(c.l, d)}</span><span>收 ${fmt(c.c, d)}</span>` +
-      (chg == null ? "" : `<span class="${chg >= 0 ? "up" : "down"}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</span>`) +
-      `<button id="lgQuery">查詢這根</button></div>`;
+      (chg == null ? "" : `<span class="${chg >= 0 ? "up" : "down"}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</span>`) + `</div>`;
   }
   $("legend").innerHTML = head + `<div>${mas}</div>`;
 }
-$("legend").addEventListener("click", e => {
-  if (e.target.id !== "lgQuery" || crossTs == null) return;
-  S.timeMode = "at"; S.at = crossTs; if (S.calc === "instant") S.calc = "chart";
-  crossTs = null; syncUI(); save(); query();
-});
 
 function drawChart() {
   if (!data) return;
@@ -467,6 +474,7 @@ function drawChart() {
   // 指定時間模式：「回到即時」；即時模式往回拖了：「回到最新」
   $("toLatest").hidden = live && view.off <= 0.5;
   $("toLatest").textContent = live ? "回到最新" : "回到即時";
+  renderStep();
   if (start <= 2 && !older.done) loadOlder();
 }
 
@@ -490,15 +498,24 @@ function jumpTo(ts) {
   drawChart();
   $("chart").scrollIntoView({ behavior: "smooth", block: "center" });
 }
-function renderStep() { $("stepGrp").hidden = !allEvents().length; }
+// 圖下方 ◀ 取值 ▶：依時間前後切換，到最早／最新就停住（不循環）
+function renderStep() {
+  const evs = allEvents(), grp = $("stepGrp");
+  grp.hidden = !evs.length; if (!evs.length) return;
+  const cur = crossTs, k = evs.findIndex(ev => ev.ts === cur);
+  const [prev, lbl, next] = grp.querySelectorAll("button");
+  lbl.textContent = k >= 0 ? `取值 ${k + 1}/${evs.length}` : `取值 ${evs.length}`;
+  prev.disabled = cur != null && !evs.some(ev => ev.ts < cur);    // 前面沒有了
+  next.disabled = cur == null || !evs.some(ev => ev.ts > cur);    // 後面沒有了
+}
 $("stepGrp").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   const evs = allEvents(); if (!evs.length) return;
   const dir = +b.dataset.step, cur = crossTs;
-  let t = evs.at(-1);                                             // 「取值」：最新的取值點
-  if (dir < 0 && cur != null) t = evs.filter(ev => ev.ts < cur).at(-1) || evs.at(-1);
-  if (dir > 0) t = cur == null ? evs[0] : evs.find(ev => ev.ts > cur) || evs[0];
-  jumpTo(t.ts);
+  let t = evs.at(-1);                                             // 「取值」或沒選取時：最新的取值點
+  if (cur != null && dir < 0) t = evs.filter(ev => ev.ts < cur).at(-1);
+  if (cur != null && dir > 0) t = evs.find(ev => ev.ts > cur);
+  if (t) jumpTo(t.ts);
 });
 
 // 手勢：單指左右拖動、兩指縮放、輕點顯示十字線
