@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="common.css?v=5">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -87,7 +87,7 @@
   </div>
 </main>
 
-<script src="common.js"></script>
+<script src="common.js?v=5"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -161,17 +161,16 @@ function render() {
       return `${key}<span class="v">${fmt(L.value, d)}</span>
         <span class="m"><span class="${L.golden ? "up" : "down"}">${L.golden ? "黃金" : "死亡"}</span> ${tw(L.ts)} · 現價${dist >= 0 ? "高" : "低"} ${Math.abs(dist).toFixed(1)}%</span>`;
     }).join("");
-    const hist = r.pairs.flatMap(p => p.events.map(e => ({ ...e, pair: `${p.a}×${p.b}`, b: p.b })))
+    const hist = r.pairs.flatMap(p => p.events.filter(e => e.rule).map(e => ({ ...e, pair: `${p.a}×${p.b}`, b: p.b })))
       .sort((x, y) => y.ts - x.ts).slice(0, 10);
-    const pos = e => e.ma90 > Math.max(e.short, e.value) ? "在上" : e.ma90 < Math.min(e.short, e.value) ? "在下" : "中間";
     return `<details class="row${fresh ? " fresh" : ""}" data-id="${esc(id)}"${openRows.has(id) ? " open" : ""}>
       <summary>${head(fresh, fmt(r.price, d))}<div class="lv">${lines}</div></summary>
       <div class="rbody">
-        <table><tr><th>時間</th><th>線</th><th>交叉</th><th>MA90</th><th style="text-align:right">取值</th></tr>
-        ${hist.map(e => `<tr class="${e.rule ? "" : "skip"}"><td>${tw(e.ts)}</td><td>${e.pair}</td>
-          <td class="${e.golden ? "up" : "down"}">${e.golden ? "黃金" : "死亡"}</td><td>${pos(e)}</td>
-          <td class="num">${e.rule ? "MA" + e.b + " " + fmt(e.value, d) : "不取值"}</td></tr>`).join("")}</table>
-        <div class="rlinks"><a href="ma.html?inst=${encodeURIComponent(id)}&bar=${bar}">用 MA 查詢頁查看 →</a></div>
+        <table><tr><th>時間</th><th>線</th><th>交叉</th><th style="text-align:right">取值</th></tr>
+        ${hist.map(e => `<tr><td>${tw(e.ts)}</td><td>${e.pair}</td>
+          <td class="${e.golden ? "up" : "down"}">${e.golden ? "黃金" : "死亡"}</td>
+          <td class="num">MA${e.b} ${fmt(e.value, d)}</td></tr>`).join("")}</table>
+        <div class="rlinks"><a href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}">在行情頁看 K 線圖 →</a></div>
       </div>
     </details>`;
   }).join("") || `<div class="status">「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「編輯清單」加入。</div>`;
