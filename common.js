@@ -11,11 +11,17 @@ const tw = ms => { const s = new Date(ms + 8 * 3600e3).toISOString(); return `${
 const BAR_NAME = { "1m": "1 分", "3m": "3 分", "5m": "5 分", "15m": "15 分", "30m": "30 分", "1H": "1 小時", "2H": "2 小時",
                    "4H": "4 小時", "6H": "6 小時", "12H": "12 小時", "1D": "日線", "1W": "週線" };
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// OKX 有請求頻率限制：遇到 429（太頻繁）等一下再試，最多 3 次
 async function getJSON(url) {
-  const r = await fetch(url, { cache: "no-store" });
-  const j = await r.json();
-  if (j.code !== "0") throw new Error(j.msg || `OKX 錯誤 ${j.code}`);
-  return j.data;
+  for (let k = 0; ; k++) {
+    const r = await fetch(url, { cache: "no-store" });
+    if (r.status === 429 && k < 3) { await sleep(800 * (k + 1)); continue; }
+    const j = await r.json();
+    if (j.code === "50011" && k < 3) { await sleep(800 * (k + 1)); continue; }
+    if (j.code !== "0") throw new Error(j.msg || `OKX 錯誤 ${j.code}`);
+    return j.data;
+  }
 }
 function sma(vals, p) {
   const out = Array(vals.length).fill(null); let s = 0;
@@ -52,7 +58,6 @@ function crossCompute(candles) {
     return { a, b, events, latest: events.filter(e => e.rule).at(-1) || null, lastEvent: events.at(-1) || null };
   });
 }
-const ma90Pos = e => e.ma90 > Math.max(e.short, e.value) ? "在上" : e.ma90 < Math.min(e.short, e.value) ? "在下" : "中間";
 // 取值線的顏色跟著平滑線設定（MA15 藍、MA30 紫）
 function colorOf(p) {
   try { const l = JSON.parse(localStorage.getItem("maLines") || "[]").find(m => m.period === p && m.type !== "EMA"); if (l) return l.color; } catch {}
@@ -67,39 +72,34 @@ async function loadCross(inst, bar) {
   return { inst, bar, price: all.at(-1).c, pairs: crossCompute(closed), lastClosedTs: closed.at(-1)?.ts };
 }
 
-// ================= 行情頁上方的交叉取值卡片 =================
+// ================= 行情頁的交叉取值卡片（精簡：每條線一列，點一下跳到 K 線圖） =================
 const XC = (() => {
-  let result = null, getInst = () => "BTC-USDT", onUpdate = () => {};
+  let result = null, getInst = () => "BTC-USDT", onUpdate = () => {}, onPick = null;
   function render() {
-    $("xInst").textContent = `${getInst()} · ${BAR_NAME[crossBar()] || crossBar()}`;
+    $("xInst").textContent = BAR_NAME[crossBar()] || crossBar();
     if (!result) return;
     const px = result.price;
     $("xGrid").innerHTML = result.pairs.map(r => {
-      const L = r.latest, E = r.lastEvent;
-      let body = `<div class="xval">--</div><div class="xmeta">這段期間沒有符合規則的交叉</div>`;
-      if (L) {
-        const d = digits(L.value), dist = (px - L.value) / L.value * 100;
-        body = `<div class="xval">${fmt(L.value, d)}</div>
-          <div class="xmeta"><span class="xtag ${L.golden ? "up" : "down"}">${L.golden ? "黃金交叉" : "死亡交叉"}</span>${tw(L.ts)}<br>
-          MA90 ${ma90Pos(L)} · 兩線差 ${fmt(L.gap, d)}<br>現價${dist >= 0 ? "高於" : "低於"}取值 ${Math.abs(dist).toFixed(2)}%</div>`;
-      }
-      const note = E && E !== L ? `<div class="xnote">之後 ${tw(E.ts)} ${E.golden ? "黃金" : "死亡"}交叉，MA90 ${ma90Pos(E)}，不符規則，不取值</div>` : "";
-      return `<div class="xitem"><div class="xpair"><i style="background:${esc(colorOf(r.b))}"></i>MA${r.a}×MA${r.b} 取 MA${r.b}</div>${body}${note}</div>`;
+      const L = r.latest, E = r.lastEvent, color = esc(colorOf(r.b));
+      if (!L) return `<div class="xrow"><i style="background:${color}"></i><span class="xk">MA${r.b}</span><span class="xmeta" style="grid-column:3/-1">近期沒有符合規則的交叉</span></div>`;
+      const d = digits(L.value), dist = (px - L.value) / L.value * 100;
+      return `<button class="xrow" data-ts="${L.ts}" aria-label="跳到 MA${r.b} 取值點">
+        <i style="background:${color}"></i><span class="xk">MA${r.b}</span><span class="xv">${fmt(L.value, d)}</span>
+        <span class="xtag ${L.golden ? "up" : "down"}">${L.golden ? "黃金" : "死亡"}</span><span class="xt">${tw(L.ts)}</span>
+        <span class="xd ${dist >= 0 ? "up" : "down"}">${dist >= 0 ? "+" : ""}${dist.toFixed(1)}%</span></button>`;
     }).join("");
-    const rows = result.pairs.flatMap(r => r.events.map(e => ({ ...e, pair: `${r.a}×${r.b}`, b: r.b }))).sort((p, q) => q.ts - p.ts).slice(0, 12);
-    $("xHist").innerHTML = `<tr><th>時間</th><th>線</th><th>交叉</th><th>MA90</th><th style="text-align:right">取值</th></tr>` +
-      rows.map(e => `<tr class="${e.rule ? "" : "skip"}"><td>${tw(e.ts)}</td><td>${e.pair}</td><td class="${e.golden ? "up" : "down"}">${e.golden ? "黃金" : "死亡"}</td>
-        <td>${ma90Pos(e)}</td><td class="num">${e.rule ? "MA" + e.b + " " + fmt(e.value, digits(e.value)) : "不取值"}</td></tr>`).join("");
+    // 紀錄只列有取值的交叉
+    const rows = result.pairs.flatMap(r => r.events.filter(e => e.rule).map(e => ({ ...e, pair: `${r.a}×${r.b}`, b: r.b }))).sort((p, q) => q.ts - p.ts).slice(0, 12);
+    $("xHist").innerHTML = `<tr><th>時間</th><th>線</th><th>交叉</th><th style="text-align:right">取值</th></tr>` +
+      rows.map(e => `<tr><td>${tw(e.ts)}</td><td>${e.pair}</td><td class="${e.golden ? "up" : "down"}">${e.golden ? "黃金" : "死亡"}</td>
+        <td class="num">MA${e.b} ${fmt(e.value, digits(e.value))}</td></tr>`).join("");
   }
   async function refresh() {
     try {
       result = await loadCross(getInst(), crossBar());
       render(); onUpdate();
-      $("xStatus").className = "xmeta";
-      $("xStatus").textContent = `以已收盤 K 線計算 · ${new Date().toLocaleTimeString("zh-TW", { hour12: false })} 更新`;
     } catch (e) {
-      $("xStatus").className = "xmeta err";
-      $("xStatus").textContent = e instanceof TypeError ? "無法連線 OKX，稍後自動重試" : `讀取失敗：${e.message}`;
+      if (!result) $("xGrid").innerHTML = `<div class="xmeta err">${e instanceof TypeError ? "無法連線 OKX，稍後自動重試" : esc("讀取失敗：" + e.message)}</div>`;
     }
   }
   // 在 K 線圖上畫取值水平虛線；超出範圍時在上緣或下緣標示
@@ -125,6 +125,8 @@ const XC = (() => {
   }
   function init(opts) {
     getInst = opts.getInst; onUpdate = opts.onUpdate || onUpdate;
+    onPick = opts.onPick || null;
+    $("xGrid").addEventListener("click", e => { const b = e.target.closest("[data-ts]"); if (b && onPick) onPick(+b.dataset.ts); });
     render(); refresh();
     setInterval(() => { if (!document.hidden) refresh(); }, 30000);
     window.addEventListener("storage", e => { if (e.key === "xBar") { result = null; render(); refresh(); } });
