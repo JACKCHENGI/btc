@@ -40,6 +40,7 @@ function ema(vals, p) {
 // ================= 交叉取值規則（與 Telegram 程式相同） =================
 // candles：已收盤 K 線 [{ts, c}]，由舊到新。
 // ① MA90 在兩線之上 + 黃金交叉，或 ② MA90 在兩線之下 + 死亡交叉 → 取交叉後第一根 K 線的長線值。
+// MA7×MA15 另外要求：MA7、MA15 都小於 MA30。
 function crossCompute(candles) {
   const cl = candles.map(c => c.c), M = {};
   for (const p of [7, 15, 30, 90]) M[p] = sma(cl, p);
@@ -53,6 +54,7 @@ function crossCompute(candles) {
       let rule = null;
       if (golden && T[i] > Math.max(A[i], B[i])) rule = 1;
       else if (death && T[i] < Math.min(A[i], B[i])) rule = 2;
+      if (rule && a === 7 && !(M[30][i] > Math.max(A[i], B[i]))) rule = null;   // MA7、MA15 要都小於 MA30
       events.push({ ts: candles[i].ts, golden, rule, value: B[i], short: A[i], ma90: T[i], gap: Math.abs(d1) });
     }
     return { a, b, events, latest: events.filter(e => e.rule).at(-1) || null, lastEvent: events.at(-1) || null };
@@ -67,9 +69,105 @@ const crossBar = () => { try { return localStorage.getItem("xBar") || "2H"; } ca
 async function loadCross(inst, bar) {
   const rows = await getJSON(`${OKX}/market/candles?instId=${encodeURIComponent(inst)}&bar=${bar}&limit=300`);
   if (!rows.length) throw new Error("沒有資料");
-  const all = rows.reverse().map(r => ({ ts: +r[0], c: +r[4], confirm: r[8] === "1" }));
+  const all = rows.reverse().map(r => ({ ts: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], confirm: r[8] === "1" }));
   const closed = all.filter(c => c.confirm);
-  return { inst, bar, price: all.at(-1).c, pairs: crossCompute(closed), lastClosedTs: closed.at(-1)?.ts };
+  const res = { inst, bar, price: all.at(-1).c, pairs: crossCompute(closed), lastClosedTs: closed.at(-1)?.ts, candles: all };
+  res.pairs.forEach(p => { p.rounds = trackRounds(all, p, planFor(inst), res.price); p.round = p.rounds.at(-1) || null; });
+  return res;
+}
+
+// ================= 止盈止損：每個取值自動追蹤一輪 =================
+// 設定（存在這支手機）：每個交易對可以自訂，沒設定就用預設（止盈 2%、止損 1.8%）
+const PLAN_DEFAULT = { tp: 2, sl: 1.8, unit: "%" };
+const lsJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const planDefault = () => ({ ...PLAN_DEFAULT, ...lsJSON("planDefault", {}) });
+const planFor = inst => ({ ...planDefault(), ...(lsJSON("plans", {})[inst] || {}) });
+function planLevels(e, plan) {
+  const long = e.golden, v = e.value;
+  const d1 = plan.unit === "%" ? v * plan.tp / 100 : +plan.tp, d2 = plan.unit === "%" ? v * plan.sl / 100 : +plan.sl;
+  return { long, entry: v, tp: long ? v + d1 : v - d1, sl: long ? v - d2 : v + d2 };
+}
+// 一輪的流程：取值 → 從下一根 K 線起價格碰到取值價＝進場 → 碰到止盈或止損＝結束；
+// 下一個取值出現時，還沒結束的這一輪就結束（沒進場＝未進場，已進場＝被新取值取代）。
+// 進場那根 K 線只檢查止損（看不出先後，保守處理）；同一根同時碰到止盈和止損算止損。
+function trackRounds(all, pair, plan, price) {
+  const idx = new Map(all.map((c, i) => [c.ts, i]));
+  const evs = pair.events.filter(e => e.rule && idx.has(e.ts));
+  return evs.map((e, k) => {
+    const L = planLevels(e, plan), i = idx.get(e.ts);
+    const end = k + 1 < evs.length ? idx.get(evs[k + 1].ts) : all.length - 1;
+    let entry = null, result = null;
+    for (let j = i + 1; j <= end; j++) {
+      const c = all[j];
+      const hitSL = L.long ? c.l <= L.sl : c.h >= L.sl, hitTP = L.long ? c.h >= L.tp : c.l <= L.tp;
+      if (!entry) {
+        if (L.long ? c.l <= L.entry : c.h >= L.entry) { entry = { ts: c.ts }; if (hitSL) { result = { type: "sl", ts: c.ts, same: true }; break; } }
+        continue;
+      }
+      if (hitSL) { result = { type: "sl", ts: c.ts, same: hitTP }; break; }
+      if (hitTP) { result = { type: "tp", ts: c.ts }; break; }
+    }
+    const last = k === evs.length - 1;
+    const pnl = (L.long ? price - L.entry : L.entry - price) / L.entry * 100;
+    let status = result ? result.type : entry ? (last ? (pnl >= 0 ? "profit" : "loss") : "replaced") : last ? "wait" : "expired";
+    return { e, b: pair.b, ...L, entryAt: entry, result, status, pnl: entry && !result && last ? pnl : null };
+  });
+}
+const STATUS = {
+  wait: { name: "等待進場", cls: "st-wait" }, profit: { name: "盈利中", cls: "st-profit" }, loss: { name: "虧損中", cls: "st-loss" },
+  tp: { name: "已止盈", cls: "st-tp" }, sl: { name: "已止損", cls: "st-sl" }, expired: { name: "未進場", cls: "st-out" },
+  replaced: { name: "被取代", cls: "st-out" }, watch: { name: "觀察中", cls: "st-out" }, exit: { name: "已出場", cls: "st-out" },
+};
+// 手動狀態（觀察中／已出場）只對同一輪有效，出現新取值就回到自動
+const manualKey = (inst, b) => `${inst}|${b}`;
+function shownStatus(inst, round) {
+  if (!round) return null;
+  const m = lsJSON("planManual", {})[manualKey(inst, round.b)];
+  return m && m.ts === round.e.ts ? { ...STATUS[m.status], key: m.status, manual: true } : { ...STATUS[round.status], key: round.status };
+}
+function statusChip(inst, round) {
+  const st = shownStatus(inst, round); if (!st) return "";
+  const pnl = !st.manual && round.pnl != null ? ` ${round.pnl >= 0 ? "+" : ""}${round.pnl.toFixed(1)}%` : "";
+  return `<span class="st ${st.cls}">${st.name}${pnl}${st.manual ? "·手動" : ""}</span>`;
+}
+// 歷史統計：已結束的輪次
+function roundStats(rounds) {
+  const done = rounds.filter(r => r.status === "tp" || r.status === "sl");
+  const tp = done.filter(r => r.status === "tp").length;
+  return { n: rounds.length, tp, sl: done.length - tp, out: rounds.filter(r => r.status === "expired").length,
+           rate: done.length ? Math.round(tp / done.length * 100) : null };
+}
+
+// ================= 網頁開著時的提醒：狀態變化時震動、通知 =================
+const ALERT_WORD = { new: "出現新取值", wait: "出現新取值", profit: "已進場", loss: "已進場", tp: "已止盈 🎯", sl: "已止損 ⛔" };
+function checkAlerts(res) {
+  const seen = lsJSON("planSeen", {}), msgs = [];
+  res.pairs.forEach(p => {
+    const r = p.round; if (!r) return;
+    const key = manualKey(res.inst, p.b), now = `${r.e.ts}:${r.status}`, prev = seen[key];
+    seen[key] = now;
+    if (!prev || prev === now) return;
+    const [pts, pst] = prev.split(":");
+    const newRound = +pts !== r.e.ts;
+    const entered = (r.status === "profit" || r.status === "loss") && (newRound || pst === "wait");
+    if (newRound || entered || ((r.status === "tp" || r.status === "sl") && pst !== r.status)) {
+      const word = newRound && r.status === "wait" ? ALERT_WORD.new : ALERT_WORD[r.status];
+      msgs.push(`${res.inst.replace("-USDT", "")} MA${p.b} ${word}：取值 ${fmt(r.entry, digits(r.entry))}（${r.long ? "做多" : "做空"}）`);
+    }
+  });
+  lsSet("planSeen", seen);
+  if (msgs.length) notify(msgs);
+}
+function notify(msgs) {
+  try { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([200, 100, 200]); } catch {}
+  try { if (window.Notification && Notification.permission === "granted") msgs.forEach(m => new Notification("交叉取值提醒", { body: m })); } catch {}
+  let box = document.getElementById("toasts");
+  if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.appendChild(box); }
+  msgs.forEach(m => {
+    const t = document.createElement("div"); t.className = "toast"; t.textContent = "🔔 " + m;
+    t.onclick = () => t.remove(); box.appendChild(t); setTimeout(() => t.remove(), 15000);
+  });
 }
 
 // ================= 行情頁的交叉取值卡片（精簡：每條線一列，點一下跳到 K 線圖） =================
@@ -86,7 +184,7 @@ const XC = (() => {
       return `<button class="xrow" data-ts="${L.ts}" aria-label="跳到 MA${r.b} 取值點">
         <i style="background:${color}"></i><span class="xk">MA${r.b}</span><span class="xv">${fmt(L.value, d)}</span>
         <span class="xtag ${L.golden ? "up" : "down"}">${L.golden ? "黃金" : "死亡"}</span><span class="xt">${tw(L.ts)}</span>
-        <span class="xd ${dist >= 0 ? "up" : "down"}">${dist >= 0 ? "+" : ""}${dist.toFixed(1)}%</span></button>`;
+        <span class="xd">${statusChip(result.inst, r.round)}</span></button>`;
     }).join("");
     // 紀錄只列有取值的交叉
     const rows = result.pairs.flatMap(r => r.events.filter(e => e.rule).map(e => ({ ...e, pair: `${r.a}×${r.b}`, b: r.b }))).sort((p, q) => q.ts - p.ts).slice(0, 12);
@@ -97,6 +195,7 @@ const XC = (() => {
   async function refresh() {
     try {
       result = await loadCross(getInst(), crossBar());
+      checkAlerts(result);
       render(); onUpdate();
     } catch (e) {
       if (!result) $("xGrid").innerHTML = `<div class="xmeta err">${e instanceof TypeError ? "無法連線 OKX，稍後自動重試" : esc("讀取失敗：" + e.message)}</div>`;
