@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=5">
+<link rel="stylesheet" href="common.css?v=6">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -43,6 +43,43 @@
   .rlinks { display:flex; gap:14px; margin-top:8px; font-size:13px; }
 
   .rule { font-size:12px; color:var(--muted); line-height:1.6; }
+  /* 每條線：取值、狀態、止盈止損 */
+  .pl { display:grid; grid-template-columns: 52px auto 1fr; gap:2px 8px; align-items:center; font-size:13px; }
+  .pl .k { color:var(--muted); display:flex; align-items:center; gap:5px; }
+  .pl .k i { width:10px; height:3px; border-radius:2px; display:inline-block; }
+  .pl .v { font: 700 16px var(--mono); font-variant-numeric: tabular-nums; }
+  .pl .s { text-align:right; }
+  .pl .m { grid-column: 2 / 4; color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+  .pl .m b { font-weight:600; font-family:var(--mono); }
+  .note-sum { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .defaults { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12px; color:var(--muted); }
+  .defaults input.num { width:58px; }
+  .defaults .btn { padding:5px 10px; font-size:12px; margin-left:auto; }
+  .mine { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:10px; margin-bottom:12px; }
+  .mine h3 { font-size:12px; margin:0; color:var(--muted); font-weight:600; display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .mine h3 a { font-weight:400; font-size:12px; }
+  .two { display:grid; grid-template-columns: 1fr 1fr auto; gap:8px; align-items:end; }
+  .two label { display:flex; flex-direction:column; gap:4px; font-size:12px; min-width:0; }
+  input.num { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; width:100%; min-width:0; font-variant-numeric:tabular-nums; }
+  .seg2 { display:flex; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:2px; gap:2px; }
+  .seg2 button { background:none; border:0; border-radius:6px; padding:6px 9px; color:var(--muted); font-size:12px; cursor:pointer; }
+  .seg2 button.on { background:var(--line); color:var(--fg); font-weight:600; }
+  .pd { border-top:1px solid var(--line); padding-top:10px; display:flex; flex-direction:column; gap:6px; font-size:12px; }
+  .pd .hd { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .pd .lv3 { display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; }
+  .pd .lv3 div { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+  .pd .lv3 small { display:block; font-size:10px; color:var(--muted); }
+  .pd .lv3 b { font: 700 13px var(--mono); font-variant-numeric:tabular-nums; }
+  .pbar { position:relative; height:6px; border-radius:3px; background:linear-gradient(90deg, var(--down), var(--line) 50%, var(--up)); margin:16px 2px 4px; }
+  .pbar.short { background:linear-gradient(90deg, var(--up), var(--line) 50%, var(--down)); }
+  .pbar i { position:absolute; top:-5px; width:3px; height:16px; background:var(--fg); border-radius:2px; transform:translateX(-50%); }
+  .pbar span { position:absolute; top:-18px; font-size:10px; color:var(--fg); transform:translateX(-50%); white-space:nowrap; }
+  .stat { color:var(--muted); }
+  .mchips { display:flex; gap:6px; flex-wrap:wrap; }
+  .mchips button { font-size:11px; padding:3px 9px; border-radius:999px; background:var(--panel2); border:1px solid var(--line); color:var(--muted); cursor:pointer; }
+  .mchips button.on { color:var(--fg); border-color:var(--accent); font-weight:600; }
+  textarea { width:100%; min-height:60px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 10px; color:var(--fg); font:inherit; font-size:13px; resize:vertical; }
+  .saved { font-size:11px; color:var(--muted); text-align:right; margin-top:-4px; min-height:14px; }
   .mtabs { display:flex; gap:0; border-bottom:1px solid var(--line); }
   .mtabs button { flex:1; background:none; border:0; border-bottom:2px solid transparent; padding:10px 4px; color:var(--muted); font-size:15px; cursor:pointer; }
   .mtabs button[aria-selected="true"] { color:var(--fg); border-bottom-color:var(--accent); font-weight:600; }
@@ -73,6 +110,12 @@
     <button class="btn" id="editBtn">編輯清單</button>
   </div>
 
+  <div class="defaults">
+    預設 止盈 <input class="num" id="defTp" inputmode="decimal" aria-label="預設止盈百分比">%
+    止損 <input class="num" id="defSl" inputmode="decimal" aria-label="預設止損百分比">%
+    <button class="btn" id="notifyBtn">🔔 開啟通知</button>
+  </div>
+
   <div class="mtabs" role="tablist" aria-label="市場">
     <button role="tab" data-tab="spot" id="tabSpot">現貨</button>
     <button role="tab" data-tab="swap" id="tabSwap">永續合約</button>
@@ -83,11 +126,13 @@
 
   <div class="rule">
     取值規則（最新價、已收盤 K 線）：① MA90 在兩條線之上且黃金交叉，或 ② MA90 在兩條線之下且死亡交叉 →
-    取交叉後第一根 K 線的長線值。MA7×MA15 取 MA15；MA15×MA30 取 MA30。黃色外框與「新」代表最新一根已收盤 K 線剛出現取值。
+    取交叉後第一根 K 線的長線值。MA7×MA15 取 MA15，且 MA7、MA15 都要小於 MA30；MA15×MA30 取 MA30。<br>
+    狀態自動判斷：取值後從下一根 K 線起，價格碰到取值價＝進場（黃金交叉做多、死亡交叉做空），之後碰到止盈或止損價就結束；
+    出現新的取值就開始新的一輪。止盈止損、筆記存在這支手機。網頁開著時狀態變化會震動提醒。
   </div>
 </main>
 
-<script src="common.js?v=5"></script>
+<script src="common.js?v=6"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -102,7 +147,9 @@ const openRows = new Set();
 const nameOf = id => { const swap = /-SWAP$/.test(id); return { coin: id.split("-")[0], kind: swap ? "永續" : "現貨" }; };
 async function loadOne(id) {
   try {
-    results.set(id, await loadCross(id, bar));
+    const res = await loadCross(id, bar);
+    results.set(id, res);
+    checkAlerts(res);
   } catch (e) {
     results.set(id, { bar, error: e instanceof TypeError ? "無法連線" : e.message });
   }
@@ -143,38 +190,133 @@ function renderTabs() {
   }
 }
 function render() {
+  // 正在輸入止盈止損或筆記時先不重畫，離開輸入框後再更新
+  if ($("list").contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) { renderLater = true; return; }
+  renderLater = false;
   renderTabs();
   let ids = listTab();
   if (sort === "recent") ids.sort((a, b) => sortKey(b) - sortKey(a));
   else if (sort === "near") ids.sort((a, b) => sortKey(a) - sortKey(b));
+  const notes = lsJSON("notes", {}), plans = lsJSON("plans", {});
   $("list").innerHTML = ids.map(id => {
     const r = results.get(id), n = nameOf(id);
     const head = (fresh, price) => `<div class="rhead"><span class="rname">${esc(n.coin)}<small>${n.kind}</small>${fresh ? '<span class="badge">新</span>' : ""}</span><span class="rprice">${price}</span></div>`;
     if (!r || r.bar !== bar) return `<details class="row"><summary>${head(false, "讀取中…")}</summary></details>`;
     if (r.error) return `<details class="row"><summary>${head(false, "")}<div class="none err">讀取失敗：${esc(r.error)}</div></summary></details>`;
-    const d = digits(r.price);
+    const d = digits(r.price), plan = planFor(id), custom = !!plans[id];
     const fresh = r.pairs.some(p => p.latest && p.latest.ts === r.lastClosedTs);
+    const key = p => `<span class="k"><i style="background:${esc(colorOf(p.b))}"></i>MA${p.b}</span>`;
     const lines = r.pairs.map(p => {
-      const L = p.latest, key = `<span class="k"><i style="background:${esc(colorOf(p.b))}"></i>MA${p.b}</span>`;
-      if (!L) return `${key}<span class="none">近期沒有符合規則的交叉</span>`;
-      const dist = (r.price - L.value) / L.value * 100;
-      return `${key}<span class="v">${fmt(L.value, d)}</span>
-        <span class="m"><span class="${L.golden ? "up" : "down"}">${L.golden ? "黃金" : "死亡"}</span> ${tw(L.ts)} · 現價${dist >= 0 ? "高" : "低"} ${Math.abs(dist).toFixed(1)}%</span>`;
+      const R = p.round;
+      if (!R) return `<div class="pl">${key(p)}<span class="none">近期沒有符合規則的交叉</span></div>`;
+      return `<div class="pl">${key(p)}<span class="v">${fmt(R.entry, d)}</span><span class="s">${statusChip(id, R)}</span>
+        <span class="m"><span class="${R.long ? "up" : "down"}">${R.long ? "做多" : "做空"}</span> ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span></div>`;
     }).join("");
-    const hist = r.pairs.flatMap(p => p.events.filter(e => e.rule).map(e => ({ ...e, pair: `${p.a}×${p.b}`, b: p.b })))
-      .sort((x, y) => y.ts - x.ts).slice(0, 10);
+    const note = notes[id] ? `<div class="note-sum">📝 ${esc(notes[id].split("\n")[0])}</div>` : "";
+    // 展開：設定、每條線詳細、筆記、紀錄
+    const detail = r.pairs.map(p => {
+      const R = p.round; if (!R) return "";
+      const st = shownStatus(id, R), stats = roundStats(p.rounds);
+      const lo = Math.min(R.sl, R.tp), hi = Math.max(R.sl, R.tp), pos = Math.max(0, Math.min(100, (r.price - lo) / (hi - lo) * 100));
+      const when = R.result ? `${R.result.type === "tp" ? "止盈" : "止損"}於 ${tw(R.result.ts)}${R.result.same ? "（同一根 K 線碰到兩邊，保守算止損）" : ""}`
+                 : R.entryAt ? `${tw(R.entryAt.ts)} 進場` : "還沒碰到取值價";
+      const manual = lsJSON("planManual", {})[manualKey(id, p.b)];
+      const mOn = manual && manual.ts === R.e.ts ? manual.status : "";
+      return `<div class="pd">
+        <div class="hd">${key(p)}${statusChip(id, R)}</div>
+        <div class="lv3"><div><small>進場（取值）</small><b>${fmt(R.entry, d)}</b></div><div><small>止盈</small><b class="up">${fmt(R.tp, d)}</b></div><div><small>止損</small><b class="down">${fmt(R.sl, d)}</b></div></div>
+        <div class="pbar${R.long ? "" : " short"}"><i style="left:${pos}%"></i><span style="left:${Math.max(12, Math.min(88, pos))}%">現價 ${fmt(r.price, d)}</span></div>
+        <div class="stat">${when}</div>
+        <div class="stat">近 ${stats.n} 次取值：止盈 ${stats.tp}、止損 ${stats.sl}、未進場 ${stats.out}${stats.rate == null ? "" : ` · 勝率 ${stats.rate}%`}</div>
+        <div class="mchips" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">
+          <button data-m="" class="${mOn ? "" : "on"}">自動</button><button data-m="watch" class="${mOn === "watch" ? "on" : ""}">觀察中</button><button data-m="exit" class="${mOn === "exit" ? "on" : ""}">已出場</button>
+        </div>
+      </div>`;
+    }).join("");
+    const hist = r.pairs.flatMap(p => p.rounds.map(R => ({ ...R, pair: `${p.a}×${p.b}` }))).sort((x, y) => y.e.ts - x.e.ts).slice(0, 10);
     return `<details class="row${fresh ? " fresh" : ""}" data-id="${esc(id)}"${openRows.has(id) ? " open" : ""}>
-      <summary>${head(fresh, fmt(r.price, d))}<div class="lv">${lines}</div></summary>
+      <summary>${head(fresh, fmt(r.price, d))}${lines}${note}</summary>
       <div class="rbody">
-        <table><tr><th>時間</th><th>線</th><th>交叉</th><th style="text-align:right">取值</th></tr>
-        ${hist.map(e => `<tr><td>${tw(e.ts)}</td><td>${e.pair}</td>
-          <td class="${e.golden ? "up" : "down"}">${e.golden ? "黃金" : "死亡"}</td>
-          <td class="num">MA${e.b} ${fmt(e.value, d)}</td></tr>`).join("")}</table>
+        <div class="mine" data-id="${esc(id)}">
+          <h3>止盈止損${custom ? `<a href="#" data-reset>恢復預設</a>` : "<span>使用預設</span>"}</h3>
+          <div class="two">
+            <label><span class="up">＋ 止盈</span><input class="num" data-f="tp" inputmode="decimal" value="${plan.tp}"></label>
+            <label><span class="down">－ 止損</span><input class="num" data-f="sl" inputmode="decimal" value="${plan.sl}"></label>
+            <div class="seg2" data-f="unit"><button data-u="%" class="${plan.unit === "%" ? "on" : ""}">%</button><button data-u="pt" class="${plan.unit === "pt" ? "on" : ""}">價差</button></div>
+          </div>
+          ${detail}
+          <h3>筆記</h3>
+          <textarea data-note placeholder="記錄進場理由、倉位、想法…">${esc(notes[id] || "")}</textarea>
+          <div class="saved" data-saved></div>
+        </div>
+        <table><tr><th>時間</th><th>線</th><th>取值</th><th style="text-align:right">結果</th></tr>
+        ${hist.map(R => `<tr><td>${tw(R.e.ts)}</td><td>${R.pair} <span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span></td>
+          <td class="num">${fmt(R.entry, d)}</td><td style="text-align:right">${statusChip(id, R)}</td></tr>`).join("")}</table>
         <div class="rlinks"><a href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}">在行情頁看 K 線圖 →</a></div>
       </div>
     </details>`;
   }).join("") || `<div class="status">「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「編輯清單」加入。</div>`;
 }
+let renderLater = false;
+// 重新計算某個交易對的止盈止損（改設定後不必重新讀 K 線）
+function recompute(id) {
+  const r = results.get(id); if (!r || r.error) return;
+  r.pairs.forEach(p => { p.rounds = trackRounds(r.candles, p, planFor(id), r.price); p.round = p.rounds.at(-1) || null; });
+}
+// 設定輸入：止盈止損數值
+$("list").addEventListener("input", e => {
+  const box = e.target.closest(".mine"); if (!box) return;
+  const id = box.dataset.id;
+  if (e.target.matches("[data-note]")) {
+    const notes = lsJSON("notes", {}); const v = e.target.value;
+    if (v.trim()) notes[id] = v; else delete notes[id];
+    lsSet("notes", notes);
+    box.querySelector("[data-saved]").textContent = `已自動儲存 · ${new Date().toLocaleTimeString("zh-TW", { hour12: false, hour: "2-digit", minute: "2-digit" })}`;
+    return;
+  }
+  const f = e.target.dataset.f; if (!f) return;
+  const v = parseFloat(e.target.value); if (!(v > 0)) return;
+  const plans = lsJSON("plans", {}); plans[id] = { ...planFor(id), [f]: v }; lsSet("plans", plans);
+  recompute(id);
+  renderLater = true;          // 離開輸入框後更新畫面
+});
+$("list").addEventListener("focusout", () => setTimeout(() => { if (renderLater) render(); }, 0));
+$("list").addEventListener("click", e => {
+  const box = e.target.closest(".mine");
+  const u = e.target.closest("[data-u]");
+  if (box && u) {
+    const id = box.dataset.id, plans = lsJSON("plans", {});
+    plans[id] = { ...planFor(id), unit: u.dataset.u }; lsSet("plans", plans); recompute(id); render(); return;
+  }
+  if (box && e.target.matches("[data-reset]")) {
+    e.preventDefault(); const plans = lsJSON("plans", {}); delete plans[box.dataset.id]; lsSet("plans", plans); recompute(box.dataset.id); render(); return;
+  }
+  const m = e.target.closest(".mchips [data-m]");
+  if (m) {
+    const g = m.parentElement, all = lsJSON("planManual", {}), k = manualKey(g.dataset.id, +g.dataset.b);
+    if (m.dataset.m) all[k] = { status: m.dataset.m, ts: +g.dataset.ts }; else delete all[k];
+    lsSet("planManual", all); render();
+  }
+});
+// 預設止盈止損（百分比）
+$("defTp").value = planDefault().tp; $("defSl").value = planDefault().sl;
+for (const [el, f] of [[$("defTp"), "tp"], [$("defSl"), "sl"]]) el.addEventListener("change", () => {
+  const v = parseFloat(el.value); if (!(v > 0)) { el.value = planDefault()[f]; return; }
+  lsSet("planDefault", { ...lsJSON("planDefault", {}), [f]: v, unit: "%" });
+  for (const id of results.keys()) recompute(id);
+  render();
+});
+// 瀏覽器通知（網頁開著或在背景時）
+function syncNotifyBtn() {
+  const ok = window.Notification && Notification.permission === "granted";
+  $("notifyBtn").textContent = ok ? "🔔 通知已開啟" : "🔔 開啟通知";
+  $("notifyBtn").disabled = !!ok;
+}
+$("notifyBtn").onclick = async () => {
+  if (!window.Notification) { notify(["這個瀏覽器不支援通知，網頁開著時仍會震動並在下方顯示提醒。"]); return; }
+  await Notification.requestPermission(); syncNotifyBtn();
+};
+syncNotifyBtn();
 $("list").addEventListener("toggle", e => {
   const id = e.target.dataset?.id; if (!id) return;
   e.target.open ? openRows.add(id) : openRows.delete(id);
