@@ -21,7 +21,11 @@
   .status.err { color:var(--down); }
 
   .list { display:flex; flex-direction:column; gap:14px; }
-  details.row { background:var(--panel); border:1px solid #3b434d; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,.35); overflow:hidden; }
+  details.row { background:var(--panel); border:1px solid #3b434d; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,.35); overflow:hidden; overflow:clip; }
+  /* 展開時：只留標題列並黏在畫面頂端，直到這張卡片滑完 */
+  details.row[open] > summary { position:sticky; top:0; z-index:6; padding-bottom:0; background:var(--panel); box-shadow:0 4px 10px rgba(0,0,0,.45); }
+  details.row[open] > summary .pl, details.row[open] > summary .note-sum { display:none; }
+  details.row[open] > summary .rhead { margin-bottom:0; }
   details.row[open] { border-color:var(--accent); }
   details.row summary .rhead { margin:-12px -14px 2px; padding:10px 14px; background:#1e3a5f; border-bottom:2px solid var(--accent); }
   .rname { display:flex; align-items:center; gap:6px; }
@@ -466,6 +470,8 @@ syncNotifyBtn();
 $("list").addEventListener("toggle", e => {
   const id = e.target.dataset?.id; if (!id) return;
   e.target.open ? openRows.add(id) : openRows.delete(id);
+  // 在黏住的標題列按下收合時，把畫面拉回這張卡片
+  if (!e.target.open && e.target.getBoundingClientRect().top < 0) e.target.scrollIntoView({ block: "start" });
 }, true);
 
 // ================= 共用：交易對清單 =================
