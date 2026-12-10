@@ -65,6 +65,12 @@ function colorOf(p) {
   try { const l = JSON.parse(localStorage.getItem("maLines") || "[]").find(m => m.period === p && m.type !== "EMA"); if (l) return l.color; } catch {}
   return { 15: "#58a6ff", 30: "#d2a8ff" }[p];
 }
+// 標籤上的字色：底色亮用黑字、底色暗用白字
+function textOn(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); if (!m) return "#0d1117";
+  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "#0d1117" : "#ffffff";
+}
 const crossBar = () => { try { return localStorage.getItem("xBar") || "2H"; } catch { return "2H"; } };
 async function loadCross(inst, bar) {
   const rows = await getJSON(`${OKX}/market/candles?instId=${encodeURIComponent(inst)}&bar=${bar}&limit=300`);
