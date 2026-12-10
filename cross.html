@@ -80,6 +80,14 @@
   .seg2 { display:flex; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:2px; gap:2px; }
   .seg2 button { flex:1; background:none; border:0; border-radius:6px; padding:6px 9px; color:var(--muted); font-size:12px; cursor:pointer; }
   .seg2 button.on { background:var(--line); color:var(--fg); font-weight:600; }
+  .grid3 { display:grid; grid-template-columns: auto 1fr 1fr; gap:6px 8px; align-items:center; }
+  .grid3 .ch { font-size:11px; color:var(--muted); text-align:center; }
+  .grid3 .rh { font-size:12px; font-weight:600; white-space:nowrap; }
+  input.num.main { border-color:var(--accent); }
+  .pc { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 6px; text-align:center; font:700 14px var(--mono); font-variant-numeric:tabular-nums; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pc.main { border-color:var(--accent); }
+  .pc small { display:block; font:400 10px var(--sans, system-ui); color:var(--accent); }
+  .pfoot { display:flex; align-items:center; gap:8px; }
   .ebtns { display:flex; gap:8px; }
   .ebtns button { flex:1; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); font-size:13px; cursor:pointer; }
   .ebtns .ok { background:var(--accent); border-color:var(--accent); color:#0d1117; font-weight:700; }
@@ -242,20 +250,66 @@ function altText(R, side, d) {
   const sign = side === "tp" ? "＋" : "－";
   return planFor(R.inst).unit === "%" ? `${sign}${fmt(diff, d)}` : `${sign}${pct.toFixed(2)}%`;
 }
-function editForm(id, tp, sl, unit, isDefault) {
-  return `<div class="edit" data-edit="${esc(id)}">
+// 換算基準：MA15 這一輪的取值；沒有就用最新價
+function editBase(id) {
+  const r = results.get(id); if (!r) return null;
+  const p = r.pairs?.find(p => p.b === 15 && p.round) || r.pairs?.find(p => p.round);
+  return p ? { v: p.round.entry, label: `MA${p.b} 取值` } : (r.price ? { v: r.price, label: "最新價" } : null);
+}
+const fmtPct = v => String(+(+v).toFixed(3));
+const fmtPt = v => String(+(+v).toPrecision(4));
+// 止盈、止損各有 % 與價差兩格，輸入一格另一格自動換算；最後輸入的那種單位會被儲存
+function editForm(id, isDefault) {
+  const E = editing;
+  if (isDefault) return `<div class="edit" data-edit="${esc(id)}">
     <div class="two">
-      <label><span class="up">＋ 止盈${unit === "%" ? "（%）" : "（價差）"}</span><input class="num" data-f="tp" inputmode="decimal" value="${tp}"></label>
-      <label><span class="down">－ 止損${unit === "%" ? "（%）" : "（價差）"}</span><input class="num" data-f="sl" inputmode="decimal" value="${sl}"></label>
+      <label><span class="up">＋ 止盈（%）</span><input class="num" data-f="tp" data-unit="%" inputmode="decimal" value="${E.tp["%"]}"></label>
+      <label><span class="down">－ 止損（%）</span><input class="num" data-f="sl" data-unit="%" inputmode="decimal" value="${E.sl["%"]}"></label>
     </div>
-    ${isDefault ? "" : `<div class="seg2"><button data-u="%" class="${unit === "%" ? "on" : ""}">百分比 %</button><button data-u="pt" class="${unit === "pt" ? "on" : ""}">價差</button></div>`}
-    <div class="ebtns">${isDefault ? "" : `<button data-act="reset">恢復預設</button>`}<button data-act="cancel">取消</button><button class="ok" data-act="ok">確定</button></div>
+    <div class="ebtns"><button data-act="cancel">取消</button><button class="ok" data-act="ok">確定</button></div></div>`;
+  const cell = (f, u) => `<input class="num${E.unit === u ? " main" : ""}" data-f="${f}" data-unit="${u}" inputmode="decimal" value="${E[f][u]}">`;
+  return `<div class="edit" data-edit="${esc(id)}">
+    <div class="grid3">
+      <span></span><span class="ch">百分比 %</span><span class="ch">價差</span>
+      <span class="rh up">＋ 止盈</span>${cell("tp", "%")}${cell("tp", "pt")}
+      <span class="rh down">－ 止損</span>${cell("sl", "%")}${cell("sl", "pt")}
+    </div>
+    <div class="stat">${E.base ? `換算基準：${E.base.label} <b>${fmt(E.base.v, digits(E.base.v))}</b>　·　儲存為「<span data-mainlbl>${E.unit === "%" ? "百分比" : "價差"}</span>」` : "尚無價格，無法換算"}</div>
+    <div class="ebtns"><button data-act="reset">恢復預設</button><button data-act="cancel">取消</button><button class="ok" data-act="ok">確定</button></div>
   </div>`;
+}
+// 鎖定時的顯示：和調整畫面同版面，已設定的那格加框，另一格顯示換算值
+function planView(id, plan) {
+  const base = editBase(id), b = base?.v, isPct = plan.unit === "%";
+  const cell = (f, u) => {
+    const v = plan[f], cls = f === "tp" ? "up" : "down", sign = f === "tp" ? "＋" : "－";
+    if ((u === "%") === isPct) return `<span class="pc main ${cls}">${sign}${v}${isPct ? "%" : ""}<small>已設定</small></span>`;
+    const alt = !b ? "--" : u === "%" ? `≈ ${sign}${fmtPct(v / b * 100)}%` : `≈ ${sign}${fmtPt(b * v / 100)}`;
+    return `<span class="pc ${cls}">${alt}</span>`;
+  };
+  return `<div class="grid3">
+      <span></span><span class="ch">百分比 %</span><span class="ch">價差</span>
+      <span class="rh up">＋ 止盈</span>${cell("tp", "%")}${cell("tp", "pt")}
+      <span class="rh down">－ 止損</span>${cell("sl", "%")}${cell("sl", "pt")}
+    </div>
+    <div class="pfoot"><span class="stat">${b ? `依 ${base.label} ${fmt(b, digits(b))} 換算` : "尚無價格，無法換算"}</span><button class="lock" data-act="edit" data-id="${esc(id)}">調整</button></div>`;
+}
+function editInput(e) {
+  const el = e.target, f = el.dataset.f, u = el.dataset.unit; if (!editing || !f || !u) return;
+  editing[f][u] = el.value; editing.unit = u;
+  const box = el.closest(".edit"), b = editing.base?.v, v = parseFloat(el.value);
+  if (b && u === "%") editing[f].pt = v > 0 ? fmtPt(b * v / 100) : "";
+  if (b && u === "pt") editing[f]["%"] = v > 0 ? fmtPct(v / b * 100) : "";
+  box.querySelectorAll("input[data-unit]").forEach(i => {
+    if (i !== el) i.value = editing[i.dataset.f][i.dataset.unit];
+    i.classList.toggle("main", i.dataset.unit === u);
+  });
+  const lbl = box.querySelector("[data-mainlbl]"); if (lbl) lbl.textContent = u === "%" ? "百分比" : "價差";
 }
 function renderDefaults() {
   const d = planDefault();
   $("defaults").innerHTML = editing?.id === "__default"
-    ? `<div style="flex:1">預設止盈止損（全部交易對共用）${editForm("__default", editing.tp, editing.sl, "%", true)}</div>`
+    ? `<div style="flex:1">預設止盈止損（全部交易對共用）${editForm("__default", true)}</div>`
     : `預設 止盈 <b class="up">＋${d.tp}%</b>　止損 <b class="down">－${d.sl}%</b><button class="lock" data-act="edit" data-id="__default">調整</button>`;
 }
 
@@ -291,9 +345,8 @@ function render() {
     // 展開：止盈止損設定、MA15／MA30 各一個區塊、筆記、紀錄
     const ed = editing?.id === id;
     const planBox = `<div class="box"><h3>止盈止損 <small>${custom ? "自訂" : "使用預設"}</small></h3>
-      ${ed ? editForm(id, editing.tp, editing.sl, editing.unit, false)
-           : `<div class="planv"><span>止盈 <b class="up">＋${plan.tp}${plan.unit === "%" ? "%" : ""}</b></span><span>止損 <b class="down">－${plan.sl}${plan.unit === "%" ? "%" : ""}</b></span>
-              <span class="stat">${plan.unit === "%" ? "百分比" : "價差"}</span><button class="lock" data-act="edit" data-id="${esc(id)}">調整</button></div>`}</div>`;
+      ${ed ? editForm(id, false)
+           : planView(id, plan)}</div>`;
     const detail = r.pairs.map(p => {
       const R = p.round; if (!R) return "";
       R.inst = id;
@@ -345,7 +398,7 @@ const recomputeAll = () => { for (const id of results.keys()) recompute(id); };
 // 筆記：自動儲存
 $("list").addEventListener("input", e => {
   if (!e.target.matches("[data-note]")) {
-    if (editing && e.target.dataset.f) editing[e.target.dataset.f] = e.target.value;   // 暫存，按「確定」才生效
+    editInput(e);   // 暫存，按「確定」才生效
     return;
   }
   const id = e.target.closest(".mine").dataset.id, notes = lsJSON("notes", {}), v = e.target.value;
@@ -353,27 +406,22 @@ $("list").addEventListener("input", e => {
   lsSet("notes", notes);
   e.target.closest(".box").querySelector("[data-saved]").textContent = `已自動儲存 · ${new Date().toLocaleTimeString("zh-TW", { hour12: false, hour: "2-digit", minute: "2-digit" })}`;
 });
-$("defaults").addEventListener("input", e => { if (editing && e.target.dataset.f) editing[e.target.dataset.f] = e.target.value; });
+$("defaults").addEventListener("input", editInput);
 const afterBlur = () => setTimeout(() => { if (renderLater) render(); }, 0);
 $("list").addEventListener("focusout", afterBlur);
 $("defaults").addEventListener("focusout", afterBlur);
 
 // 調整止盈止損：按「調整」才能改，「確定」才儲存
 function onAction(e) {
-  const btn = e.target.closest("[data-act],[data-u],.mchips [data-m]"); if (!btn) return;
+  const btn = e.target.closest("[data-act],.mchips [data-m]"); if (!btn) return;
   if (btn.dataset.act === "edit") {
-    const id = btn.dataset.id, p = id === "__default" ? planDefault() : planFor(id);
-    editing = { id, tp: p.tp, sl: p.sl, unit: id === "__default" ? "%" : p.unit };
-    render(); setTimeout(() => document.querySelector(`[data-edit="${CSS.escape(id)}"] input`)?.focus(), 0); return;
-  }
-  if (btn.dataset.u && editing) {
-    // 切換單位：把目前的值換算過去（以 MA15 取值為準）
-    const r = results.get(editing.id), base = r?.pairs?.find(p => p.round)?.round?.entry;
-    if (base && btn.dataset.u !== editing.unit) {
-      const conv = v => btn.dataset.u === "%" ? +(v / base * 100).toFixed(2) : +(base * v / 100).toPrecision(4);
-      editing.tp = conv(+editing.tp); editing.sl = conv(+editing.sl);
-    }
-    editing.unit = btn.dataset.u; render(); return;
+    const id = btn.dataset.id, isDef = id === "__default", p = isDef ? planDefault() : planFor(id);
+    const unit = isDef ? "%" : p.unit, base = isDef ? null : editBase(id), b = base?.v;
+    const pair = v => unit === "%" ? { "%": String(v), pt: b ? fmtPt(b * v / 100) : "" }
+                                   : { pt: String(v), "%": b ? fmtPct(v / b * 100) : "" };
+    editing = { id, unit, base, tp: pair(p.tp), sl: pair(p.sl) };
+    const u = unit === "%" ? "%" : "pt";
+    render(); setTimeout(() => document.querySelector(`[data-edit="${CSS.escape(id)}"] input[data-unit="${u}"]`)?.focus(), 0); return;
   }
   const act = btn.dataset.act;
   if (act === "cancel") { editing = null; render(); return; }
@@ -382,7 +430,7 @@ function onAction(e) {
     recompute(editing.id); editing = null; render(); return;
   }
   if (act === "ok" && editing) {
-    const tp = parseFloat(editing.tp), sl = parseFloat(editing.sl);
+    const u = editing.unit, tp = parseFloat(editing.tp[u]), sl = parseFloat(editing.sl[u]);
     if (!(tp > 0) || !(sl > 0)) { notify(["請輸入大於 0 的數字"]); return; }
     if (editing.id === "__default") { lsSet("planDefault", { tp, sl, unit: "%" }); recomputeAll(); }
     else { const plans = lsJSON("plans", {}); plans[editing.id] = { tp, sl, unit: editing.unit }; lsSet("plans", plans); recompute(editing.id); }
