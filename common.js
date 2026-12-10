@@ -416,3 +416,115 @@ const BT = (() => {
   }
   return { mount, ALL };
 })();
+
+// ================= 共用：備份成手機裡的文字檔（匯出／匯入／定期提醒） =================
+const BK = (() => {
+  const SKIP = new Set(["ppInst", "planSeen", "bkLast", "bkHash", "bkEvery", "bkSnooze"]);
+  const MARK = "===== 以下為還原用資料，請勿修改 =====";
+  const DAY = 864e5;
+  let sheet = null;
+  const pad = n => String(n).padStart(2, "0");
+  const stamp = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  function collect() {
+    const data = {};
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!SKIP.has(k)) data[k] = localStorage.getItem(k); } } catch {}
+    return data;
+  }
+  function hash(data) {
+    const s = JSON.stringify(Object.keys(data).sort().map(k => [k, data[k]]));
+    let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    return String(h);
+  }
+  const every = () => lsJSON("bkEvery", 3);   // 天；0 = 不提醒
+  function exportFile() {
+    const data = collect(), now = new Date();
+    const notes = (() => { try { return JSON.parse(data.notes || "{}"); } catch { return {}; } })();
+    const plans = (() => { try { return JSON.parse(data.plans || "{}"); } catch { return {}; } })();
+    const lines = [`交叉取值 備份　${stamp(now)} ${pad(now.getHours())}:${pad(now.getMinutes())}`, "",
+      "【筆記】", ...(Object.keys(notes).length ? Object.entries(notes).map(([k, v]) => `■ ${k}\n${v}\n`) : ["（無）"]), "",
+      "【自訂止盈止損】", ...(Object.keys(plans).length ? Object.entries(plans).map(([k, p]) => `${k}：止盈 ${p.tp}${p.unit === "%" ? "%" : ""}　止損 ${p.sl}${p.unit === "%" ? "%" : ""}（${p.unit === "%" ? "百分比" : "價差"}）`) : ["（無）"]), "",
+      MARK, JSON.stringify({ v: 1, data })];
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = `btc-backup-${stamp(now)}.txt`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    lsSet("bkLast", Date.now()); lsSet("bkHash", hash(data)); localStorage.removeItem("bkSnooze");
+    hideBanner(); renderSheet();
+    if (typeof notify === "function") notify(["已匯出備份檔到手機的「下載」資料夾"]);
+  }
+  async function importFile(file) {
+    try {
+      const text = await file.text(), i = text.indexOf(MARK);
+      if (i < 0) throw new Error("不是這個網站的備份檔");
+      const obj = JSON.parse(text.slice(i + MARK.length).trim());
+      if (!obj?.data || typeof obj.data !== "object") throw new Error("備份檔內容不完整");
+      if (!confirm(`要用這個備份檔還原嗎？\n目前手機上的筆記與設定會被覆蓋。`)) return;
+      for (const k of Object.keys(collect())) localStorage.removeItem(k);
+      for (const [k, v] of Object.entries(obj.data)) if (typeof v === "string" && !SKIP.has(k)) localStorage.setItem(k, v);
+      lsSet("bkHash", hash(collect())); lsSet("bkLast", Date.now());
+      alert("已還原，頁面將重新載入。"); location.reload();
+    } catch (e) { alert(`還原失敗：${e.message}`); }
+  }
+  // 提醒：超過設定天數、且資料有變動才提醒；「稍後」延後一天
+  function due() {
+    const n = every(); if (!n) return false;
+    const data = collect(); if (!Object.keys(data).length || hash(data) === lsJSON("bkHash", "")) return false;
+    if (Date.now() < lsJSON("bkSnooze", 0)) return false;
+    return Date.now() - lsJSON("bkLast", 0) >= n * DAY;
+  }
+  function hideBanner() { document.getElementById("bkBanner")?.remove(); }
+  function check() {
+    if (!due()) return hideBanner();
+    if (document.getElementById("bkBanner")) return;
+    const days = Math.floor((Date.now() - lsJSON("bkLast", 0)) / DAY);
+    const b = document.createElement("div"); b.id = "bkBanner"; b.className = "bk-banner";
+    b.innerHTML = `<span>💾 已 ${days} 天沒備份筆記與設定</span>
+      <button data-bk="export" class="ok">立即備份</button><button data-bk="later">稍後</button>`;
+    b.addEventListener("click", e => {
+      const k = e.target.closest("[data-bk]")?.dataset.bk;
+      if (k === "export") exportFile();
+      if (k === "later") { lsSet("bkSnooze", Date.now() + DAY); hideBanner(); }
+    });
+    document.querySelector("main")?.prepend(b);
+  }
+  function renderSheet() {
+    if (!sheet || sheet.hidden) return;
+    const last = lsJSON("bkLast", 0), n = every();
+    sheet.querySelector("#bkInfo").textContent = last ? `上次備份：${new Date(last).toLocaleString("zh-TW", { hour12: false })}` : "還沒有備份過";
+    sheet.querySelectorAll("[data-every]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.every === n));
+  }
+  function open() {
+    if (!sheet) {
+      sheet = document.createElement("div"); sheet.className = "pp-mask"; sheet.hidden = true;
+      sheet.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="備份與還原">
+        <div class="pp-head"><h2>備份與還原</h2><button class="pp-btn primary" data-bk="close">完成</button></div>
+        <div class="pp-note">筆記、止盈止損、交易對清單、平滑線顏色等都存在這支手機的瀏覽器裡。匯出會在手機「下載」資料夾產生一個文字檔，可用記事本打開；資料不見或換手機時用「匯入」還原。</div>
+        <button class="pp-btn primary" data-bk="export">💾 匯出備份檔</button>
+        <button class="pp-btn" data-bk="import">📂 匯入還原（選擇備份檔）</button>
+        <input type="file" id="bkFile" accept=".txt,text/plain" hidden>
+        <div class="pp-note" id="bkInfo"></div>
+        <h3>提醒備份（打開網頁時，資料有變動且超過天數）</h3>
+        <div class="pp-seg">${[[1, "每天"], [3, "3 天"], [7, "7 天"], [0, "不提醒"]].map(([d, t]) => `<button data-every="${d}" aria-pressed="false">${t}</button>`).join("")}</div>
+        <div class="pp-note">提醒時按一下「立即備份」即可。瀏覽器不允許網頁在沒有按按鈕的情況下自動存檔。</div>
+      </div>`;
+      document.body.appendChild(sheet);
+      sheet.addEventListener("click", e => {
+        if (e.target === sheet || e.target.closest('[data-bk="close"]')) { sheet.hidden = true; document.documentElement.classList.remove("pp-lock"); return; }
+        const k = e.target.closest("[data-bk]")?.dataset.bk;
+        if (k === "export") return exportFile();
+        if (k === "import") return sheet.querySelector("#bkFile").click();
+        const ev = e.target.closest("[data-every]");
+        if (ev) { lsSet("bkEvery", +ev.dataset.every); renderSheet(); check(); }
+      });
+      sheet.querySelector("#bkFile").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) importFile(f); });
+    }
+    sheet.hidden = false; document.documentElement.classList.add("pp-lock"); renderSheet();
+  }
+  function init() {
+    if (!lsJSON("bkLast", 0)) lsSet("bkLast", Date.now());   // 第一次使用：從今天開始算，不馬上提醒
+    setTimeout(check, 1500);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+  }
+  return { open, init, exportFile, check };
+})();
