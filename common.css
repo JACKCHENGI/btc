@@ -97,3 +97,7 @@ html.pp-lock, html.pp-lock body { overflow:hidden; }
 .st-out { color:var(--muted); border-color:var(--line); }
 #toasts { position:fixed; left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom,0px) + 12px); z-index:60; display:flex; flex-direction:column; gap:8px; max-width:616px; margin:0 auto; }
 .toast { background:var(--panel2); border:1px solid var(--warn); border-radius:10px; padding:10px 12px; font-size:13px; box-shadow:0 6px 20px rgba(0,0,0,.4); cursor:pointer; }
+.bk-banner { display:flex; align-items:center; gap:8px; background:color-mix(in srgb, var(--warn) 18%, var(--panel)); border:1px solid var(--warn); border-radius:10px; padding:8px 10px; font-size:13px; }
+.bk-banner span { flex:1; min-width:0; }
+.bk-banner button { border:1px solid var(--line); background:var(--panel2); color:var(--fg); border-radius:8px; padding:6px 10px; font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
+.bk-banner button.ok { background:var(--warn); border-color:var(--warn); color:#0d1117; font-weight:700; }
