@@ -7,13 +7,13 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=10">
+<link rel="stylesheet" href="common.css?v=11">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
   .controls { display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; align-items:end; }
   .tools { display:flex; gap:8px; }
-  .tools .btn { flex:1; }
+  .tools .btn { flex:1; padding-left:4px; padding-right:4px; white-space:nowrap; font-size:13px; }
   .controls label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); min-width:0; }
   .btn { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 12px; cursor:pointer; white-space:nowrap; }
   .btn.primary { background:var(--accent); border-color:var(--accent); color:#0d1117; font-weight:600; }
@@ -148,6 +148,7 @@
   <div class="tools">
     <button type="button" class="btn" id="editBtn">✎ 編輯清單</button>
     <button type="button" class="btn" id="notifyBtn">🔔 開啟通知</button>
+    <button type="button" class="btn" id="bkBtn">💾 備份</button>
   </div>
   <div class="defaults" id="defaults"></div>
 
@@ -167,7 +168,7 @@
   </div>
 </main>
 
-<script src="common.js?v=10"></script>
+<script src="common.js?v=11"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -476,6 +477,8 @@ $("list").addEventListener("toggle", e => {
 
 // ================= 共用：交易對清單 =================
 $("editBtn").addEventListener("click", () => PP.open());
+$("bkBtn").addEventListener("click", () => BK.open());
+BK.init();
 PP.onChange(() => { render(); const missing = listAll().filter(id => !results.has(id) || results.get(id).bar !== bar); missing.forEach(id => loadOne(id).then(render)); });
 document.querySelector(".mtabs").addEventListener("click", e => {
   const b = e.target.closest("[data-tab]"); if (!b) return;
