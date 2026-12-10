@@ -189,8 +189,8 @@ const XC = (() => {
       const d = digits(L.value), dist = (px - L.value) / L.value * 100;
       return `<button class="xrow" data-ts="${L.ts}" aria-label="跳到 MA${r.b} 取值點">
         <i style="background:${color}"></i><span class="xk">MA${r.b}</span><span class="xv">${fmt(L.value, d)}</span>
-        <span class="xtag ${L.golden ? "up" : "down"}">${L.golden ? "黃金" : "死亡"}</span><span class="xt">${tw(L.ts)}</span>
-        <span class="xd">${statusChip(result.inst, r.round)}</span></button>`;
+        <span class="xd">${statusChip(result.inst, r.round)}</span>
+        <span class="xsub"><span class="xtag ${L.golden ? "up" : "down"}">${L.golden ? "黃金交叉" : "死亡交叉"}</span><span class="xt">${tw(L.ts)}</span></span></button>`;
     }).join("");
     // 紀錄只列有取值的交叉
     const rows = result.pairs.flatMap(r => r.events.filter(e => e.rule).map(e => ({ ...e, pair: `${r.a}×${r.b}`, b: r.b }))).sort((p, q) => q.ts - p.ts).slice(0, 12);
@@ -285,7 +285,7 @@ const PP = (() => {
     sheet.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="管理交易對">
       <div class="pp-head"><h2>管理交易對</h2><button class="pp-btn primary" data-pp="close">完成</button></div>
       <div class="pp-seg" role="group" aria-label="市場"><button data-mkt="SPOT" aria-pressed="true">現貨</button><button data-mkt="SWAP" aria-pressed="false">永續合約</button></div>
-      <input type="search" id="ppQ" placeholder="輸入幣種搜尋，例如 BTC、PEPE" autocapitalize="characters" spellcheck="false" aria-label="搜尋交易對">
+      <input type="search" id="ppQ" placeholder="輸入幣種英文代號，例如 ADA、PEPE" autocapitalize="characters" spellcheck="false" aria-label="搜尋交易對">
       <div class="pp-results" id="ppResults"><span class="pp-note">讀取 OKX 交易對清單中…</span></div>
       <h3>我的交易對 <span id="ppCount"></span></h3>
       <div class="pp-mine" id="ppMine"></div>
@@ -294,6 +294,7 @@ const PP = (() => {
     document.body.appendChild(sheet);
     sheet.addEventListener("click", e => {
       if (e.target === sheet || e.target.closest('[data-pp="close"]')) return close();
+      if (e.target.closest('[data-pp="retry"]')) return loadInstruments(true);
       const m = e.target.closest("[data-mkt]");
       if (m) { market = m.dataset.mkt; sheet.querySelectorAll("[data-mkt]").forEach(b => b.setAttribute("aria-pressed", b === m)); return renderResults(); }
       const add = e.target.closest("[data-add]");
@@ -307,6 +308,7 @@ const PP = (() => {
       }
     });
     sheet.querySelector("#ppQ").addEventListener("input", renderResults);
+    sheet.querySelector("#ppQ").addEventListener("compositionend", renderResults);
     document.addEventListener("keydown", e => { if (e.key === "Escape" && !sheet.hidden) close(); });
   }
   function renderSheet() { renderMine(); renderResults(); }
@@ -321,27 +323,50 @@ const PP = (() => {
   function renderResults() {
     const box = sheet.querySelector("#ppResults");
     if (!instruments) return;
-    const l = getList(), q = sheet.querySelector("#ppQ").value.trim().toUpperCase();
+    const l = getList(), q = normQ(sheet.querySelector("#ppQ").value);
     let ids = instruments[market];
     ids = q ? ids.filter(id => coin(id).includes(q)).sort((a, b) => coin(a).indexOf(q) - coin(b).indexOf(q) || a.length - b.length)
             : POPULAR.map(c => market === "SPOT" ? `${c}-USDT` : `${c}-USDT-SWAP`).filter(id => ids.includes(id));
     box.innerHTML = ids.slice(0, 40).map(id => {
       const has = l.includes(id);
       return `<button data-add="${esc(id)}" ${has || l.length >= MAX ? "disabled" : ""}>${has ? "✓" : "＋"} ${esc(coin(id))}</button>`;
-    }).join("") || `<span class="pp-note">找不到「${esc(q)}」</span>`;
+    }).join("") || `<span class="pp-note">找不到「${esc(q)}」。請確認幣種代號（英文字母），或切換「現貨／永續合約」。</span>`;
   }
-  async function loadInstruments() {
-    if (instruments) return renderResults();
+  // 搜尋字正規化：全形→半形；注音鍵盤打出的符號換回對應的英文鍵位；只留英數
+  const ZY = "ㄅ1ㄆqㄇaㄈzㄉ2ㄊwㄋsㄌxˇ3ㄍeㄎdㄏcˋ4ㄐrㄑfㄒvㄓ5ㄔtㄕgㄖbˊ6ㄗyㄘhㄙn˙7ㄧuㄨjㄩmㄚ8ㄛiㄜkㄝ,ㄞ9ㄟoㄠlㄡ.ㄢ0ㄣpㄤ;ㄥ/ㄦ-";
+  const ZYMAP = {}; for (let i = 0; i < ZY.length; i += 2) ZYMAP[ZY[i]] = ZY[i + 1];
+  function normQ(v) {
+    return String(v).normalize("NFKC").replace(/./g, ch => ZYMAP[ch] ?? ch).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  }
+  // 交易對清單：先用手機裡存的（一天內有效），再背景更新；讀取逾時 15 秒，可重試
+  const CACHE = "ppInst";
+  async function loadInstruments(force) {
+    if (instruments && !force) return renderResults();
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(CACHE)); } catch {}
+    if (cached?.SPOT?.length && !instruments) { instruments = cached; renderResults(); if (Date.now() - cached.t < 864e5 && !force) return; }
+    const box = sheet.querySelector("#ppResults");
+    if (!instruments) box.innerHTML = `<span class="pp-note">讀取 OKX 交易對清單中…</span>`;
     try {
-      const get = async t => { const j = await (await fetch(`${API5}/public/instruments?instType=${t}`)).json(); if (j.code !== "0") throw new Error(j.msg); return j.data; };
+      const get = async t => {
+        const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+        try {
+          const r = await fetch(`${API5}/public/instruments?instType=${t}`, { signal: ctl.signal, cache: "no-store" });
+          const j = await r.json(); if (j.code !== "0") throw new Error(j.msg || j.code); return j.data;
+        } finally { clearTimeout(timer); }
+      };
       const [spot, swap] = await Promise.all([get("SPOT"), get("SWAP")]);
       instruments = {
+        t: Date.now(),
         SPOT: spot.filter(x => x.quoteCcy === "USDT" && x.state === "live").map(x => x.instId).sort(),
         SWAP: swap.filter(x => x.settleCcy === "USDT" && x.state === "live").map(x => x.instId).sort(),
       };
+      try { localStorage.setItem(CACHE, JSON.stringify(instruments)); } catch {}
       renderResults();
     } catch (e) {
-      sheet.querySelector("#ppResults").innerHTML = `<span class="pp-note err">無法讀取 OKX 交易對清單，請確認網路後再開一次。</span>`;
+      if (instruments) return;   // 已有舊清單可用
+      box.innerHTML = `<span class="pp-note err">無法讀取 OKX 交易對清單（${esc(e.name === "AbortError" ? "逾時" : e.message)}）。</span>
+        <button data-pp="retry">重新讀取</button>`;
     }
   }
   function open() { if (!sheet) build(); sheet.hidden = false; renderSheet(); loadInstruments(); }
