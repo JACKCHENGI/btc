@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>BTC 行情</title>
-<link rel="stylesheet" href="common.css?v=8">
+<link rel="stylesheet" href="common.css?v=9">
 <style>
   /* 行情頁：交易對與價格 → 週期 → K 線圖 → 交叉取值 → 設定（共用樣式在 common.css） */
   main { gap:10px; }
@@ -16,7 +16,7 @@
   .inst-wrap select { appearance:none; -webkit-appearance:none; background:transparent; border:0; padding:2px 20px 2px 0;
     font-size:19px; font-weight:700; max-width:100%; text-overflow:ellipsis; cursor:pointer; field-sizing:content; }
   .inst-wrap::after { content:"▾"; position:absolute; right:2px; color:var(--muted); pointer-events:none; font-size:13px; }
-  .top a { font-size:13px; white-space:nowrap; }
+  .top a.golink { font-size:14px; font-weight:700; white-space:nowrap; color:#0d1117; background:var(--accent); border-radius:999px; padding:6px 14px; text-decoration:none; }
   .quote { display:flex; justify-content:space-between; align-items:flex-end; gap:10px; }
   .qmain { display:flex; flex-direction:column; gap:2px; min-width:0; }
   .qhead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
@@ -80,7 +80,7 @@
 <main>
   <header class="top">
     <label class="inst-wrap"><select id="inst" aria-label="交易對"></select></label>
-    <a href="cross.html">取值總覽 →</a>
+    <a class="golink" href="cross.html">取值總覽 ›</a>
   </header>
 
   <section class="quote" aria-live="polite">
@@ -152,7 +152,7 @@
   </details>
 </main>
 
-<script src="common.js?v=8"></script>
+<script src="common.js?v=9"></script>
 <script>
 const API = `${OKX}/market`;
 const BAR_MS = { "1m":6e4, "3m":18e4, "5m":3e5, "15m":9e5, "30m":18e5, "1H":36e5, "2H":72e5, "4H":144e5, "6H":216e5, "12H":432e5, "1D":864e5, "1W":6048e5 };
