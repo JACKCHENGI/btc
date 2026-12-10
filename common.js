@@ -38,8 +38,8 @@ function ema(vals, p) {
 }
 
 // ================= 交叉取值規則（與 Telegram 程式相同） =================
-// candles：已收盤 K 線 [{ts, c}]，由舊到新。
-// ① MA90 在兩線之上 + 黃金交叉，或 ② MA90 在兩線之下 + 死亡交叉 → 取交叉後第一根 K 線的長線值。
+// candles：已收盤 K 棒 [{ts, c}]，由舊到新。
+// ① MA90 在兩線之上 + 黃金交叉，或 ② MA90 在兩線之下 + 死亡交叉 → 取交叉後第一根 K 棒的長 K 線值。
 // MA7×MA15 另外要求：MA7、MA15 都小於 MA30。
 function crossCompute(candles) {
   const cl = candles.map(c => c.c), M = {};
@@ -60,7 +60,7 @@ function crossCompute(candles) {
     return { a, b, events, latest: events.filter(e => e.rule).at(-1) || null, lastEvent: events.at(-1) || null };
   });
 }
-// 取值線的顏色跟著平滑線設定（MA15 藍、MA30 紫）
+// 取值線的顏色跟著K 線設定（MA15 藍、MA30 紫）
 function colorOf(p) {
   try { const l = JSON.parse(localStorage.getItem("maLines") || "[]").find(m => m.period === p && m.type !== "EMA"); if (l) return l.color; } catch {}
   return { 15: "#58a6ff", 30: "#d2a8ff" }[p];
@@ -78,7 +78,7 @@ async function loadCross(inst, bar) {
   const all = rows.reverse().map(r => ({ ts: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], confirm: r[8] === "1" }));
   const closed = all.filter(c => c.confirm);
   const res = { inst, bar, price: all.at(-1).c, pairs: crossCompute(closed), lastClosedTs: closed.at(-1)?.ts, candles: all };
-  res.pairs.forEach(p => { p.rounds = trackRounds(all, p, planFor(inst), res.price); p.round = p.rounds.at(-1) || null; });
+  await refineRounds(res);
   return res;
 }
 
@@ -94,31 +94,111 @@ function planLevels(e, plan) {
   const d1 = plan.unit === "%" ? v * plan.tp / 100 : +plan.tp, d2 = plan.unit === "%" ? v * plan.sl / 100 : +plan.sl;
   return { long, entry: v, tp: long ? v + d1 : v - d1, sl: long ? v - d2 : v + d2 };
 }
-// 一輪的流程：取值 → 從下一根 K 線起價格碰到取值價＝進場 → 碰到止盈或止損＝結束；
+// 一輪的流程：取值 → 從下一根 K 棒起，價格碰到取值價（最低價 ≤ 取值價 ≤ 最高價）＝進場 → 碰到止盈或止損＝結束；
 // 下一個取值出現時，還沒結束的這一輪就結束（沒進場＝未進場，已進場＝被新取值取代）。
-// 進場那根 K 線只檢查止損（看不出先後，保守處理）；同一根同時碰到止盈和止損算止損。
-function trackRounds(all, pair, plan, price) {
+// 同一根 K 棒裡看不出先後時（進場那根又碰到止盈／止損、或同時碰到止盈和止損），改看小週期 K 棒（2H 用 1 分鐘）；
+// 小週期資料還沒讀到或讀不到時保守處理：進場那根只算止損，兩邊都碰到算止損。
+function fineSim(rows, L, entered) {
+  for (const [, h, l] of rows) {
+    const hitSL = L.long ? l <= L.sl : h >= L.sl, hitTP = L.long ? h >= L.tp : l <= L.tp;
+    if (!entered) {
+      if (l <= L.entry && L.entry <= h) { entered = true; if (hitSL) return { entered, result: { type: "sl", same: true } }; }
+      continue;
+    }
+    if (hitSL) return { entered, result: { type: "sl", same: hitTP } };
+    if (hitTP) return { entered, result: { type: "tp" } };
+  }
+  return { entered: true, result: null };
+}
+function trackRounds(all, pair, plan, price, fine) {
   const idx = new Map(all.map((c, i) => [c.ts, i]));
   const evs = pair.events.filter(e => e.rule && idx.has(e.ts));
   return evs.map((e, k) => {
     const L = planLevels(e, plan), i = idx.get(e.ts);
     const end = k + 1 < evs.length ? idx.get(evs[k + 1].ts) : all.length - 1;
-    let entry = null, result = null;
+    let entry = null, result = null; const need = [];
+    const look = (c, entered) => {            // 回傳 {result} 或 null（null＝沒有小週期資料，用保守規則）
+      const f = fine ? fine(c.ts) : null;
+      if (f) { const r = fineSim(f, L, entered); return { result: r.result && { ...r.result, ts: c.ts, fine: true } }; }
+      if (f === undefined && fine) need.push(c.ts);
+      return null;
+    };
     for (let j = i + 1; j <= end; j++) {
       const c = all[j];
       const hitSL = L.long ? c.l <= L.sl : c.h >= L.sl, hitTP = L.long ? c.h >= L.tp : c.l <= L.tp;
       if (!entry) {
-        if (L.long ? c.l <= L.entry : c.h >= L.entry) { entry = { ts: c.ts }; if (hitSL) { result = { type: "sl", ts: c.ts, same: true }; break; } }
+        if (!(c.l <= L.entry && L.entry <= c.h)) continue;
+        entry = { ts: c.ts };
+        if (!hitSL && !hitTP) continue;
+        const r = look(c, false);
+        if (r) { if (r.result) { result = r.result; break; } continue; }
+        if (hitSL) { result = { type: "sl", ts: c.ts, same: true }; break; }
         continue;
       }
-      if (hitSL) { result = { type: "sl", ts: c.ts, same: hitTP }; break; }
+      if (hitSL && hitTP) {
+        const r = look(c, true);
+        if (r) { if (r.result) { result = r.result; break; } continue; }
+        result = { type: "sl", ts: c.ts, same: true }; break;
+      }
+      if (hitSL) { result = { type: "sl", ts: c.ts }; break; }
       if (hitTP) { result = { type: "tp", ts: c.ts }; break; }
     }
     const last = k === evs.length - 1;
     const pnl = (L.long ? price - L.entry : L.entry - price) / L.entry * 100;
     let status = result ? result.type : entry ? (last ? (pnl >= 0 ? "profit" : "loss") : "replaced") : last ? "wait" : "expired";
-    return { e, b: pair.b, ...L, entryAt: entry, result, status, pnl: entry && !result && last ? pnl : null };
+    return { e, b: pair.b, ...L, entryAt: entry, result, status, need, pnl: entry && !result && last ? pnl : null };
   });
+}
+// ---- 小週期 K 棒（判斷同一根 K 棒裡的先後）：已收盤的存在手機，未收盤的 50 秒內重複使用 ----
+const FBAR_MS = { "1m": 6e4, "3m": 18e4, "5m": 3e5, "15m": 9e5, "30m": 18e5, "1H": 36e5, "2H": 72e5, "4H": 144e5, "6H": 216e5, "12H": 432e5, "1D": 864e5, "1W": 6048e5 };
+const fineBarOf = bar => { const ms = FBAR_MS[bar]; return ["1m", "3m", "5m", "15m", "30m", "1H"].find(f => FBAR_MS[f] < ms && ms / FBAR_MS[f] <= 300) || null; };
+const fineMem = new Map(), FINE_KEY = "fineCache", FINE_MAX = 150;
+function fineGet(inst, bar, ts) {
+  const k = `${inst}|${bar}|${ts}`, m = fineMem.get(k);
+  if (m && m.exp > Date.now()) return m.rows;
+  const c = lsJSON(FINE_KEY, {})[k];
+  if (c) { fineMem.set(k, { rows: c, exp: Infinity }); return c; }
+  return undefined;
+}
+async function fineFetch(inst, bar, ts, confirmed) {
+  const fb = fineBarOf(bar), ms = FBAR_MS[bar], k = `${inst}|${bar}|${ts}`, out = new Map();
+  const add = rows => { for (const r of rows) { const t = +r[0]; if (t >= ts && t < ts + ms) out.set(t, [t, +r[2], +r[3]]); } };
+  try {
+    if (!confirmed) add(await getJSON(`${OKX}/market/candles?instId=${encodeURIComponent(inst)}&bar=${fb}&limit=300`));
+    else {
+      let after = ts + ms;
+      for (let n = 0; n < 4; n++) {
+        const rows = await getJSON(`${OKX}/market/history-candles?instId=${encodeURIComponent(inst)}&bar=${fb}&after=${after}&limit=100`);
+        if (!rows.length) break;
+        add(rows);
+        const oldest = +rows.at(-1)[0]; if (oldest <= ts) break;
+        after = oldest; await sleep(120);
+      }
+    }
+  } catch { fineMem.set(k, { rows: null, exp: Date.now() + 6e5 }); return; }   // 讀不到：10 分鐘內用保守規則
+  const rows = [...out.values()].sort((a, b) => a[0] - b[0]);
+  if (!rows.length) { fineMem.set(k, { rows: null, exp: confirmed ? Infinity : Date.now() + 5e4 }); return; }
+  if (!confirmed) { fineMem.set(k, { rows, exp: Date.now() + 5e4 }); return; }
+  fineMem.set(k, { rows, exp: Infinity });
+  const c = lsJSON(FINE_KEY, {}); c[k] = rows;
+  const keys = Object.keys(c); for (const x of keys.slice(0, Math.max(0, keys.length - FINE_MAX))) delete c[x];
+  lsSet(FINE_KEY, c);
+}
+// 計算所有輪次；回傳還需要小週期資料的 K 棒時間
+function computeRounds(res) {
+  const plan = planFor(res.inst), fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
+  res.pairs.forEach(p => { p.rounds = trackRounds(res.candles, p, plan, res.price, fine); p.round = p.rounds.at(-1) || null; });
+  return [...new Set(res.pairs.flatMap(p => p.rounds.flatMap(r => r.need)))];
+}
+async function refineRounds(res) {
+  const needs = computeRounds(res);
+  if (!needs.length) return false;
+  for (const ts of needs.slice(0, 8)) {
+    const c = res.candles.find(x => x.ts === ts);
+    await fineFetch(res.inst, res.bar, ts, !!c?.confirm);
+  }
+  computeRounds(res);
+  return true;
 }
 const STATUS = {
   wait: { name: "等待進場", cls: "st-wait" }, profit: { name: "盈利中", cls: "st-profit" }, loss: { name: "虧損中", cls: "st-loss" },
@@ -176,7 +256,7 @@ function notify(msgs) {
   });
 }
 
-// ================= 行情頁的交叉取值卡片（精簡：每條線一列，點一下跳到 K 線圖） =================
+// ================= 行情頁的交叉取值卡片（精簡：每條線一列，點一下跳到 圖表） =================
 const XC = (() => {
   let result = null, getInst = () => "BTC-USDT", onUpdate = () => {}, onPick = null;
   function render() {
@@ -207,7 +287,7 @@ const XC = (() => {
       if (!result) $("xGrid").innerHTML = `<div class="xmeta err">${e instanceof TypeError ? "無法連線 OKX，稍後自動重試" : esc("讀取失敗：" + e.message)}</div>`;
     }
   }
-  // 在 K 線圖上畫取值水平虛線；超出範圍時在上緣或下緣標示
+  // 在 圖表上畫取值水平虛線；超出範圍時在上緣或下緣標示
   function drawLevels(ctx, y, lo, hi, x0, x1) {
     if (!result || result.inst !== getInst()) return;
     ctx.save(); ctx.font = "11px ui-monospace, Menlo, monospace"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
@@ -374,7 +454,7 @@ const PP = (() => {
   return { getList, setList, bindSelect, open, onChange: f => listeners.push(f), label, isSwap, coin };
 })();
 
-// ================= 共用：K 線週期按鈕（可自訂要顯示哪些） =================
+// ================= 共用：K 棒週期按鈕（可自訂要顯示哪些） =================
 const BT = (() => {
   const ALL = [["1m", "1分"], ["3m", "3分"], ["5m", "5分"], ["15m", "15分"], ["30m", "30分"], ["1H", "1時"], ["2H", "2時"],
                ["4H", "4時"], ["6H", "6時"], ["12H", "12時"], ["1D", "日"], ["1W", "週"]];
@@ -394,7 +474,7 @@ const BT = (() => {
       const show = tabs.includes(cur) ? tabs : [...tabs, cur].sort((a, b) => order(a) - order(b));
       box.innerHTML = show.map(b => `<button data-bar="${b}" aria-pressed="${b === cur}">${ALL[order(b)][1]}</button>`).join("") +
         `<button class="bt-gear" aria-label="設定要顯示的週期" aria-expanded="${!panel.hidden}">⚙</button>`;
-      panel.innerHTML = `<span class="pp-note">選擇要顯示的 K 線週期（至少一個）</span><div class="bt-all">` +
+      panel.innerHTML = `<span class="pp-note">選擇要顯示的 K 棒週期（至少一個）</span><div class="bt-all">` +
         ALL.map(([b, n]) => `<button data-toggle="${b}" aria-pressed="${tabs.includes(b)}">${n}</button>`).join("") + `</div>`;
     }
     box.addEventListener("click", e => {
@@ -419,7 +499,7 @@ const BT = (() => {
 
 // ================= 共用：備份成手機裡的文字檔（匯出／匯入／定期提醒） =================
 const BK = (() => {
-  const SKIP = new Set(["ppInst", "planSeen", "bkLast", "bkHash", "bkEvery", "bkSnooze"]);
+  const SKIP = new Set(["ppInst", "planSeen", "fineCache", "bkLast", "bkHash", "bkEvery", "bkSnooze"]);
   const MARK = "===== 以下為還原用資料，請勿修改 =====";
   const DAY = 864e5;
   let sheet = null;
@@ -499,7 +579,7 @@ const BK = (() => {
       sheet = document.createElement("div"); sheet.className = "pp-mask"; sheet.hidden = true;
       sheet.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="備份與還原">
         <div class="pp-head"><h2>備份與還原</h2><button class="pp-btn primary" data-bk="close">完成</button></div>
-        <div class="pp-note">筆記、止盈止損、交易對清單、平滑線顏色等都存在這支手機的瀏覽器裡。匯出會在手機「下載」資料夾產生一個文字檔，可用記事本打開；資料不見或換手機時用「匯入」還原。</div>
+        <div class="pp-note">筆記、止盈止損、交易對清單、K 線顏色等都存在這支手機的瀏覽器裡。匯出會在手機「下載」資料夾產生一個文字檔，可用記事本打開；資料不見或換手機時用「匯入」還原。</div>
         <button class="pp-btn primary" data-bk="export">💾 匯出備份檔</button>
         <button class="pp-btn" data-bk="import">📂 匯入還原（選擇備份檔）</button>
         <input type="file" id="bkFile" accept=".txt,text/plain" hidden>
