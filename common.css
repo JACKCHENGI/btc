@@ -51,7 +51,7 @@ select, input, button { font: inherit; color: var(--fg); }
 .xhist td.num { text-align:right; font-family: ui-monospace, Menlo, monospace; }
 .xhist tr.skip td { color:var(--muted); }
 .xrule { font-size:12px; color:var(--muted); line-height:1.6; margin-top:6px; }
-/* ---- 共用：交易對選單與管理視窗、K 線週期按鈕 ---- */
+/* ---- 共用：交易對選單與管理視窗、K 棒週期按鈕 ---- */
 .pp-mask { position:fixed; inset:0; background:rgba(1,4,9,.72); z-index:50; display:flex; align-items:flex-end; justify-content:center; }
 .pp-sheet { background:var(--panel); border:1px solid var(--line); border-radius:16px 16px 0 0; width:100%; max-width:640px; max-height:88vh;
   overflow-y:auto; display:flex; flex-direction:column; gap:10px;
