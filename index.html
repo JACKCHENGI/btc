@@ -7,9 +7,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>BTC 行情</title>
-<link rel="stylesheet" href="common.css?v=11">
+<link rel="stylesheet" href="common.css?v=12">
 <style>
-  /* 行情頁：交易對與價格 → 週期 → K 線圖 → 交叉取值 → 設定（共用樣式在 common.css） */
+  /* 行情頁：交易對與價格 → 週期 → 圖表 → 交叉取值 → 設定（共用樣式在 common.css） */
   main { gap:10px; }
   .top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
   .inst-wrap { position:relative; display:inline-flex; align-items:center; min-width:0; }
@@ -91,12 +91,12 @@
     <div class="qside" id="qside"></div>
   </section>
 
-  <div id="bars" role="group" aria-label="K 線週期"></div>
+  <div id="bars" role="group" aria-label="K 棒週期"></div>
 
   <div class="chart-wrap">
-    <canvas id="chart" aria-label="K 線圖：左右拖動看歷史，兩指縮放，點 K 線看數值"></canvas>
+    <canvas id="chart" aria-label="圖表：左右拖動看歷史，兩指縮放，點 K 棒看數值"></canvas>
     <div class="legend" id="legend"></div>
-    <div class="older" id="olderMsg" hidden>載入更早的 K 線…</div>
+    <div class="older" id="olderMsg" hidden>載入更早的 K 棒…</div>
   </div>
   <div class="chart-tools">
     <span class="grp"><button id="zoomOut" aria-label="縮小">－</button><button id="zoomIn" aria-label="放大">＋</button></span>
@@ -112,7 +112,7 @@
       <summary>交叉紀錄與規則</summary>
       <table class="xhist" id="xHist"></table>
       <div class="xrule">
-        用最新價、已收盤 K 線計算，取交叉後第一根 K 線的長線值：<br>
+        用最新價、已收盤 K 棒計算，取交叉後第一根 K 棒的長 K 線值：<br>
         ① MA90 在兩條線之上，且黃金交叉（長線 &lt; 短線）　② MA90 在兩條線之下，且死亡交叉（長線 &gt; 短線）。<br>
         其他交叉不取值。MA7×MA15 取 MA15；MA15×MA30 取 MA30。週期在「取值總覽」頁設定。
       </div>
@@ -135,13 +135,13 @@
       </div>
       <label class="field"><span>計算方式</span>
         <select id="calc" class="in">
-          <option value="chart">圖表值（同 OKX K 線圖）</option>
+          <option value="chart">圖表值（同 OKX 圖表上看到的）</option>
           <option value="instant">該時刻當下的值</option>
-          <option value="closed">只用已收盤 K 線（交易程式用）</option>
+          <option value="closed">只用已收盤 K 棒（交易程式用）</option>
         </select>
         <span class="hint" id="calcHint"></span>
       </label>
-      <div class="field"><span>平滑線（勾選顯示，可改週期、類型、顏色）</span>
+      <div class="field"><span>K 線（勾選顯示，可改週期、類型、顏色）</span>
         <div class="ma-list" id="maList"></div>
         <div class="btns">
           <button class="btn" id="addMa">＋ 新增一條</button>
@@ -152,15 +152,15 @@
   </details>
 </main>
 
-<script src="common.js?v=11"></script>
+<script src="common.js?v=12"></script>
 <script>
 const API = `${OKX}/market`;
 const BAR_MS = { "1m":6e4, "3m":18e4, "5m":3e5, "15m":9e5, "30m":18e5, "1H":36e5, "2H":72e5, "4H":144e5, "6H":216e5, "12H":432e5, "1D":864e5, "1W":6048e5 };
 const SOURCE_NAME = { last:"最新價", mark:"標記價格", index:"指數價格" };
 const CALC_HINT = {
-  chart: "在 OKX K 線圖上點那根 K 線時看到的數值。若該 K 線之後已收盤，用的是最後收盤價。",
-  instant: "還原「那一刻」打開 OKX 圖表會看到的數值：所在 K 線還沒收盤，用當時的價格代替收盤價。",
-  closed: "不含還沒收盤的 K 線，數值在一根 K 線內不會跳動。",
+  chart: "在 OKX 圖表上點那根 K 棒時看到的數值。若該 K 棒之後已收盤，用的是最後收盤價。",
+  instant: "還原「那一刻」打開 OKX 圖表會看到的數值：所在 K 棒還沒收盤，用當時的價格代替收盤價。",
+  closed: "不含還沒收盤的 K 棒，數值在一根 K 棒內不會跳動。",
 };
 const TZ = 8 * 3600e3; // 台灣時間
 const PALETTE = ["#f2cc60", "#58a6ff", "#d2a8ff", "#ff9bce", "#56d4dd", "#7ee787", "#ffa657", "#a5d6ff"];
@@ -175,7 +175,7 @@ let S = Object.assign({
   inst: "BTC-USDT", bar: "15m", source: "last", timeMode: "live", at: null, calc: "chart",
   mas: DEFAULT_MAS,
 }, store.get("maTool", {}));
-// 平滑線與交易對：與即時行情頁共用
+// K 線與交易對：與即時行情頁共用
 S.mas = store.get("maLines", S.mas);
 try { const sharedInst = localStorage.getItem("inst"); if (sharedInst) S.inst = sharedInst; } catch {}
 let data = null, timer = null, busy = false;
@@ -200,7 +200,7 @@ function instFor(source, inst) {
 function parseRow(r, source) {
   return { ts: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], confirm: (source === "last" ? r[8] : r[5]) === "1" };
 }
-// 取得「開盤時間 <= endMs」的最近 count 根 K 線（由舊到新）；endMs = null 代表到最新
+// 取得「開盤時間 <= endMs」的最近 count 根 K 棒（由舊到新）；endMs = null 代表到最新
 async function fetchCandles(source, inst, bar, endMs, count) {
   const id = instFor(source, inst);
   let rows = [], after = endMs == null ? null : endMs + 1;
@@ -213,7 +213,7 @@ async function fetchCandles(source, inst, bar, endMs, count) {
   }
   return rows.slice(0, count).reverse().map(r => parseRow(r, source));
 }
-// 某一時刻的價格：該時刻前一分鐘 K 線的收盤價
+// 某一時刻的價格：該時刻前一分鐘 K 棒的收盤價
 async function priceAt(source, inst, ms) {
   const rows = await getJSON(`${endpoint(source, true)}?instId=${instFor(source, inst)}&bar=1m&limit=1&after=${ms}`);
   if (!rows.length) throw new Error("查不到該時間的價格");
@@ -223,8 +223,8 @@ async function priceAt(source, inst, ms) {
 // ---------- 指標 ----------
 const calcMA = (vals, m) => (m.type === "EMA" ? ema : sma)(vals, m.period);
 
-// ---------- 歷史 K 線快取 ----------
-// 讀過的 K 線都留著（同一個交易對、週期、價格類型），往回拖或查較早的時間時不必重讀
+// ---------- 歷史 K 棒快取 ----------
+// 讀過的 K 棒都留著（同一個交易對、週期、價格類型），往回拖或查較早的時間時不必重讀
 let older = { key: "", candles: [], done: false }, loadingOlder = false;
 const histKey = () => `${S.source}|${S.inst.trim().toUpperCase()}|${S.bar}`;
 function mergeOlder(candles) {
@@ -239,7 +239,7 @@ async function fetchOlder(oldestTs, untilTs, maxPages) {
   const key = histKey(), inst = instFor(S.source, S.inst.trim().toUpperCase());
   let oldest = oldestTs, add = [], done = false;
   for (let k = 0; k < maxPages; k++) {
-    if (k) await sleep(150);                    // 歷史 K 線限速：每秒最多約 10 次
+    if (k) await sleep(150);                    // 歷史 K 棒限速：每秒最多約 10 次
     const rows = await getJSON(`${endpoint(S.source, true)}?instId=${inst}&bar=${S.bar}&limit=100&after=${oldest}`);
     if (!rows.length) { done = true; break; }
     const cs = rows.reverse().map(r => parseRow(r, S.source));
@@ -264,7 +264,7 @@ const idxOf = (candles, ts) => {
 };
 
 // ---------- 查詢 ----------
-// K 線圖一律讀到最新；指定時間只是在圖上選一根 K 線計算，所以隨時可以拖回現在
+// 圖表一律讀到最新；指定時間只是在圖上選一根 K 棒計算，所以隨時可以拖回現在
 let pendingQuery = false, centerSel = false;
 async function query() {
   if (busy) { pendingQuery = true; return; }   // 查詢中又改了設定：結束後再查一次
@@ -291,7 +291,7 @@ async function query() {
       }
     }
     const sel = live ? candles.length - 1 : idxOf(candles, T);
-    if (sel < 0) throw new Error("查不到指定時間的 K 線");
+    if (sel < 0) throw new Error("查不到指定時間的 K 棒");
     const at = live ? Date.now() : T;
     const selClosedAtT = candles[sel].ts + BAR_MS[S.bar] <= at;
     const closes = candles.map(c => c.c);
@@ -302,9 +302,9 @@ async function query() {
       label = `指定時間 ${fmtTime(T)} 當下的${SRC}`;
     } else if (S.calc === "closed") {
       if (!selClosedAtT) { rc = rc.slice(0, sel); changed = true; if (!live) px = rc.at(-1); }
-      label = `指定時間 ${fmtTime(T)} · 已收盤 K 線`;
+      label = `指定時間 ${fmtTime(T)} · 已收盤 K 棒`;
     } else {
-      label = `指定時間 ${fmtTime(candles[sel].ts)} 這根 K 線收盤`;
+      label = `指定時間 ${fmtTime(candles[sel].ts)} 這根 K 棒收盤`;
     }
     const lines = active.map(m => ({ ...m, series: calcMA(closes, m) }));
     const resVals = lines.map(m => changed ? (rc.length ? calcMA(rc, m).at(-1) : null) : m.series[sel]);
@@ -315,7 +315,7 @@ async function query() {
     centerSel = false;
     render();
     if (pendingJump != null) { const t = pendingJump; pendingJump = null; setTimeout(() => jumpTo(t)); }
-    setStatus(live ? `${new Date().toLocaleTimeString("zh-TW", { hour12: false })} 更新` : detached ? "只顯示指定時間以前的 K 線" : "");
+    setStatus(live ? `${new Date().toLocaleTimeString("zh-TW", { hour12: false })} 更新` : detached ? "只顯示指定時間以前的 K 棒" : "");
   } catch (e) {
     const blocked = e instanceof TypeError;  // fetch 被擋（沒有網路或在不允許連網的預覽中）
     setStatus(blocked ? "無法連線 OKX：請確認網路，或改用 Chrome / Safari 開啟" : `查詢失敗：${e.message}`, true);
@@ -333,7 +333,7 @@ function render() {
   const { candles, sel, px, label, live, tk } = data, d = digits(px), c = candles[sel];
   $("srcBadge").textContent = SOURCE_NAME[S.source];
   $("srcBadge").className = "src " + S.source;
-  $("qlabel").textContent = live ? (S.calc === "closed" ? "均線只用已收盤 K 線" : "") : label;
+  $("qlabel").textContent = live ? (S.calc === "closed" ? "K 線只用已收盤 K 棒" : "") : label;
   $("qlabel").className = "qlabel" + (live ? "" : " at");
   // 價格跳動：比上一筆高顯示綠色、低顯示紅色，相同則維持
   const pk = histKey();
@@ -356,8 +356,8 @@ function render() {
   drawChart();
 }
 
-// ---------- K 線圖：拖動、縮放、十字線 ----------
-// view.n = 畫面上幾格；view.off = 最右邊往回推幾根（負數 = 最新 K 線右邊留空白）；crossTs = 十字線所在 K 線
+// ---------- 圖表：拖動、縮放、十字線 ----------
+// view.n = 畫面上幾格；view.off = 最右邊往回推幾根（負數 = 最新 K 棒右邊留空白）；crossTs = 十字線所在 K 棒
 const view = { n: 60, off: -Infinity };
 let crossTs = null, geom = null;
 const rightGap = () => Math.max(3, Math.round(view.n * 0.12));
@@ -373,7 +373,7 @@ function selVisible() {
   return data.sel >= e - Math.round(view.n) && data.sel < e;
 }
 
-// 圖左上角：均線數值（十字線所在 K 線，沒有十字線時為目前查詢的值），十字線時另顯示開高低收
+// 圖左上角：K 線數值（十字線所在 K 棒，沒有十字線時為目前查詢的值），十字線時另顯示開高低收
 function renderLegend(ci) {
   const { candles, lines } = data;
   const mas = lines.map((m, k) => {
@@ -400,7 +400,7 @@ function drawChart() {
   clampView();
   const len = candles.length, N = Math.round(view.n);
   const e = len - Math.round(view.off), start = e - N;            // 畫面格子：start … e-1
-  const i0 = Math.max(0, start), i1 = Math.min(len, e);           // 實際有 K 線的範圍
+  const i0 = Math.max(0, start), i1 = Math.min(len, e);           // 實際有 K 棒的範圍
   let ci = crossTs == null ? -1 : candles.findIndex(c => c.ts === crossTs);
   if (ci < i0 || ci >= i1) ci = -1;
   renderLegend(ci);
@@ -420,7 +420,7 @@ function drawChart() {
     ctx.fillStyle = "#8b949e"; ctx.fillText(fmt(v, digits(v)), W - R + 6, yy);
   }
   ctx.save(); ctx.beginPath(); ctx.rect(L, 0, W - L - R, H); ctx.clip();
-  // 指定時間查詢的那根 K 線
+  // 指定時間查詢的那根 K 棒
   if (!live && sel >= i0 && sel < i1) { ctx.fillStyle = "rgba(210,153,34,0.16)"; ctx.fillRect(x(sel) - cw / 2, T, cw, H - T - B); }
   vis.forEach((c, j) => {
     const i = i0 + j, col = c.c >= c.o ? "#2ea043" : "#f85149";
@@ -437,7 +437,7 @@ function drawChart() {
     }
     ctx.stroke();
   });
-  // 取值點：取值那根 K 線、取值價格的位置畫圓點
+  // 取值點：取值那根 K 棒、取值價格的位置畫圓點
   if (XC.get()?.bar === S.bar) allEvents().forEach(ev => {
     const k = idxOf(candles, ev.ts);
     if (k < i0 || k >= i1) return;
