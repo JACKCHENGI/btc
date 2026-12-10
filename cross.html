@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=11">
+<link rel="stylesheet" href="common.css?v=12">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -161,14 +161,15 @@
   <div class="list" id="list"></div>
 
   <div class="rule">
-    取值規則（最新價、已收盤 K 線）：① MA90 在兩條線之上且黃金交叉，或 ② MA90 在兩條線之下且死亡交叉 →
-    取交叉後第一根 K 線的長線值。MA7×MA15 取 MA15，且 MA7、MA15 都要小於 MA30；MA15×MA30 取 MA30。<br>
-    狀態自動判斷：取值後從下一根 K 線起，價格碰到取值價＝進場（黃金交叉做多、死亡交叉做空），之後碰到止盈或止損價就結束；
+    取值規則（最新價、已收盤 K 棒）：① MA90 在兩條線之上且黃金交叉，或 ② MA90 在兩條線之下且死亡交叉 →
+    取交叉後第一根 K 棒的長 K 線值。MA7×MA15 取 MA15，且 MA7、MA15 都要小於 MA30；MA15×MA30 取 MA30。<br>
+    狀態自動判斷：取值後從下一根 K 棒起，價格碰到取值價（最低價 ≤ 取值價 ≤ 最高價）＝進場（黃金交叉做多、死亡交叉做空），之後碰到止盈或止損價就結束；
+    同一根 K 棒裡分不出先後時，改看 1 分鐘 K 棒判斷，仍分不出才保守算止損；
     出現新的取值就開始新的一輪。止盈止損、筆記存在這支手機。網頁開著時狀態變化會震動提醒。
   </div>
 </main>
 
-<script src="common.js?v=11"></script>
+<script src="common.js?v=12"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -192,7 +193,7 @@ async function loadOne(id) {
     results.set(id, { bar, error: e instanceof TypeError ? "無法連線" : e.message });
   }
 }
-// 輕量更新：只讀最新 2 根 K 線，更新現價與止盈止損判斷；有新的 K 線收盤時才重讀 300 根
+// 輕量更新：只讀最新 2 根 K 棒，更新現價與止盈止損判斷；有新的 K 棒收盤時才重讀 300 根
 async function quickOne(id) {
   const r = results.get(id);
   if (!r || r.error || r.bar !== bar) return loadOne(id);
@@ -200,13 +201,13 @@ async function quickOne(id) {
     const rows = await getJSON(`${OKX}/market/candles?instId=${encodeURIComponent(id)}&bar=${bar}&limit=2`);
     const cs = rows.reverse().map(x => ({ ts: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], confirm: x[8] === "1" }));
     const lastClosed = cs.filter(c => c.confirm).at(-1);
-    if (lastClosed && lastClosed.ts !== r.lastClosedTs) return loadOne(id);   // 新 K 線收盤：取值可能改變
+    if (lastClosed && lastClosed.ts !== r.lastClosedTs) return loadOne(id);   // 新 K 棒收盤：取值可能改變
     for (const c of cs) {
       const k = r.candles.findIndex(x => x.ts === c.ts);
       if (k >= 0) r.candles[k] = c; else r.candles.push(c);
     }
     r.price = cs.at(-1).c;
-    recompute(id); checkAlerts(r);
+    await refineRounds(r); checkAlerts(r);
   } catch {}
 }
 let loading = false, timer = null;
@@ -357,7 +358,7 @@ function render() {
       R.inst = id;
       const stats = roundStats(p.rounds);
       const lo = Math.min(R.sl, R.tp), hi = Math.max(R.sl, R.tp), pos = Math.max(0, Math.min(100, (r.price - lo) / (hi - lo) * 100));
-      const when = R.result ? `${R.result.type === "tp" ? "止盈" : "止損"}於 ${tw(R.result.ts)}${R.result.same ? "（同一根 K 線碰到兩邊，保守算止損）" : ""}`
+      const when = R.result ? `${R.result.type === "tp" ? "止盈" : "止損"}於 ${tw(R.result.ts)}${R.result.fine ? "（依小週期 K 棒判斷先後）" : R.result.same ? "（同一根 K 棒裡分不出先後，保守算止損）" : ""}`
                  : R.entryAt ? `${tw(R.entryAt.ts)} 進場` : "還沒碰到取值價";
       const manual = lsJSON("planManual", {})[manualKey(id, p.b)];
       const mOn = manual && manual.ts === R.e.ts ? manual.status : "";
@@ -393,10 +394,10 @@ function render() {
   }).join("") || `<div class="status">「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「編輯清單」加入。</div>`;
 }
 let renderLater = false;
-// 重新計算某個交易對的止盈止損（改設定後不必重新讀 K 線）
+// 重新計算某個交易對的止盈止損（改設定後不必重新讀 K 棒）
 function recompute(id) {
   const r = results.get(id); if (!r || r.error || !r.candles) return;
-  r.pairs.forEach(p => { p.rounds = trackRounds(r.candles, p, planFor(id), r.price); p.round = p.rounds.at(-1) || null; });
+  if (computeRounds(r).length) refineRounds(r).then(changed => { if (changed) render(); });
 }
 const recomputeAll = () => { for (const id of results.keys()) recompute(id); };
 
@@ -491,7 +492,7 @@ $("bar").addEventListener("change", e => { bar = e.target.value; store.set("xBar
 $("sort").addEventListener("change", e => { sort = e.target.value; store.set("xSort", sort); render(); });
 $("freq").addEventListener("change", e => { freq = +e.target.value; store.set("xFreq", String(freq)); schedule(); refreshAll(); });
 
-// 在行情頁改了平滑線顏色後回到這頁：重新套用顏色
+// 在行情頁改了K 線顏色後回到這頁：重新套用顏色
 window.addEventListener("storage", e => { if (e.key === "maLines") render(); });
 window.addEventListener("pageshow", e => { if (e.persisted) render(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
