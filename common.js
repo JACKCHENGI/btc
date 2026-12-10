@@ -369,8 +369,8 @@ const PP = (() => {
         <button data-pp="retry">重新讀取</button>`;
     }
   }
-  function open() { if (!sheet) build(); sheet.hidden = false; renderSheet(); loadInstruments(); }
-  function close() { sheet.hidden = true; }
+  function open() { if (!sheet) build(); sheet.hidden = false; document.documentElement.classList.add("pp-lock"); renderSheet(); loadInstruments(); }
+  function close() { sheet.hidden = true; document.documentElement.classList.remove("pp-lock"); }
   return { getList, setList, bindSelect, open, onChange: f => listeners.push(f), label, isSwap, coin };
 })();
 
