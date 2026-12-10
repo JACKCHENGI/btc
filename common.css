@@ -63,7 +63,11 @@ select, input, button { font: inherit; color: var(--fg); }
 .pp-seg button { flex:1; background:none; border:0; border-radius:6px; padding:7px 4px; color:var(--muted); cursor:pointer; font:inherit; }
 .pp-seg button[aria-pressed="true"] { background:var(--line); color:var(--fg); font-weight:600; }
 .pp-sheet input[type=search] { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; padding:8px 10px; color:var(--fg); font:inherit; width:100%; }
-.pp-results { display:flex; flex-wrap:wrap; gap:6px; max-height:150px; overflow-y:auto; }
+.pp-sheet > * { flex-shrink:0; }
+.pp-results { display:flex; flex-wrap:wrap; gap:6px; max-height:150px; min-height:34px; overflow-y:auto; }
+.pp-sheet .pp-mine { flex:1 1 auto; flex-shrink:1; min-height:120px; overflow-y:auto; overscroll-behavior:contain; }
+.pp-mask, .pp-sheet { overscroll-behavior:contain; }
+html.pp-lock, html.pp-lock body { overflow:hidden; }
 .pp-results button { background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:999px; padding:5px 11px; font-size:13px; color:var(--fg); cursor:pointer; }
 .pp-results button[disabled] { opacity:.4; }
 .pp-mine { display:flex; flex-direction:column; gap:6px; }
