@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=16">
+<link rel="stylesheet" href="common.css?v=17">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -163,13 +163,14 @@
   <div class="rule">
     取值規則（最新價、已收盤 K 棒）：① MA90 在兩條線之上且黃金交叉，或 ② MA90 在兩條線之下且死亡交叉 →
     取交叉後第一根 K 棒的長 K 線值。MA7×MA15 取 MA15，且做多時 MA7、MA15 都要小於 MA30、做空時都要大於 MA30；MA15×MA30 取 MA30，且做多時 MA15、MA30 都要小於 MA60、做空時都要大於 MA60。<br>
-    狀態自動判斷：取值後從下一根 K 棒起，價格碰到取值價（最低價 ≤ 取值價 ≤ 最高價）＝進場（黃金交叉做多、死亡交叉做空），
+    狀態自動判斷：價格碰到取值價＝進場（黃金交叉做多、死亡交叉做空）。交叉那根 K 棒用 1 分鐘 K 棒找出交叉的時間，交叉之後碰到才算；
+    之後每根 K 棒看最低價 ≤ 取值價 ≤ 最高價。
     進場後一直追蹤到碰到止盈或止損才結束，持倉期間出現的取值「略過」；同一根 K 棒裡分不出先後時改看 1 分鐘 K 棒，仍分不出才保守算止損。
     還沒進場時：出現新的取值＝未進場；已收盤 K 棒的兩條 K 線都越過 MA90（做多在上、做空在下）＝作廢。止盈止損、筆記存在這支手機。網頁開著時狀態變化會震動提醒。
   </div>
 </main>
 
-<script src="common.js?v=16"></script>
+<script src="common.js?v=17"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -359,7 +360,7 @@ function render() {
       const stats = roundStats(p.rounds);
       const lo = Math.min(R.sl, R.tp), hi = Math.max(R.sl, R.tp), pos = Math.max(0, Math.min(100, (r.price - lo) / (hi - lo) * 100));
       const when = R.result ? `${R.result.type === "tp" ? "止盈" : "止損"}於 ${tw(R.result.ts)}${R.result.fine ? "（依小週期 K 棒判斷先後）" : R.result.same ? "（同一根 K 棒裡分不出先後，保守算止損）" : ""}`
-                 : R.entryAt ? `${tw(R.entryAt.ts)} 進場，持倉中（追蹤到止盈或止損為止）` : R.voidAt ? `${tw(R.voidAt)} K 線越過 MA90，作廢` : "還沒碰到取值價";
+                 : R.entryAt ? `${tw(R.entryAt.ts)}${R.entryAt.inN ? "（交叉當根）" : ""} 進場，持倉中（追蹤到止盈或止損為止）` : R.voidAt ? `${tw(R.voidAt)} K 線越過 MA90，作廢` : "還沒碰到取值價";
       const manual = lsJSON("planManual", {})[manualKey(id, p.b)];
       const mOn = manual && manual.ts === R.e.ts ? manual.status : "";
       return `<div class="box pbox" style="border-left-color:${esc(colorOf(p.b))}">
