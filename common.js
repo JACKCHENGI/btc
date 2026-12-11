@@ -105,10 +105,12 @@ const lsJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const planDefault = () => ({ ...PLAN_DEFAULT, ...lsJSON("planDefault", {}) });
 const planFor = inst => ({ ...planDefault(), ...(lsJSON("plans", {})[inst] || {}) });
+// 取值價、止盈止損價都四捨五入到 OKX 的價格位數（實際掛單只能用這些價格）；plan.dec 沒有時不處理
 function planLevels(e, plan) {
-  const long = e.golden, v = e.value;
+  const r = x => plan.dec == null ? x : +x.toFixed(plan.dec);
+  const long = e.golden, v = r(e.value);
   const d1 = plan.unit === "%" ? v * plan.tp / 100 : +plan.tp, d2 = plan.unit === "%" ? v * plan.sl / 100 : +plan.sl;
-  return { long, entry: v, tp: long ? v + d1 : v - d1, sl: long ? v - d2 : v + d2 };
+  return { long, entry: v, tp: r(long ? v + d1 : v - d1), sl: r(long ? v - d2 : v + d2) };
 }
 // 一輪的流程（每組 K 線各自獨立，同時只追蹤一筆）：
 // 取值 → 從下一根 K 棒起價格碰到取值價（最低價 ≤ 取值價 ≤ 最高價）＝進場 → 一直追蹤到碰到止盈或止損才結束，
@@ -279,7 +281,7 @@ function simOrder(all, L, at, barMs, fine, need) {
   return { fill, result: null };
 }
 function computeRounds(res) {
-  const plan = planFor(res.inst), fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
+  const plan = { ...planFor(res.inst), dec: tickMap?.m?.[res.inst] }, fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
   const needs = [];
   res.pairs.forEach(p => {
     p.rounds = trackRounds(res.candles, p, plan, res.price, fine); p.round = p.rounds.filter(r => r.status !== "skipped").at(-1) || null;
