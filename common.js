@@ -101,6 +101,7 @@ function planLevels(e, plan) {
 //   持倉期間出現的取值一律「略過」，平倉後等下一個新的取值。
 // 還沒進場時：出現新的取值＝「未進場」；已收盤 K 棒的兩條 K 線都越過 MA90（做多：都在上；做空：都在下）＝「作廢」。
 //   同一根 K 棒裡先碰到取值價、收盤才越過 MA90，算有進場。
+// 交叉那根 K 棒（N）也算：用 1 分鐘 K 棒找出交叉的那一分鐘，之後碰到取值價就算在 N 裡進場。
 // 同一根 K 棒裡看不出先後時（進場那根又碰到止盈／止損、或同時碰到止盈和止損），改看小週期 K 棒（2H 用 1 分鐘）；
 // 小週期資料還沒讀到或讀不到時保守處理：進場那根只算止損，兩邊都碰到算止損。
 function fineSim(rows, L, entered) {
@@ -113,7 +114,22 @@ function fineSim(rows, L, entered) {
     if (hitSL) return { entered, result: { type: "sl", same: hitTP } };
     if (hitTP) return { entered, result: { type: "tp" } };
   }
-  return { entered: true, result: null };
+  return { entered, result: null };
+}
+// 交叉那根 K 棒（N）裡：用 1 分鐘 K 棒逐分鐘算即時的短、長 K 線，找出第一次交叉的那一分鐘；
+// 交叉之後（下一分鐘起）碰到取值價才算在 N 裡進場。回傳 null＝N 裡沒進場。
+function crossBarEntry(all, i, pair, L, rows) {
+  const a = pair.a, b = pair.b; if (i < b - 1) return null;
+  const sum = n => { let s = 0; for (let k = i - n + 1; k < i; k++) s += all[k].c; return s; };
+  const sa = sum(a), sb = sum(b);
+  let k0 = -1;
+  for (let k = 0; k < rows.length; k++) {
+    const c = rows[k][3], A = (sa + c) / a, B = (sb + c) / b;
+    if (L.long ? A > B : A < B) { k0 = k; break; }
+  }
+  if (k0 < 0) return null;
+  const r = fineSim(rows.slice(k0 + 1), L, false);
+  return r.entered ? r : null;
 }
 function trackRounds(all, pair, plan, price, fine) {
   const idx = new Map(all.map((c, i) => [c.ts, i]));
@@ -132,7 +148,17 @@ function trackRounds(all, pair, plan, price, fine) {
       if (f === undefined && fine) need.push(c.ts);
       return null;
     };
-    for (let j = i + 1; j < all.length; j++) {
+    // 先看交叉那根 K 棒（N）裡、交叉之後有沒有碰到取值價
+    const N = all[i];
+    if (N.l <= L.entry && L.entry <= N.h && fine) {
+      const f = fine(N.ts);
+      if (f === undefined) need.push(N.ts);
+      else if (f) {
+        const r = crossBarEntry(all, i, pair, L, f);
+        if (r) { entry = { ts: N.ts, inN: true }; if (r.result) { result = { ...r.result, ts: N.ts, fine: true }; endI = i; } }
+      }
+    }
+    for (let j = i + 1; j < all.length && !result; j++) {
       const c = all[j];
       if (!entry && j > nextI) break;       // 還沒進場就出現新的取值：未進場
       const hitSL = L.long ? c.l <= L.sl : c.h >= L.sl, hitTP = L.long ? c.h >= L.tp : c.l <= L.tp;
@@ -175,12 +201,12 @@ function fineGet(inst, bar, ts) {
   const k = `${inst}|${bar}|${ts}`, m = fineMem.get(k);
   if (m && m.exp > Date.now()) return m.rows;
   const c = lsJSON(FINE_KEY, {})[k];
-  if (c) { fineMem.set(k, { rows: c, exp: Infinity }); return c; }
+  if (c && c[0]?.length === 4) { fineMem.set(k, { rows: c, exp: Infinity }); return c; }   // 舊格式（沒有收盤價）重讀
   return undefined;
 }
 async function fineFetch(inst, bar, ts, confirmed) {
   const fb = fineBarOf(bar), ms = FBAR_MS[bar], k = `${inst}|${bar}|${ts}`, out = new Map();
-  const add = rows => { for (const r of rows) { const t = +r[0]; if (t >= ts && t < ts + ms) out.set(t, [t, +r[2], +r[3]]); } };
+  const add = rows => { for (const r of rows) { const t = +r[0]; if (t >= ts && t < ts + ms) out.set(t, [t, +r[2], +r[3], +r[4]]); } };
   try {
     if (!confirmed) add(await getJSON(`${OKX}/market/candles?instId=${encodeURIComponent(inst)}&bar=${fb}&limit=300`));
     else {
