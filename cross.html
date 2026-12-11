@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=17">
+<link rel="stylesheet" href="common.css?v=19">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -106,6 +106,18 @@
   .pbar span { position:absolute; top:-18px; font-size:10px; color:var(--fg); transform:translateX(-50%); white-space:nowrap; }
   .stat { color:var(--muted); font-size:12px; }
   .mchips { display:flex; gap:6px; flex-wrap:wrap; }
+  .ord { grid-column: 2 / 4; justify-self:start; font-size:12px; font-weight:700; border-radius:6px; padding:2px 8px; border:1px solid; }
+  .ord.on { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); }
+  .ord.warn { color:#0d1117; background:var(--warn); border-color:var(--warn); }
+  .ord.done { color:var(--muted); border-color:var(--line); }
+  .ord.todo { color:var(--fg); border-style:dashed; border-color:var(--muted); font-weight:600; }
+  .ordrow { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .ordbtn { font-size:13px; font-weight:700; padding:7px 12px; border-radius:8px; border:1px dashed var(--accent); background:none; color:var(--accent); cursor:pointer; }
+  .ordbtn.on { border-style:solid; background:var(--accent); color:#0d1117; }
+  .ordbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:13px; }
+  .ordbar button { font-size:13px; padding:6px 12px; border-radius:999px; border:1px solid var(--accent); background:none; color:var(--accent); cursor:pointer; }
+  .ordbar button.on { background:var(--accent); color:#0d1117; font-weight:700; }
+  .ordbar .warnc { color:var(--warn); font-weight:700; }
   .mchips button { font-size:11px; padding:3px 9px; border-radius:999px; background:var(--panel2); border:1px solid var(--line); color:var(--muted); cursor:pointer; }
   .mchips button.on { color:var(--fg); border-color:var(--accent); font-weight:600; }
   textarea { width:100%; min-height:60px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 10px; color:var(--fg); font:inherit; font-size:13px; resize:vertical; }
@@ -157,6 +169,7 @@
     <button role="tab" data-tab="swap" id="tabSwap">永續合約</button>
   </div>
 
+  <div class="ordbar" id="ordBar" hidden></div>
   <div class="status" id="status">讀取中…</div>
   <div class="list" id="list"></div>
 
@@ -170,7 +183,7 @@
   </div>
 </main>
 
-<script src="common.js?v=17"></script>
+<script src="common.js?v=19"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -281,7 +294,7 @@ function editForm(id, isDefault) {
       <span class="rh up">＋ 止盈</span>${cell("tp", "%")}${cell("tp", "pt")}
       <span class="rh down">－ 止損</span>${cell("sl", "%")}${cell("sl", "pt")}
     </div>
-    <div class="stat">${E.base ? `換算基準：${E.base.label} <b>${fmt(E.base.v, digits(E.base.v))}</b>　·　儲存為「<span data-mainlbl>${E.unit === "%" ? "百分比" : "價差"}</span>」` : "尚無價格，無法換算"}</div>
+    <div class="stat">${E.base ? `換算基準：${E.base.label} <b>${fmt(E.base.v, pxd(editing.id, E.base.v))}</b>　·　儲存為「<span data-mainlbl>${E.unit === "%" ? "百分比" : "價差"}</span>」` : "尚無價格，無法換算"}</div>
     <div class="ebtns"><button data-act="reset">恢復預設</button><button data-act="cancel">取消</button><button class="ok" data-act="ok">確定</button></div>
   </div>`;
 }
@@ -299,7 +312,7 @@ function planView(id, plan) {
       <span class="rh up">＋ 止盈</span>${cell("tp", "%")}${cell("tp", "pt")}
       <span class="rh down">－ 止損</span>${cell("sl", "%")}${cell("sl", "pt")}
     </div>
-    <div class="pfoot"><span class="stat">${b ? `依 ${base.label} ${fmt(b, digits(b))} 換算` : "尚無價格，無法換算"}</span><button class="lock" data-act="edit" data-id="${esc(id)}">調整</button></div>`;
+    <div class="pfoot"><span class="stat">${b ? `依 ${base.label} ${fmt(b, pxd(id, b))} 換算` : "尚無價格，無法換算"}</span><button class="lock" data-act="edit" data-id="${esc(id)}">調整</button></div>`;
 }
 function editInput(e) {
   const el = e.target, f = el.dataset.f, u = el.dataset.unit; if (!editing || !f || !u) return;
@@ -320,13 +333,54 @@ function renderDefaults() {
     : `預設 止盈 <b class="up">＋${d.tp}%</b>　止損 <b class="down">－${d.sl}%</b><button class="lock" data-act="edit" data-id="__default">調整</button>`;
 }
 
+// ---- 已掛單標記：記住是哪一次取值掛的單，狀態變了就提醒要去處理 ----
+let ordView = lsJSON("xOrdView", "all");   // all＝全部、todo＝已取值未掛單、ord＝已掛單
+// 已取值（等待進場，或系統判斷已觸價），但還沒標示已掛單
+const isTodo = (id, p) => ["wait", "profit", "loss"].includes(p.round?.status) && getOrder(id, p.b)?.ts !== p.round.e.ts;
+const todoText = p => p.round.status === "wait" ? "○ 已取值・未掛單" : "○ 已觸價・未掛單";
+// 我的掛單狀態：只看標示之後的價格（系統的盈利中／虧損中不代表我的單已成交）
+function orderState(id, p) {
+  const o = p.order; if (!o) return null;
+  const R = o.R; if (!R) return { cls: "warn", text: "⚠ 掛單需確認（取值已超出資料範圍）", need: true };
+  const old = p.round && p.round.e.ts !== o.ts ? "（舊取值）" : "";
+  if (o.result) return { cls: "done", text: `✔ 我的單${o.result.type === "tp" ? "已止盈" : "已止損"}，可清除標記${old}` };
+  if (o.fill) return { cls: "on", text: `📌 已成交 ${tw(o.fill)}・持倉中 ${o.pnl >= 0 ? "+" : ""}${o.pnl.toFixed(1)}%${old}` };
+  if (R.status === "void") return { cls: "warn", text: `⚠ 未成交，取值作廢，請撤單${old}`, need: true };
+  if (R.status === "expired") return { cls: "warn", text: `⚠ 未成交，已有新取值，請撤單${old}`, need: true };
+  if (R.status === "tp" || R.status === "sl") return { cls: "warn", text: `⚠ 未成交，本輪已${R.status === "tp" ? "止盈" : "止損"}結束，請考慮撤單${old}`, need: true };
+  return { cls: "on", text: `📌 已掛單・等待成交（${tw(o.at)} 起）${old}` };
+}
+function ordControl(id, p) {
+  const R = p.round, ts = getOrder(id, p.b)?.ts, os = orderState(id, p);
+  const attrs = `data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}"`;
+  if (ts && ts === R.e.ts) return `<div class="ordrow"><button class="ordbtn on" data-ord="clear" ${attrs}>📌 已掛單（點一下取消）</button>${os ? `<span class="ord ${os.cls}">${os.text}</span>` : ""}</div>`;
+  const canSet = R.status === "wait" || R.status === "profit" || R.status === "loss";
+  return `<div class="ordrow">${ts ? `<span class="ord ${os.cls}">${os.text}</span><button class="ordbtn" data-ord="clear" ${attrs}>清除舊標記</button>` : ""}
+    ${canSet ? `<button class="ordbtn" data-ord="set" ${attrs}>📌 標示已掛單</button>` : ""}</div>`;
+}
+function renderOrdBar() {
+  let n = 0, need = 0, t = 0; const marked = new Set(), todo = new Set();
+  for (const id of listTab()) { const r = results.get(id); if (!r?.pairs || r.bar !== bar) continue;
+    for (const p of r.pairs) {
+      const os = orderState(id, p); if (os) { n++; marked.add(id); if (os.need) need++; }
+      if (isTodo(id, p)) { t++; todo.add(id); }
+    } }
+  const b = (v, text) => `<button data-view="${v}" class="${ordView === v ? "on" : ""}">${text}</button>`;
+  $("ordBar").hidden = false;
+  $("ordBar").innerHTML = b("all", "全部") + b("todo", `○ 未掛單 ${t}`) + b("ord", `📌 已掛單 ${n}`) +
+    (need ? `<span class="warnc">⚠ ${need} 筆需處理</span>` : "");
+  return { marked, todo };
+}
 function render() {
   // 正在輸入時先不重畫，離開輸入框後再更新
   const ae = document.activeElement;
   if (ae && /INPUT|TEXTAREA/.test(ae.tagName) && ($("list").contains(ae) || $("defaults").contains(ae))) { renderLater = true; return; }
   renderLater = false;
   renderTabs(); renderDefaults();
+  const { marked, todo } = renderOrdBar();
   let ids = listTab();
+  if (ordView === "ord") ids = ids.filter(id => marked.has(id));
+  if (ordView === "todo") ids = ids.filter(id => todo.has(id));
   if (sort === "recent") ids.sort((a, b) => sortKey(b) - sortKey(a));
   else if (sort === "near") ids.sort((a, b) => sortKey(a) - sortKey(b));
   const notes = lsJSON("notes", {}), plans = lsJSON("plans", {});
@@ -337,7 +391,7 @@ function render() {
       <span class="rright"><span class="rprice">${price}</span>${live}<span class="chev">▾</span></span></div>`;
     if (!r || r.bar !== bar) return `<details class="row"><summary>${head(false, "讀取中…")}</summary></details>`;
     if (r.error) return `<details class="row"><summary>${head(false, "")}<div class="none err">讀取失敗：${esc(r.error)}</div></summary></details>`;
-    const d = digits(r.price), plan = planFor(id), custom = !!plans[id];
+    const d = pxd(id, r.price), plan = planFor(id), custom = !!plans[id];
     const fresh = r.pairs.some(p => p.round && p.round.e.ts === r.lastClosedTs);
     const mtag = p => { const c = colorOf(p.b); return `<span class="mtag" style="background:${esc(c)};color:${textOn(c)}">MA${p.b}</span>`; };
     const dir = R => `<span class="dir ${R.long ? "long" : "short"}">${R.long ? "做多" : "做空"}</span>`;
@@ -345,8 +399,9 @@ function render() {
       const R = p.round;
       if (!R) return `<div class="pl">${mtag(p)}<span class="none">近期沒有符合規則的交叉</span></div>`;
       R.inst = id;
+      const os = orderState(id, p);
       return `<div class="pl">${mtag(p)}<span class="v">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}</span>
-        <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span></div>`;
+        <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span>${os ? `<span class="ord ${os.cls}">${os.text}</span>` : isTodo(id, p) ? `<span class="ord todo">${todoText(p)}</span>` : ""}</div>`;
     }).join("");
     const note = notes[id] ? `<div class="note-sum">📝 ${esc(notes[id].split("\n")[0])}</div>` : "";
     // 展開：止盈止損設定、MA15／MA30 各一個區塊、筆記、紀錄
@@ -371,6 +426,7 @@ function render() {
         <div class="pbar${R.long ? "" : " short"}"><i style="left:${pos}%"></i><span style="left:${Math.max(12, Math.min(88, pos))}%">現價 ${fmt(r.price, d)}</span></div>
         <div class="stat">${when}</div>
         <div class="stat">近 ${stats.n} 次取值：止盈 ${stats.tp}、止損 ${stats.sl}、未進場 ${stats.out}${stats.void ? `、作廢 ${stats.void}` : ""}${stats.skip ? `（持倉中略過 ${stats.skip}）` : ""}${stats.rate == null ? "" : ` · 勝率 ${stats.rate}%`}</div>
+        ${ordControl(id, p)}
         <div class="mchips" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">
           <button data-m="" class="${mOn ? "" : "on"}">自動</button><button data-m="watch" class="${mOn === "watch" ? "on" : ""}">觀察中</button><button data-m="exit" class="${mOn === "exit" ? "on" : ""}">已出場</button>
         </div>
@@ -392,7 +448,7 @@ function render() {
         <div class="rfoot"><a href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}">即時行情 ›</a><button data-act="collapse">收合 ▲</button></div>
       </div>
     </details>`;
-  }).join("") || `<div class="status">「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「編輯清單」加入。</div>`;
+  }).join("") || `<div class="status">${ordView === "todo" ? "沒有已取值、還沒掛單的交易對。" : ordView === "ord" ? "還沒有標示已掛單的交易對。" : `「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「編輯清單」加入。`}</div>`;
 }
 let renderLater = false;
 // 重新計算某個交易對的止盈止損（改設定後不必重新讀 K 棒）
@@ -420,7 +476,12 @@ $("defaults").addEventListener("focusout", afterBlur);
 
 // 調整止盈止損：按「調整」才能改，「確定」才儲存
 function onAction(e) {
-  const btn = e.target.closest("[data-act],.mchips [data-m]"); if (!btn) return;
+  const btn = e.target.closest("[data-act],.mchips [data-m],[data-ord]"); if (!btn) return;
+  if (btn.dataset.ord !== undefined) {
+    const all = lsJSON("orders", {}), k = manualKey(btn.dataset.id, +btn.dataset.b);
+    if (btn.dataset.ord === "set") all[k] = { ts: +btn.dataset.ts, at: Date.now() }; else delete all[k];
+    lsSet("orders", all); recompute(btn.dataset.id); render(); return;
+  }
   if (btn.dataset.act === "edit") {
     const id = btn.dataset.id, isDef = id === "__default", p = isDef ? planDefault() : planFor(id);
     const unit = isDef ? "%" : p.unit, base = isDef ? null : editBase(id), b = base?.v;
@@ -458,6 +519,8 @@ $("list").addEventListener("click", e => {
   onAction(e);
 });
 $("defaults").addEventListener("click", onAction);
+$("ordBar").addEventListener("click", e => { const v = e.target.closest("[data-view]")?.dataset.view; if (!v) return; ordView = v; lsSet("xOrdView", v); render(); });
+loadTicks().then(changed => { if (changed) render(); });
 
 // 瀏覽器通知（網頁開著或在背景時）
 function syncNotifyBtn() {
