@@ -57,7 +57,8 @@ function crossCompute(candles) {
       if (rule && a === 7 && !(M[30][i] > Math.max(A[i], B[i]))) rule = null;   // MA7、MA15 要都小於 MA30
       events.push({ ts: candles[i].ts, golden, rule, value: B[i], short: A[i], ma90: T[i], gap: Math.abs(d1) });
     }
-    return { a, b, events, latest: events.filter(e => e.rule).at(-1) || null, lastEvent: events.at(-1) || null };
+    const lines = new Map(candles.map((c, i) => [c.ts, [A[i], B[i], T[i]]]));   // 每根已收盤 K 棒的兩條 K 線與 MA90
+    return { a, b, events, lines, latest: events.filter(e => e.rule).at(-1) || null, lastEvent: events.at(-1) || null };
   });
 }
 // 取值線的顏色跟著K 線設定（MA15 藍、MA30 紫）
@@ -94,8 +95,11 @@ function planLevels(e, plan) {
   const d1 = plan.unit === "%" ? v * plan.tp / 100 : +plan.tp, d2 = plan.unit === "%" ? v * plan.sl / 100 : +plan.sl;
   return { long, entry: v, tp: long ? v + d1 : v - d1, sl: long ? v - d2 : v + d2 };
 }
-// 一輪的流程：取值 → 從下一根 K 棒起，價格碰到取值價（最低價 ≤ 取值價 ≤ 最高價）＝進場 → 碰到止盈或止損＝結束；
-// 下一個取值出現時，還沒結束的這一輪就結束（沒進場＝未進場，已進場＝被新取值取代）。
+// 一輪的流程（每組 K 線各自獨立，同時只追蹤一筆）：
+// 取值 → 從下一根 K 棒起價格碰到取值價（最低價 ≤ 取值價 ≤ 最高價）＝進場 → 一直追蹤到碰到止盈或止損才結束，
+//   持倉期間出現的取值一律「略過」，平倉後等下一個新的取值。
+// 還沒進場時：出現新的取值＝「未進場」；已收盤 K 棒的兩條 K 線都越過 MA90（做多：都在上；做空：都在下）＝「作廢」。
+//   同一根 K 棒裡先碰到取值價、收盤才越過 MA90，算有進場。
 // 同一根 K 棒裡看不出先後時（進場那根又碰到止盈／止損、或同時碰到止盈和止損），改看小週期 K 棒（2H 用 1 分鐘）；
 // 小週期資料還沒讀到或讀不到時保守處理：進場那根只算止損，兩邊都碰到算止損。
 function fineSim(rows, L, entered) {
@@ -113,41 +117,54 @@ function fineSim(rows, L, entered) {
 function trackRounds(all, pair, plan, price, fine) {
   const idx = new Map(all.map((c, i) => [c.ts, i]));
   const evs = pair.events.filter(e => e.rule && idx.has(e.ts));
-  return evs.map((e, k) => {
-    const L = planLevels(e, plan), i = idx.get(e.ts);
-    const end = k + 1 < evs.length ? idx.get(evs[k + 1].ts) : all.length - 1;
-    let entry = null, result = null; const need = [];
-    const look = (c, entered) => {            // 回傳 {result} 或 null（null＝沒有小週期資料，用保守規則）
+  const out = [];
+  let freeFrom = -1;                        // 平倉（或作廢）那根 K 棒的索引：在它之前出現的取值略過；同一根收盤才出現的照常追蹤
+  let holdingForever = false;               // 還在持倉中（沒碰到止盈止損）
+  for (let k = 0; k < evs.length; k++) {
+    const e = evs[k], i = idx.get(e.ts), L = planLevels(e, plan);
+    if (holdingForever || i < freeFrom) { out.push({ e, b: pair.b, ...L, entryAt: null, result: null, status: "skipped", need: [], pnl: null }); continue; }
+    const nextI = k + 1 < evs.length ? idx.get(evs[k + 1].ts) : Infinity;
+    let entry = null, result = null, voidAt = null, endI = null; const need = [];
+    const look = (c, entered) => {
       const f = fine ? fine(c.ts) : null;
       if (f) { const r = fineSim(f, L, entered); return { result: r.result && { ...r.result, ts: c.ts, fine: true } }; }
       if (f === undefined && fine) need.push(c.ts);
       return null;
     };
-    for (let j = i + 1; j <= end; j++) {
+    for (let j = i + 1; j < all.length; j++) {
       const c = all[j];
+      if (!entry && j > nextI) break;       // 還沒進場就出現新的取值：未進場
       const hitSL = L.long ? c.l <= L.sl : c.h >= L.sl, hitTP = L.long ? c.h >= L.tp : c.l <= L.tp;
       if (!entry) {
-        if (!(c.l <= L.entry && L.entry <= c.h)) continue;
+        if (!(c.l <= L.entry && L.entry <= c.h)) {
+          const ln = c.confirm && pair.lines?.get(c.ts);
+          if (ln && ln.every(v => v != null) && (L.long ? ln[0] > ln[2] && ln[1] > ln[2] : ln[0] < ln[2] && ln[1] < ln[2])) { voidAt = c.ts; endI = j; break; }
+          continue;
+        }
         entry = { ts: c.ts };
         if (!hitSL && !hitTP) continue;
         const r = look(c, false);
-        if (r) { if (r.result) { result = r.result; break; } continue; }
-        if (hitSL) { result = { type: "sl", ts: c.ts, same: true }; break; }
+        if (r) { if (r.result) { result = r.result; endI = j; break; } continue; }
+        if (hitSL) { result = { type: "sl", ts: c.ts, same: true }; endI = j; break; }
         continue;
       }
       if (hitSL && hitTP) {
         const r = look(c, true);
-        if (r) { if (r.result) { result = r.result; break; } continue; }
-        result = { type: "sl", ts: c.ts, same: true }; break;
+        if (r) { if (r.result) { result = r.result; endI = j; break; } continue; }
+        result = { type: "sl", ts: c.ts, same: true }; endI = j; break;
       }
-      if (hitSL) { result = { type: "sl", ts: c.ts }; break; }
-      if (hitTP) { result = { type: "tp", ts: c.ts }; break; }
+      if (hitSL) { result = { type: "sl", ts: c.ts }; endI = j; break; }
+      if (hitTP) { result = { type: "tp", ts: c.ts }; endI = j; break; }
     }
-    const last = k === evs.length - 1;
-    const pnl = (L.long ? price - L.entry : L.entry - price) / L.entry * 100;
-    let status = result ? result.type : entry ? (last ? (pnl >= 0 ? "profit" : "loss") : "replaced") : last ? "wait" : "expired";
-    return { e, b: pair.b, ...L, entryAt: entry, result, status, need, pnl: entry && !result && last ? pnl : null };
-  });
+    let status;
+    if (result) { status = result.type; freeFrom = endI; }
+    else if (entry) { status = (L.long ? price - L.entry : L.entry - price) >= 0 ? "profit" : "loss"; holdingForever = true; }
+    else if (voidAt) { status = "void"; freeFrom = endI; }
+    else status = nextI === Infinity ? "wait" : "expired";
+    const pnl = status === "profit" || status === "loss" ? (L.long ? price - L.entry : L.entry - price) / L.entry * 100 : null;
+    out.push({ e, b: pair.b, ...L, entryAt: entry, result, voidAt, status, need, pnl });
+  }
+  return out;
 }
 // ---- 小週期 K 棒（判斷同一根 K 棒裡的先後）：已收盤的存在手機，未收盤的 50 秒內重複使用 ----
 const FBAR_MS = { "1m": 6e4, "3m": 18e4, "5m": 3e5, "15m": 9e5, "30m": 18e5, "1H": 36e5, "2H": 72e5, "4H": 144e5, "6H": 216e5, "12H": 432e5, "1D": 864e5, "1W": 6048e5 };
@@ -187,7 +204,7 @@ async function fineFetch(inst, bar, ts, confirmed) {
 // 計算所有輪次；回傳還需要小週期資料的 K 棒時間
 function computeRounds(res) {
   const plan = planFor(res.inst), fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
-  res.pairs.forEach(p => { p.rounds = trackRounds(res.candles, p, plan, res.price, fine); p.round = p.rounds.at(-1) || null; });
+  res.pairs.forEach(p => { p.rounds = trackRounds(res.candles, p, plan, res.price, fine); p.round = p.rounds.filter(r => r.status !== "skipped").at(-1) || null; });
   return [...new Set(res.pairs.flatMap(p => p.rounds.flatMap(r => r.need)))];
 }
 async function refineRounds(res) {
@@ -203,7 +220,7 @@ async function refineRounds(res) {
 const STATUS = {
   wait: { name: "等待進場", cls: "st-wait" }, profit: { name: "盈利中", cls: "st-profit" }, loss: { name: "虧損中", cls: "st-loss" },
   tp: { name: "已止盈", cls: "st-tp" }, sl: { name: "已止損", cls: "st-sl" }, expired: { name: "未進場", cls: "st-out" },
-  replaced: { name: "被取代", cls: "st-out" }, watch: { name: "觀察中", cls: "st-out" }, exit: { name: "已出場", cls: "st-out" },
+  void: { name: "作廢", cls: "st-out" }, skipped: { name: "略過", cls: "st-out" }, watch: { name: "觀察中", cls: "st-out" }, exit: { name: "已出場", cls: "st-out" },
 };
 // 手動狀態（觀察中／已出場）只對同一輪有效，出現新取值就回到自動
 const manualKey = (inst, b) => `${inst}|${b}`;
@@ -221,12 +238,13 @@ function statusChip(inst, round) {
 function roundStats(rounds) {
   const done = rounds.filter(r => r.status === "tp" || r.status === "sl");
   const tp = done.filter(r => r.status === "tp").length;
-  return { n: rounds.length, tp, sl: done.length - tp, out: rounds.filter(r => r.status === "expired").length,
+  return { n: rounds.filter(r => r.status !== "skipped").length, tp, sl: done.length - tp, out: rounds.filter(r => r.status === "expired").length,
+           void: rounds.filter(r => r.status === "void").length, skip: rounds.filter(r => r.status === "skipped").length,
            rate: done.length ? Math.round(tp / done.length * 100) : null };
 }
 
 // ================= 網頁開著時的提醒：狀態變化時震動、通知 =================
-const ALERT_WORD = { new: "出現新取值", wait: "出現新取值", profit: "已進場", loss: "已進場", tp: "已止盈 🎯", sl: "已止損 ⛔" };
+const ALERT_WORD = { new: "出現新取值", wait: "出現新取值", profit: "已進場", loss: "已進場", tp: "已止盈 🎯", sl: "已止損 ⛔", void: "K 線越過 MA90，取值作廢", expired: "未進場，改追蹤新取值" };
 function checkAlerts(res) {
   const seen = lsJSON("planSeen", {}), msgs = [];
   res.pairs.forEach(p => {
@@ -237,7 +255,7 @@ function checkAlerts(res) {
     const [pts, pst] = prev.split(":");
     const newRound = +pts !== r.e.ts;
     const entered = (r.status === "profit" || r.status === "loss") && (newRound || pst === "wait");
-    if (newRound || entered || ((r.status === "tp" || r.status === "sl") && pst !== r.status)) {
+    if (newRound || entered || ((r.status === "tp" || r.status === "sl" || r.status === "void") && pst !== r.status)) {
       const word = newRound && r.status === "wait" ? ALERT_WORD.new : ALERT_WORD[r.status];
       msgs.push(`${res.inst.replace("-USDT", "")} MA${p.b} ${word}：取值 ${fmt(r.entry, digits(r.entry))}（${r.long ? "做多" : "做空"}）`);
     }
@@ -264,7 +282,7 @@ const XC = (() => {
     if (!result) return;
     const px = result.price;
     $("xGrid").innerHTML = result.pairs.map(r => {
-      const L = r.latest, E = r.lastEvent, color = esc(colorOf(r.b));
+      const L = r.round ? r.round.e : r.latest, E = r.lastEvent, color = esc(colorOf(r.b));
       if (!L) return `<div class="xrow"><i style="background:${color}"></i><span class="xk">MA${r.b}</span><span class="xmeta" style="grid-column:3/-1">近期沒有符合規則的交叉</span></div>`;
       const d = digits(L.value), dist = (px - L.value) / L.value * 100;
       return `<button class="xrow" data-ts="${L.ts}" aria-label="跳到 MA${r.b} 取值點">
@@ -292,8 +310,8 @@ const XC = (() => {
     if (!result || result.inst !== getInst()) return;
     ctx.save(); ctx.font = "11px ui-monospace, Menlo, monospace"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
     result.pairs.forEach((r, k) => {
-      if (!r.latest) return;
-      const v = r.latest.value, color = colorOf(r.b), text = `${result.bar} MA${r.b}取值 ${fmt(v, digits(v))}`;
+      const LL = r.round ? r.round.e : r.latest; if (!LL) return;
+      const v = LL.value, color = colorOf(r.b), text = `${result.bar} MA${r.b}取值 ${fmt(v, digits(v))}`;
       let yy, label = text;
       if (v >= lo && v <= hi) {
         yy = y(v);
