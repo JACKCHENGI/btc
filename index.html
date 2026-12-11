@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>BTC 行情</title>
-<link rel="stylesheet" href="common.css?v=13">
+<link rel="stylesheet" href="common.css?v=16">
 <style>
   /* 行情頁：交易對與價格 → 週期 → 圖表 → 交叉取值 → 設定（共用樣式在 common.css） */
   main { gap:10px; }
@@ -114,7 +114,7 @@
       <div class="xrule">
         用最新價、已收盤 K 棒計算，取交叉後第一根 K 棒的長 K 線值：<br>
         ① MA90 在兩條線之上，且黃金交叉（長線 &lt; 短線）　② MA90 在兩條線之下，且死亡交叉（長線 &gt; 短線）。<br>
-        其他交叉不取值。MA7×MA15 取 MA15；MA15×MA30 取 MA30。週期在「取值總覽」頁設定。
+        其他交叉不取值。MA7×MA15 取 MA15，且做多時 MA7、MA15 都要小於 MA30、做空時都要大於 MA30；MA15×MA30 取 MA30，且做多時 MA15、MA30 都要小於 MA60、做空時都要大於 MA60。週期在「取值總覽」頁設定。
       </div>
     </details>
   </section>
@@ -152,7 +152,7 @@
   </details>
 </main>
 
-<script src="common.js?v=13"></script>
+<script src="common.js?v=16"></script>
 <script>
 const API = `${OKX}/market`;
 const BAR_MS = { "1m":6e4, "3m":18e4, "5m":3e5, "15m":9e5, "30m":18e5, "1H":36e5, "2H":72e5, "4H":144e5, "6H":216e5, "12H":432e5, "1D":864e5, "1W":6048e5 };
