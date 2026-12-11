@@ -6,6 +6,20 @@ const OKX = "https://www.okx.com/api/v5";
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 const digits = p => p >= 1000 ? 1 : p >= 10 ? 2 : p >= 1 ? 3 : p >= 0.01 ? 5 : 8;
+// 價格小數位數：跟 OKX 的最小跳動單位（tickSz）一樣；還沒讀到時用估計
+let tickMap = (() => { try { return JSON.parse(localStorage.getItem("tickDec")); } catch { return null; } })();
+const pxd = (inst, v) => tickMap?.m?.[inst] ?? digits(v);
+async function loadTicks() {
+  if (tickMap?.m && Date.now() - tickMap.t < 864e5) return false;
+  try {
+    const dec = s => { const t = String(s); if (/e-/i.test(t)) return +t.split(/e-/i)[1]; const i = t.indexOf("."); return i < 0 ? 0 : t.length - i - 1; };
+    const lists = await Promise.all(["SPOT", "SWAP"].map(t => getJSON(`${OKX}/public/instruments?instType=${t}`)));
+    const m = {}; for (const x of lists.flat()) if (/-USDT(-SWAP)?$/.test(x.instId)) m[x.instId] = dec(x.tickSz);
+    tickMap = { t: Date.now(), m };
+    try { localStorage.setItem("tickDec", JSON.stringify(tickMap)); } catch {}
+    return true;
+  } catch { return false; }
+}
 const fmt = (n, d) => n == null || isNaN(n) ? "--" : n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const tw = ms => { const s = new Date(ms + 8 * 3600e3).toISOString(); return `${s.slice(5, 7)}/${s.slice(8, 10)} ${s.slice(11, 16)}`; };
 const BAR_NAME = { "1m": "1 分", "3m": "3 分", "5m": "5 分", "15m": "15 分", "30m": "30 分", "1H": "1 小時", "2H": "2 小時",
@@ -229,10 +243,52 @@ async function fineFetch(inst, bar, ts, confirmed) {
   lsSet(FINE_KEY, c);
 }
 // 計算所有輪次；回傳還需要小週期資料的 K 棒時間
+// ---- 使用者自己的掛單：{ ts: 哪一次取值, at: 標示的時間 }，只看標示之後的價格 ----
+const getOrder = (inst, b) => { const v = lsJSON("orders", {})[`${inst}|${b}`]; return v == null ? null : typeof v === "number" ? { ts: v, at: v } : v; };
+// 掛單後：價格回到取值價＝成交；成交後碰到止盈或止損＝結束（同一根看不出先後時改看小週期 K 棒，仍不行就算止損）
+function simOrder(all, L, at, barMs, fine, need) {
+  let fill = null;
+  const look = (c, rows, entered) => {
+    const r = fineSim(rows, L, entered);
+    if (!entered && r.entered) fill = c.ts;
+    return r.result ? { fill, result: { ...r.result, ts: c.ts, fine: true } } : null;
+  };
+  for (const c of all) {
+    if (c.ts + barMs <= at) continue;
+    if (c.ts < at) {                                   // 標示當時那一根：只看標示之後的分鐘
+      const f = fine ? fine(c.ts) : null;
+      if (f === undefined && fine) need.push(c.ts);
+      if (!f) continue;
+      const done = look(c, f.filter(r => r[0] >= at), !!fill); if (done) return done; continue;
+    }
+    const hitSL = L.long ? c.l <= L.sl : c.h >= L.sl, hitTP = L.long ? c.h >= L.tp : c.l <= L.tp;
+    if (!fill) {
+      if (!(c.l <= L.entry && L.entry <= c.h)) continue;
+      if (!hitSL && !hitTP) { fill = c.ts; continue; }
+    } else if (!(hitSL && hitTP)) {
+      if (hitSL) return { fill, result: { type: "sl", ts: c.ts } };
+      if (hitTP) return { fill, result: { type: "tp", ts: c.ts } };
+      continue;
+    }
+    const f = fine ? fine(c.ts) : null;               // 同一根裡看不出先後
+    if (f) { const done = look(c, f, !!fill); if (done) return done; fill = fill || c.ts; continue; }
+    if (f === undefined && fine) need.push(c.ts);
+    fill = fill || c.ts;
+    if (hitSL) return { fill, result: { type: "sl", ts: c.ts, same: true } };
+  }
+  return { fill, result: null };
+}
 function computeRounds(res) {
   const plan = planFor(res.inst), fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
-  res.pairs.forEach(p => { p.rounds = trackRounds(res.candles, p, plan, res.price, fine); p.round = p.rounds.filter(r => r.status !== "skipped").at(-1) || null; });
-  return [...new Set(res.pairs.flatMap(p => p.rounds.flatMap(r => r.need)))];
+  const needs = [];
+  res.pairs.forEach(p => {
+    p.rounds = trackRounds(res.candles, p, plan, res.price, fine); p.round = p.rounds.filter(r => r.status !== "skipped").at(-1) || null;
+    needs.push(...p.rounds.flatMap(r => r.need));
+    const o = getOrder(res.inst, p.b), R = o && p.rounds.find(r => r.e.ts === o.ts);
+    p.order = R ? { ...o, R, ...simOrder(res.candles, R, o.at, FBAR_MS[res.bar], fine, needs) } : o ? { ...o, R: null } : null;
+    if (p.order?.fill && !p.order.result) p.order.pnl = (R.long ? res.price - R.entry : R.entry - res.price) / R.entry * 100;
+  });
+  return [...new Set(needs)];
 }
 async function refineRounds(res) {
   const needs = computeRounds(res);
@@ -284,7 +340,7 @@ function checkAlerts(res) {
     const entered = (r.status === "profit" || r.status === "loss") && (newRound || pst === "wait");
     if (newRound || entered || ((r.status === "tp" || r.status === "sl" || r.status === "void") && pst !== r.status)) {
       const word = newRound && r.status === "wait" ? ALERT_WORD.new : ALERT_WORD[r.status];
-      msgs.push(`${res.inst.replace("-USDT", "")} MA${p.b} ${word}：取值 ${fmt(r.entry, digits(r.entry))}（${r.long ? "做多" : "做空"}）`);
+      msgs.push(`${res.inst.replace("-USDT", "")} MA${p.b} ${word}：取值 ${fmt(r.entry, pxd(res.inst, r.entry))}（${r.long ? "做多" : "做空"}）`);
     }
   });
   lsSet("planSeen", seen);
@@ -311,7 +367,7 @@ const XC = (() => {
     $("xGrid").innerHTML = result.pairs.map(r => {
       const L = r.round ? r.round.e : r.latest, E = r.lastEvent, color = esc(colorOf(r.b));
       if (!L) return `<div class="xrow"><i style="background:${color}"></i><span class="xk">MA${r.b}</span><span class="xmeta" style="grid-column:3/-1">近期沒有符合規則的交叉</span></div>`;
-      const d = digits(L.value), dist = (px - L.value) / L.value * 100;
+      const d = pxd(result.inst, L.value), dist = (px - L.value) / L.value * 100;
       return `<button class="xrow" data-ts="${L.ts}" aria-label="跳到 MA${r.b} 取值點">
         <i style="background:${color}"></i><span class="xk">MA${r.b}</span><span class="xv">${fmt(L.value, d)}</span>
         <span class="xd">${statusChip(result.inst, r.round)}</span>
@@ -321,7 +377,7 @@ const XC = (() => {
     const rows = result.pairs.flatMap(r => r.events.filter(e => e.rule).map(e => ({ ...e, pair: `${r.a}×${r.b}`, b: r.b }))).sort((p, q) => q.ts - p.ts).slice(0, 12);
     $("xHist").innerHTML = `<tr><th>時間</th><th>線</th><th>交叉</th><th style="text-align:right">取值</th></tr>` +
       rows.map(e => `<tr><td>${tw(e.ts)}</td><td>${e.pair}</td><td class="${e.golden ? "up" : "down"}">${e.golden ? "黃金" : "死亡"}</td>
-        <td class="num">MA${e.b} ${fmt(e.value, digits(e.value))}</td></tr>`).join("");
+        <td class="num">MA${e.b} ${fmt(e.value, pxd(result.inst, e.value))}</td></tr>`).join("");
   }
   async function refresh() {
     try {
@@ -338,7 +394,7 @@ const XC = (() => {
     ctx.save(); ctx.font = "11px ui-monospace, Menlo, monospace"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
     result.pairs.forEach((r, k) => {
       const LL = r.round ? r.round.e : r.latest; if (!LL) return;
-      const v = LL.value, color = colorOf(r.b), text = `${result.bar} MA${r.b}取值 ${fmt(v, digits(v))}`;
+      const v = LL.value, color = colorOf(r.b), text = `${result.bar} MA${r.b}取值 ${fmt(v, pxd(result.inst, v))}`;
       let yy, label = text;
       if (v >= lo && v <= hi) {
         yy = y(v);
@@ -544,7 +600,7 @@ const BT = (() => {
 
 // ================= 共用：備份成手機裡的文字檔（匯出／匯入／定期提醒） =================
 const BK = (() => {
-  const SKIP = new Set(["ppInst", "planSeen", "fineCache", "bkLast", "bkHash", "bkEvery", "bkSnooze"]);
+  const SKIP = new Set(["ppInst", "planSeen", "fineCache", "tickDec", "bkLast", "bkHash", "bkEvery", "bkSnooze"]);
   const MARK = "===== 以下為還原用資料，請勿修改 =====";
   const DAY = 864e5;
   let sheet = null;
