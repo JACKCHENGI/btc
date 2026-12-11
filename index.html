@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>BTC 行情</title>
-<link rel="stylesheet" href="common.css?v=17">
+<link rel="stylesheet" href="common.css?v=19">
 <style>
   /* 行情頁：交易對與價格 → 週期 → 圖表 → 交叉取值 → 設定（共用樣式在 common.css） */
   main { gap:10px; }
@@ -152,7 +152,7 @@
   </details>
 </main>
 
-<script src="common.js?v=17"></script>
+<script src="common.js?v=19"></script>
 <script>
 const API = `${OKX}/market`;
 const BAR_MS = { "1m":6e4, "3m":18e4, "5m":3e5, "15m":9e5, "30m":18e5, "1H":36e5, "2H":72e5, "4H":144e5, "6H":216e5, "12H":432e5, "1D":864e5, "1W":6048e5 };
@@ -330,7 +330,7 @@ function setStatus(text, err = false) { $("status").textContent = text; $("statu
 const lastTick = { key: "", px: null, dir: "" };
 function render() {
   if (!data) return;
-  const { candles, sel, px, label, live, tk } = data, d = digits(px), c = candles[sel];
+  const { candles, sel, px, label, live, tk } = data, d = pxd(S.inst, px), c = candles[sel];
   $("srcBadge").textContent = SOURCE_NAME[S.source];
   $("srcBadge").className = "src " + S.source;
   $("qlabel").textContent = live ? (S.calc === "closed" ? "K 線只用已收盤 K 棒" : "") : label;
@@ -378,11 +378,11 @@ function renderLegend(ci) {
   const { candles, lines } = data;
   const mas = lines.map((m, k) => {
     const v = ci >= 0 ? m.series[ci] : data.resVals[k];
-    return `<span style="color:${esc(m.color)}">${m.type === "EMA" ? "EMA" : "MA"}${m.period} ${v == null ? "--" : fmt(v, digits(v) + 1)}</span>`;
+    return `<span style="color:${esc(m.color)}">${m.type === "EMA" ? "EMA" : "MA"}${m.period} ${v == null ? "--" : fmt(v, pxd(S.inst, v) + 1)}</span>`;
   }).join("");
   let head = "";
   if (ci >= 0) {
-    const c = candles[ci], d = digits(c.c), p = candles[ci - 1], chg = p ? (c.c - p.c) / p.c * 100 : null;
+    const c = candles[ci], d = pxd(S.inst, c.c), p = candles[ci - 1], chg = p ? (c.c - p.c) / p.c * 100 : null;
     head = `<div class="lg-c"><span>${fmtTime(c.ts).slice(5)}</span><span>開 ${fmt(c.o, d)}</span><span>高 ${fmt(c.h, d)}</span>` +
       `<span>低 ${fmt(c.l, d)}</span><span>收 ${fmt(c.c, d)}</span>` +
       (chg == null ? "" : `<span class="${chg >= 0 ? "up" : "down"}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</span>`) + `</div>`;
@@ -417,7 +417,7 @@ function drawChart() {
   for (let k = 0; k <= 4; k++) {
     const v = min - pad + (max - min + 2 * pad) * k / 4, yy = y(v);
     ctx.strokeStyle = "#30363d"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(L, yy); ctx.lineTo(W - R, yy); ctx.stroke();
-    ctx.fillStyle = "#8b949e"; ctx.fillText(fmt(v, digits(v)), W - R + 6, yy);
+    ctx.fillStyle = "#8b949e"; ctx.fillText(fmt(v, pxd(S.inst, v)), W - R + 6, yy);
   }
   ctx.save(); ctx.beginPath(); ctx.rect(L, 0, W - L - R, H); ctx.clip();
   // 指定時間查詢的那根 K 棒
@@ -453,7 +453,7 @@ function drawChart() {
     ctx.strokeStyle = col; ctx.setLineDash([2, 3]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(Math.max(L, x(len - 1)), ly); ctx.lineTo(W - R, ly); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = col; ctx.fillRect(W - R + 1, ly - 8, R - 2, 16);
-    ctx.fillStyle = "#fff"; ctx.fillText(fmt(last.c, digits(last.c)), W - R + 4, ly);
+    ctx.fillStyle = "#fff"; ctx.fillText(fmt(last.c, pxd(S.inst, last.c)), W - R + 4, ly);
   }
   // 十字線
   if (ci >= 0) {
@@ -462,7 +462,7 @@ function drawChart() {
     const yc = y(candles[ci].c);
     ctx.beginPath(); ctx.moveTo(L, yc); ctx.lineTo(W - R, yc); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = "#e6edf3"; ctx.fillRect(W - R + 1, yc - 8, R - 2, 16);
-    ctx.fillStyle = "#0d1117"; ctx.fillText(fmt(candles[ci].c, digits(candles[ci].c)), W - R + 4, yc);
+    ctx.fillStyle = "#0d1117"; ctx.fillText(fmt(candles[ci].c, pxd(S.inst, candles[ci].c)), W - R + 4, yc);
   }
   // 時間軸
   ctx.fillStyle = "#8b949e"; ctx.textAlign = "center";
@@ -669,6 +669,7 @@ renderMaList(); syncUI(); query();
 XC.init({ getInst: () => S.inst, onUpdate: () => { renderStep(); drawChart(); }, onPick: jumpTo });
 window.addEventListener("resize", drawChart);
 BK.init();
+loadTicks().then(changed => { if (changed) query(); });
 </script>
 </body>
 </html>
