@@ -40,10 +40,10 @@ function ema(vals, p) {
 // ================= 交叉取值規則（與 Telegram 程式相同） =================
 // candles：已收盤 K 棒 [{ts, c}]，由舊到新。
 // ① MA90 在兩線之上 + 黃金交叉，或 ② MA90 在兩線之下 + 死亡交叉 → 取交叉後第一根 K 棒的長 K 線值。
-// MA7×MA15 另外要求：MA7、MA15 都小於 MA30。
+// MA7×MA15 另外要求：做多時 MA7、MA15 都小於 MA30，做空時都大於 MA30；MA15×MA30 另外要求：做多時 MA15、MA30 都小於 MA60，做空時都大於 MA60。
 function crossCompute(candles) {
   const cl = candles.map(c => c.c), M = {};
-  for (const p of [7, 15, 30, 90]) M[p] = sma(cl, p);
+  for (const p of [7, 15, 30, 60, 90]) M[p] = sma(cl, p);
   return [[7, 15], [15, 30]].map(([a, b]) => {
     const A = M[a], B = M[b], T = M[90], events = [];
     for (let i = 1; i < cl.length; i++) {
@@ -54,7 +54,8 @@ function crossCompute(candles) {
       let rule = null;
       if (golden && T[i] > Math.max(A[i], B[i])) rule = 1;
       else if (death && T[i] < Math.min(A[i], B[i])) rule = 2;
-      if (rule && a === 7 && !(M[30][i] > Math.max(A[i], B[i]))) rule = null;   // MA7、MA15 要都小於 MA30
+      if (rule && a === 7 && !(rule === 1 ? M[30][i] > Math.max(A[i], B[i]) : M[30][i] < Math.min(A[i], B[i]))) rule = null;   // 做多：都小於 MA30；做空：都大於 MA30
+      if (rule && a === 15 && !(rule === 1 ? M[60][i] > Math.max(A[i], B[i]) : M[60][i] < Math.min(A[i], B[i]))) rule = null;  // 做多：都小於 MA60；做空：都大於 MA60
       events.push({ ts: candles[i].ts, golden, rule, value: B[i], short: A[i], ma90: T[i], gap: Math.abs(d1) });
     }
     const lines = new Map(candles.map((c, i) => [c.ts, [A[i], B[i], T[i]]]));   // 每根已收盤 K 棒的兩條 K 線與 MA90
