@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=12">
+<link rel="stylesheet" href="common.css?v=13">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -163,13 +163,13 @@
   <div class="rule">
     取值規則（最新價、已收盤 K 棒）：① MA90 在兩條線之上且黃金交叉，或 ② MA90 在兩條線之下且死亡交叉 →
     取交叉後第一根 K 棒的長 K 線值。MA7×MA15 取 MA15，且 MA7、MA15 都要小於 MA30；MA15×MA30 取 MA30。<br>
-    狀態自動判斷：取值後從下一根 K 棒起，價格碰到取值價（最低價 ≤ 取值價 ≤ 最高價）＝進場（黃金交叉做多、死亡交叉做空），之後碰到止盈或止損價就結束；
-    同一根 K 棒裡分不出先後時，改看 1 分鐘 K 棒判斷，仍分不出才保守算止損；
-    出現新的取值就開始新的一輪。止盈止損、筆記存在這支手機。網頁開著時狀態變化會震動提醒。
+    狀態自動判斷：取值後從下一根 K 棒起，價格碰到取值價（最低價 ≤ 取值價 ≤ 最高價）＝進場（黃金交叉做多、死亡交叉做空），
+    進場後一直追蹤到碰到止盈或止損才結束，持倉期間出現的取值「略過」；同一根 K 棒裡分不出先後時改看 1 分鐘 K 棒，仍分不出才保守算止損。
+    還沒進場時：出現新的取值＝未進場；已收盤 K 棒的兩條 K 線都越過 MA90（做多在上、做空在下）＝作廢。止盈止損、筆記存在這支手機。網頁開著時狀態變化會震動提醒。
   </div>
 </main>
 
-<script src="common.js?v=12"></script>
+<script src="common.js?v=13"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -237,12 +237,12 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { re
 function sortKey(id) {
   const r = results.get(id);
   if (!r || r.error || r.bar !== bar) return sort === "near" ? Infinity : -Infinity;
-  const ls = r.pairs.map(p => p.latest).filter(Boolean);
+  const ls = r.pairs.map(p => p.round?.e).filter(Boolean);
   if (sort === "near") return Math.min(Infinity, ...ls.map(e => Math.abs((r.price - e.value) / e.value)));
   return Math.max(-Infinity, ...ls.map(e => e.ts));
 }
 function renderTabs() {
-  const all = listAll(), fresh = id => { const r = results.get(id); return r && !r.error && r.bar === bar && r.pairs.some(p => p.latest && p.latest.ts === r.lastClosedTs); };
+  const all = listAll(), fresh = id => { const r = results.get(id); return r && !r.error && r.bar === bar && r.pairs.some(p => p.round && p.round.e.ts === r.lastClosedTs); };
   for (const [t, el] of [["spot", $("tabSpot")], ["swap", $("tabSwap")]]) {
     const ids = all.filter(id => /-SWAP$/.test(id) === (t === "swap"));
     el.setAttribute("aria-selected", t === tab);
@@ -337,7 +337,7 @@ function render() {
     if (!r || r.bar !== bar) return `<details class="row"><summary>${head(false, "讀取中…")}</summary></details>`;
     if (r.error) return `<details class="row"><summary>${head(false, "")}<div class="none err">讀取失敗：${esc(r.error)}</div></summary></details>`;
     const d = digits(r.price), plan = planFor(id), custom = !!plans[id];
-    const fresh = r.pairs.some(p => p.latest && p.latest.ts === r.lastClosedTs);
+    const fresh = r.pairs.some(p => p.round && p.round.e.ts === r.lastClosedTs);
     const mtag = p => { const c = colorOf(p.b); return `<span class="mtag" style="background:${esc(c)};color:${textOn(c)}">MA${p.b}</span>`; };
     const dir = R => `<span class="dir ${R.long ? "long" : "short"}">${R.long ? "做多" : "做空"}</span>`;
     const lines = r.pairs.map(p => {
@@ -359,7 +359,7 @@ function render() {
       const stats = roundStats(p.rounds);
       const lo = Math.min(R.sl, R.tp), hi = Math.max(R.sl, R.tp), pos = Math.max(0, Math.min(100, (r.price - lo) / (hi - lo) * 100));
       const when = R.result ? `${R.result.type === "tp" ? "止盈" : "止損"}於 ${tw(R.result.ts)}${R.result.fine ? "（依小週期 K 棒判斷先後）" : R.result.same ? "（同一根 K 棒裡分不出先後，保守算止損）" : ""}`
-                 : R.entryAt ? `${tw(R.entryAt.ts)} 進場` : "還沒碰到取值價";
+                 : R.entryAt ? `${tw(R.entryAt.ts)} 進場，持倉中（追蹤到止盈或止損為止）` : R.voidAt ? `${tw(R.voidAt)} K 線越過 MA90，作廢` : "還沒碰到取值價";
       const manual = lsJSON("planManual", {})[manualKey(id, p.b)];
       const mOn = manual && manual.ts === R.e.ts ? manual.status : "";
       return `<div class="box pbox" style="border-left-color:${esc(colorOf(p.b))}">
@@ -369,7 +369,7 @@ function render() {
           <div><small>止損</small><b class="down">${fmt(R.sl, d)}</b><em>${altText(R, "sl", d)}</em></div></div>
         <div class="pbar${R.long ? "" : " short"}"><i style="left:${pos}%"></i><span style="left:${Math.max(12, Math.min(88, pos))}%">現價 ${fmt(r.price, d)}</span></div>
         <div class="stat">${when}</div>
-        <div class="stat">近 ${stats.n} 次取值：止盈 ${stats.tp}、止損 ${stats.sl}、未進場 ${stats.out}${stats.rate == null ? "" : ` · 勝率 ${stats.rate}%`}</div>
+        <div class="stat">近 ${stats.n} 次取值：止盈 ${stats.tp}、止損 ${stats.sl}、未進場 ${stats.out}${stats.void ? `、作廢 ${stats.void}` : ""}${stats.skip ? `（持倉中略過 ${stats.skip}）` : ""}${stats.rate == null ? "" : ` · 勝率 ${stats.rate}%`}</div>
         <div class="mchips" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">
           <button data-m="" class="${mOn ? "" : "on"}">自動</button><button data-m="watch" class="${mOn === "watch" ? "on" : ""}">觀察中</button><button data-m="exit" class="${mOn === "exit" ? "on" : ""}">已出場</button>
         </div>
