@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=19">
+<link rel="stylesheet" href="common.css?v=20">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -183,7 +183,7 @@
   </div>
 </main>
 
-<script src="common.js?v=19"></script>
+<script src="common.js?v=20"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -520,7 +520,7 @@ $("list").addEventListener("click", e => {
 });
 $("defaults").addEventListener("click", onAction);
 $("ordBar").addEventListener("click", e => { const v = e.target.closest("[data-view]")?.dataset.view; if (!v) return; ordView = v; lsSet("xOrdView", v); render(); });
-loadTicks().then(changed => { if (changed) render(); });
+loadTicks().then(changed => { if (changed) { recomputeAll(); render(); } });
 
 // 瀏覽器通知（網頁開著或在背景時）
 function syncNotifyBtn() {
