@@ -723,6 +723,80 @@ const BK = (() => {
     return String(h);
   }
   const every = () => lsJSON("bkEvery", 3);   // 天；0 = 不提醒
+  // ---- 同步（QR 碼／連結）：資料壓縮後放在網址 # 後面，不會傳到任何伺服器 ----
+  const LOCAL = new Set(["xBar", "xSort", "xFreq", "xTab", "xOrdView", "inst", "bkEvery"]);   // 每台裝置自己的畫面偏好，不同步
+  const syncData = () => { const d = collect(); for (const k of LOCAL) delete d[k]; return d; };
+  const b64u = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+  const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+  async function encode(obj) {
+    const raw = new TextEncoder().encode(JSON.stringify(obj));
+    if (window.CompressionStream) return "1." + b64u(await pipe(raw, new CompressionStream("deflate-raw")));
+    return "0." + b64u(raw);
+  }
+  async function decode(code) {
+    const [v, body] = code.split(".");
+    let bytes = unb64u(body);
+    if (v === "1") bytes = await pipe(bytes, new DecompressionStream("deflate-raw"));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+  const syncUrl = code => new URL("cross.html", location.href).href.split("#")[0] + "#sync=" + code;
+  let qrLib = null;
+  const loadQR = () => qrLib || (qrLib = new Promise((ok, bad) => {
+    const sc = document.createElement("script");
+    sc.src = "https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js";
+    sc.onload = () => ok(window.qrcode); sc.onerror = () => { qrLib = null; bad(new Error("QR 元件載入失敗，請確認網路")); };
+    document.head.appendChild(sc);
+  }));
+  const summary = d => {
+    const n = k => { try { return Object.keys(JSON.parse(d[k] || "{}")).length; } catch { return 0; } };
+    const list = (() => { try { return JSON.parse(d.xList || "[]").length; } catch { return 0; } })();
+    return `交易對 ${list} 個、已掛單 ${n("orders")} 筆、筆記 ${n("notes")} 則、自訂止盈止損 ${n("plans")} 個`;
+  };
+  async function makeSync() {
+    const box = sheet.querySelector("#syncBox");
+    box.innerHTML = `<div class="pp-note">產生中…</div>`;
+    try {
+      const d = syncData(), url = syncUrl(await encode({ t: Date.now(), d }));
+      let qr = "";
+      try {
+        const q = (await loadQR())(0, "L"); q.addData(url, "Byte"); q.make();
+        qr = `<div class="sync-qr">${q.createSvgTag({ cellSize: 4, margin: 4, scalable: true })}</div>`;
+      } catch (e) {
+        qr = `<div class="pp-note err">${/overflow/i.test(e.message || e) ? "資料太多，放不進 QR 碼：請改用下面的「複製連結」或「分享」。" : esc(e.message || e)}</div>`;
+      }
+      box.innerHTML = `${qr}<div class="pp-note">內容：${summary(d)}。用另一台裝置的相機掃描，打開網頁後確認即可匯入（會覆蓋那台的資料）。</div>
+        <div class="sync-btns"><button class="pp-btn" data-bk="copy">📋 複製連結</button>${navigator.share ? `<button class="pp-btn" data-bk="share">📤 分享</button>` : ""}</div>
+        <div class="pp-note">電腦沒有相機時：在手機按「分享」傳到 LINE（例如傳給自己），再到電腦打開連結。連結含有你的資料，請勿傳給別人。</div>`;
+      box.dataset.url = url;
+    } catch (e) { box.innerHTML = `<div class="pp-note err">產生失敗：${esc(e.message || e)}</div>`; }
+  }
+  async function copySync() {
+    const url = sheet.querySelector("#syncBox").dataset.url; if (!url) return;
+    try { await navigator.clipboard.writeText(url); notify?.(["已複製同步連結"]); }
+    catch { prompt("複製這個連結：", url); }
+  }
+  async function shareSync() {
+    const url = sheet.querySelector("#syncBox").dataset.url; if (!url) return;
+    try { await navigator.share({ title: "交叉取值 同步", url }); } catch {}
+  }
+  // 打開帶有 #sync= 的網址：確認後匯入
+  async function receive() {
+    const m = /^#sync=([01]\.[\w-]+)$/.exec(location.hash); if (!m) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    try {
+      const obj = await decode(m[1]);
+      if (!obj?.d || typeof obj.d !== "object") throw new Error("內容不完整");
+      const mins = Math.round((Date.now() - obj.t) / 6e4);
+      const age = mins < 1 ? "剛剛" : mins < 60 ? `${mins} 分鐘前` : mins < 1440 ? `${Math.round(mins / 60)} 小時前` : `${Math.round(mins / 1440)} 天前`;
+      if (!confirm(`要匯入同步資料嗎？\n\n產生時間：${age}${mins >= 30 ? "（有點舊，確認是最新的再匯入）" : ""}\n內容：${summary(obj.d)}\n\n這台裝置的交易對、止盈止損、已掛單、筆記會被覆蓋。`)) return;
+      for (const k of Object.keys(syncData())) localStorage.removeItem(k);
+      for (const [k, v] of Object.entries(obj.d)) if (typeof v === "string" && !SKIP.has(k) && !LOCAL.has(k)) localStorage.setItem(k, v);
+      localStorage.removeItem("planSeen");   // 提醒紀錄重新開始，避免匯入後一次跳一堆
+      lsSet("bkHash", hash(collect()));
+      alert("已同步，頁面將重新載入。"); location.reload();
+    } catch (e) { alert(`同步失敗：這個連結無法讀取（${e.message}）`); }
+  }
   function exportFile() {
     const data = collect(), now = new Date();
     const notes = (() => { try { return JSON.parse(data.notes || "{}"); } catch { return {}; } })();
@@ -785,7 +859,11 @@ const BK = (() => {
     if (!sheet) {
       sheet = document.createElement("div"); sheet.className = "pp-mask"; sheet.hidden = true;
       sheet.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="備份與還原">
-        <div class="pp-head"><h2>備份與還原</h2><button class="pp-btn primary" data-bk="close">完成</button></div>
+        <div class="pp-head"><h2>備份與同步</h2><button class="pp-btn primary" data-bk="close">完成</button></div>
+        <h3>📱 手機 ⇄ 電腦同步</h3>
+        <button class="pp-btn primary" data-bk="sync">產生同步 QR 碼</button>
+        <div id="syncBox"></div>
+        <h3>💾 備份檔</h3>
         <div class="pp-note">筆記、止盈止損、交易對清單、K 線顏色等都存在這支手機的瀏覽器裡。匯出會在手機「下載」資料夾產生一個文字檔，可用記事本打開；資料不見或換手機時用「匯入」還原。</div>
         <button class="pp-btn primary" data-bk="export">💾 匯出備份檔</button>
         <button class="pp-btn" data-bk="import">📂 匯入還原（選擇備份檔）</button>
@@ -801,15 +879,20 @@ const BK = (() => {
         const k = e.target.closest("[data-bk]")?.dataset.bk;
         if (k === "export") return exportFile();
         if (k === "import") return sheet.querySelector("#bkFile").click();
+        if (k === "sync") return makeSync();
+        if (k === "copy") return copySync();
+        if (k === "share") return shareSync();
         const ev = e.target.closest("[data-every]");
         if (ev) { lsSet("bkEvery", +ev.dataset.every); renderSheet(); check(); }
       });
       sheet.querySelector("#bkFile").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) importFile(f); });
     }
+    sheet.querySelector("#syncBox").innerHTML = ""; delete sheet.querySelector("#syncBox").dataset.url;
     sheet.hidden = false; document.documentElement.classList.add("pp-lock"); renderSheet();
   }
   function init() {
     if (!lsJSON("bkLast", 0)) lsSet("bkLast", Date.now());   // 第一次使用：從今天開始算，不馬上提醒
+    receive(); window.addEventListener("hashchange", receive);
     setTimeout(check, 1500);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
   }
