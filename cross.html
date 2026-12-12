@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=20">
+<link rel="stylesheet" href="common.css?v=21">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -111,6 +111,16 @@
   .ord.warn { color:#0d1117; background:var(--warn); border-color:var(--warn); }
   .ord.done { color:var(--muted); border-color:var(--line); }
   .ord.todo { color:var(--fg); border-style:dashed; border-color:var(--muted); font-weight:600; }
+  button.ord { font-family:inherit; cursor:pointer; text-align:left; line-height:1.5; }
+  .ord em { font-style:normal; font-weight:400; color:var(--accent); margin-left:8px; }
+  .plsum { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); }
+  .plsum b { font:700 13px var(--mono); }
+  .plsum .pk { font-size:11px; font-weight:700; color:#0d1117; background:var(--muted); border-radius:4px; padding:0 6px; }
+  .plsum small { margin-left:auto; font-size:11px; }
+  details.row[open] > summary .plsum { display:none; }
+  .htabs { display:flex; gap:6px; margin:4px 0 6px; }
+  .htabs button { font-size:12px; padding:4px 12px; border-radius:999px; border:1px solid var(--line); background:var(--panel2); color:var(--muted); cursor:pointer; }
+  .htabs button.on { color:var(--fg); border-color:var(--accent); font-weight:700; }
   .ordrow { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .ordbtn { font-size:13px; font-weight:700; padding:7px 12px; border-radius:8px; border:1px dashed var(--accent); background:none; color:var(--accent); cursor:pointer; }
   .ordbtn.on { border-style:solid; background:var(--accent); color:#0d1117; }
@@ -183,7 +193,7 @@
   </div>
 </main>
 
-<script src="common.js?v=20"></script>
+<script src="common.js?v=21"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -358,6 +368,10 @@ function ordControl(id, p) {
   return `<div class="ordrow">${ts ? `<span class="ord ${os.cls}">${os.text}</span><button class="ordbtn" data-ord="clear" ${attrs}>清除舊標記</button>` : ""}
     ${canSet ? `<button class="ordbtn" data-ord="set" ${attrs}>📌 標示已掛單</button>` : ""}</div>`;
 }
+const histTab = new Map();   // 每張卡片的取值清單要看全部、MA15 或 MA30
+// 卡片收合時就看得到：止盈止損用百分比還是價差、數值、是不是自訂
+const planSum = (plan, custom) => `<div class="plsum"><span class="pk">${plan.unit === "%" ? "百分比" : "價差"}</span>
+  止盈 <b class="up">＋${plan.tp}${plan.unit === "%" ? "%" : ""}</b>　止損 <b class="down">－${plan.sl}${plan.unit === "%" ? "%" : ""}</b><small>${custom ? "自訂" : "預設"}</small></div>`;
 function renderOrdBar() {
   let n = 0, need = 0, t = 0; const marked = new Set(), todo = new Set();
   for (const id of listTab()) { const r = results.get(id); if (!r?.pairs || r.bar !== bar) continue;
@@ -401,7 +415,8 @@ function render() {
       R.inst = id;
       const os = orderState(id, p);
       return `<div class="pl">${mtag(p)}<span class="v">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}</span>
-        <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span>${os ? `<span class="ord ${os.cls}">${os.text}</span>` : isTodo(id, p) ? `<span class="ord todo">${todoText(p)}</span>` : ""}</div>`;
+        <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span>${os ? `<button class="ord ${os.cls}" data-ord="ask" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${os.text}</button>`
+          : isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 點一下標示已掛單</em></button>` : ""}</div>`;
     }).join("");
     const note = notes[id] ? `<div class="note-sum">📝 ${esc(notes[id].split("\n")[0])}</div>` : "";
     // 展開：止盈止損設定、MA15／MA30 各一個區塊、筆記、紀錄
@@ -432,9 +447,12 @@ function render() {
         </div>
       </div>`;
     }).join("");
-    const hist = r.pairs.flatMap(p => p.rounds.map(R => ({ ...R, pair: `${p.a}×${p.b}` }))).sort((x, y) => y.e.ts - x.e.ts).slice(0, 10);
+    const ht = histTab.get(id) || "all";
+    const hist = r.pairs.filter(p => ht === "all" || p.b === +ht).flatMap(p => p.rounds.map(R => ({ ...R, pair: `${p.a}×${p.b}` }))).sort((x, y) => y.e.ts - x.e.ts).slice(0, ht === "all" ? 10 : 20);
+    const htabs = `<div class="htabs">${[["all", "全部"], ...r.pairs.map(p => [String(p.b), `MA${p.b}`])].map(([v, t]) =>
+      `<button data-ht="${v}" data-id="${esc(id)}" class="${ht === v ? "on" : ""}">${t}</button>`).join("")}</div>`;
     return `<details class="row${fresh ? " fresh" : ""}" data-id="${esc(id)}"${openRows.has(id) ? " open" : ""}>
-      <summary>${head(fresh, fmt(r.price, d))}${lines}${note}</summary>
+      <summary>${head(fresh, fmt(r.price, d))}${planSum(plan, custom)}${lines}${note}</summary>
       <div class="rbody">
         <div class="mine" data-id="${esc(id)}">
           ${planBox}${detail}
@@ -442,6 +460,7 @@ function render() {
             <textarea data-note placeholder="記錄進場理由、倉位、想法…">${esc(notes[id] || "")}</textarea>
             <div class="saved" data-saved></div></div>
         </div>
+        ${htabs}
         <table><tr><th>時間</th><th>線</th><th>取值</th><th style="text-align:right">結果</th></tr>
         ${hist.map(R => `<tr><td>${tw(R.e.ts)}</td><td>${R.pair} <span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span></td>
           <td class="num">${fmt(R.entry, d)}</td><td style="text-align:right">${statusChip(id, R)}</td></tr>`).join("")}</table>
@@ -479,6 +498,11 @@ function onAction(e) {
   const btn = e.target.closest("[data-act],.mchips [data-m],[data-ord]"); if (!btn) return;
   if (btn.dataset.ord !== undefined) {
     const all = lsJSON("orders", {}), k = manualKey(btn.dataset.id, +btn.dataset.b);
+    if (btn.dataset.ord === "ask") {
+      const coin = btn.dataset.id.split("-")[0];
+      if (!confirm(`${coin} MA${btn.dataset.b}：${btn.textContent.trim()}\n\n要取消（清除）這筆已掛單標記嗎？`)) return;
+      btn.dataset.ord = "clear";
+    }
     if (btn.dataset.ord === "set") all[k] = { ts: +btn.dataset.ts, at: Date.now() }; else delete all[k];
     lsSet("orders", all); recompute(btn.dataset.id); render(); return;
   }
@@ -516,6 +540,9 @@ function onAction(e) {
 }
 $("list").addEventListener("click", e => {
   if (e.target.closest("[data-live]")) { e.stopPropagation(); return; }   // 點「行情 ›」直接前往，不展開卡片
+  if (e.target.closest("summary [data-ord]")) e.preventDefault();         // 卡片收合時也能標示，不展開卡片
+  const h = e.target.closest("[data-ht]");
+  if (h) { histTab.set(h.dataset.id, h.dataset.ht); render(); return; }
   onAction(e);
 });
 $("defaults").addEventListener("click", onAction);
