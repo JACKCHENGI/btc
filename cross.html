@@ -7,11 +7,12 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=27">
+<link rel="stylesheet" href="common.css?v=28">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
   .controls { display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; align-items:end; }
+  .hlinks { display:flex; gap:14px; }
   .tools { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
   #sndBtn[aria-pressed="false"] { color:var(--muted); }
   #wakeBtn[aria-pressed="true"] { border-color:var(--warn); color:var(--warn); }
@@ -152,7 +153,7 @@
 <main>
   <header>
     <h1>交叉取值總覽</h1>
-    <a href="index.html">← 行情</a>
+    <span class="hlinks"><a href="backtest.html">📊 回測</a><a href="index.html">← 行情</a></span>
   </header>
 
   <div class="controls">
@@ -203,7 +204,7 @@
   </div>
 </main>
 
-<script src="common.js?v=27"></script>
+<script src="common.js?v=28"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
