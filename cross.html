@@ -7,12 +7,13 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=25">
+<link rel="stylesheet" href="common.css?v=26">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
   .controls { display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; align-items:end; }
-  .tools { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .tools { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  #sndBtn[aria-pressed="false"] { color:var(--muted); }
   #wakeBtn[aria-pressed="true"] { border-color:var(--warn); color:var(--warn); }
   .pl .pre { grid-column:2/4; font-size:12px; color:var(--warn); border:1px dashed var(--warn); border-radius:8px; padding:4px 8px; justify-self:start; }
   .pl .pre .prebtn { margin-left:8px; background:var(--warn); color:#0d1117; border:0; border-radius:6px; padding:2px 8px; font-size:12px; font-weight:700; }
@@ -177,6 +178,7 @@
     <button type="button" class="btn" id="notifyBtn">🔔 開啟通知</button>
     <button type="button" class="btn" id="bkBtn">💾 備份／同步</button>
     <button type="button" class="btn" id="wakeBtn" aria-pressed="false">🔆 螢幕常亮</button>
+    <button type="button" class="btn" id="sndBtn" aria-pressed="true">🔊 提示音：開</button>
   </div>
   <div class="defaults" id="defaults"></div>
 
@@ -201,7 +203,7 @@
   </div>
 </main>
 
-<script src="common.js?v=25"></script>
+<script src="common.js?v=26"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -294,7 +296,9 @@ async function refreshAll(full = false) {
   if (rerun !== null) { const f = rerun; rerun = null; refreshAll(f); }
 }
 // 定時更新；網頁在背景時暫停，回到畫面立刻更新
-function schedule() { clearTimeout(timer); timer = setTimeout(async () => { if (!document.hidden) await refreshAll(); schedule(); }, freq * 1000); }
+// 電腦（滑鼠操作）：分頁在背景也繼續更新，才收得到提醒（瀏覽器會把背景分頁放慢到約每分鐘一次）；手機在背景時暫停省電
+const desktop = matchMedia("(hover:hover) and (pointer:fine)").matches;
+function schedule() { clearTimeout(timer); timer = setTimeout(async () => { if (!document.hidden || desktop) await refreshAll(); schedule(); }, freq * 1000); }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshAll(); schedule(); } });
 
 function sortKey(id) {
@@ -326,7 +330,8 @@ function editBase(id) {
   return p ? { v: p.round.entry, label: `MA${p.b} 取值` } : (r.price ? { v: r.price, label: "最新價" } : null);
 }
 const fmtPct = v => String(+(+v).toFixed(3));
-const fmtPt = v => String(+(+v).toPrecision(4));
+// 價差：有交易對時四捨五入到 OKX 價格位數（實際掛單只能用這個位數）；預設設定沒有交易對就留 4 位有效數字
+const fmtPt = (v, id) => { const dec = id && id !== "__default" ? pxd(id, v) : null; return String(dec == null ? +(+v).toPrecision(4) : +(+v).toFixed(dec)); };
 // 止盈、止損各有 % 與價差兩格，輸入一格另一格自動換算；最後輸入的那種單位會被儲存
 function editForm(id, isDefault) {
   const E = editing;
@@ -353,7 +358,7 @@ function planView(id, plan) {
   const cell = (f, u) => {
     const v = plan[f], cls = f === "tp" ? "up" : "down", sign = f === "tp" ? "＋" : "－";
     if ((u === "%") === isPct) return `<span class="pc main ${cls}">${sign}${v}${isPct ? "%" : ""}<small>已設定</small></span>`;
-    const alt = !b ? "--" : u === "%" ? `≈ ${sign}${fmtPct(v / b * 100)}%` : `≈ ${sign}${fmtPt(b * v / 100)}`;
+    const alt = !b ? "--" : u === "%" ? `≈ ${sign}${fmtPct(v / b * 100)}%` : `≈ ${sign}${fmtPt(b * v / 100, id)}`;
     return `<span class="pc ${cls}">${alt}</span>`;
   };
   return `<div class="grid3">
@@ -367,7 +372,7 @@ function editInput(e) {
   const el = e.target, f = el.dataset.f, u = el.dataset.unit; if (!editing || !f || !u) return;
   editing[f][u] = el.value; editing.unit = u;
   const box = el.closest(".edit"), b = editing.base?.v, v = parseFloat(el.value);
-  if (b && u === "%") editing[f].pt = v > 0 ? fmtPt(b * v / 100) : "";
+  if (b && u === "%") editing[f].pt = v > 0 ? fmtPt(b * v / 100, editing.id) : "";
   if (b && u === "pt") editing[f]["%"] = v > 0 ? fmtPct(v / b * 100) : "";
   box.querySelectorAll("input[data-unit]").forEach(i => {
     if (i !== el) i.value = editing[i.dataset.f][i.dataset.unit];
@@ -574,7 +579,7 @@ function onAction(e) {
   if (btn.dataset.act === "edit") {
     const id = btn.dataset.id, isDef = id === "__default", p = isDef ? planDefault() : planFor(id);
     const unit = isDef ? "%" : p.unit, base = isDef ? null : editBase(id), b = base?.v;
-    const pair = v => unit === "%" ? { "%": String(v), pt: b ? fmtPt(b * v / 100) : "" }
+    const pair = v => unit === "%" ? { "%": String(v), pt: b ? fmtPt(b * v / 100, id) : "" }
                                    : { pt: String(v), "%": b ? fmtPct(v / b * 100) : "" };
     editing = { id, unit, base, tp: pair(p.tp), sl: pair(p.sl) };
     const u = unit === "%" ? "%" : "pt";
@@ -642,6 +647,9 @@ function syncWake() {
 }
 $("wakeBtn").addEventListener("click", async () => { await WAKE.set(!WAKE.on()); syncWake(); });
 syncWake(); WAKE.apply();
+function syncSnd() { const on = !SND.off(); $("sndBtn").setAttribute("aria-pressed", on); $("sndBtn").textContent = on ? "🔊 提示音：開" : "🔇 提示音：關"; }
+$("sndBtn").addEventListener("click", () => { SND.set(SND.off()); syncSnd(); });   // 打開時試播一次
+syncSnd();
 BK.init();
 PP.onChange(() => { render(); const missing = listAll().filter(id => !results.has(id) || results.get(id).bar !== bar); missing.forEach(id => loadOne(id).then(render)); });
 document.querySelector(".mtabs").addEventListener("click", e => {
