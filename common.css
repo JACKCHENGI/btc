@@ -109,3 +109,8 @@ html.pp-lock, html.pp-lock body { overflow:hidden; }
 .tsum.open ul { display:block; }
 .tsum li { padding:3px 0; }
 .refine { font-size:11px; color:var(--muted); border:1px dashed var(--muted); border-radius:6px; padding:1px 6px; margin-left:auto; margin-right:8px; white-space:nowrap; }
+.sync-qr { background:#fff; border-radius:10px; padding:8px; width:min(100%, 320px); margin:8px auto; }
+.sync-qr svg { display:block; width:100%; height:auto; }
+.sync-btns { display:flex; gap:8px; }
+.sync-btns .pp-btn { flex:1; }
+.pp-note.err { color:var(--down, #f85149); }
