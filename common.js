@@ -799,7 +799,7 @@ const BK = (() => {
       } catch (e) {
         qr = `<div class="pp-note err">${/overflow/i.test(e.message || e) ? "資料太多，放不進 QR 碼：請改用下面的「複製連結」或「分享」。" : esc(e.message || e)}</div>`;
       }
-      box.innerHTML = `${qr}<div class="pp-note">內容：${summary(d)}。用另一台裝置的相機掃描，打開網頁後確認即可匯入（會覆蓋那台的資料）。</div>
+      box.innerHTML = `${qr}<div class="pp-note">內容：${summary(d)}。在另一台打開這個網頁的「備份／同步」，按「📷 掃描 QR 碼」對準這裡（也可以用手機相機直接掃），確認後匯入（會覆蓋那台的資料）。</div>
         <div class="sync-btns"><button class="pp-btn" data-bk="copy">📋 複製連結</button>${navigator.share ? `<button class="pp-btn" data-bk="share">📤 分享</button>` : ""}</div>
         <div class="pp-note">電腦沒有相機時：在手機按「分享」傳到 LINE（例如傳給自己），再到電腦打開連結。連結含有你的資料，請勿傳給別人。</div>`;
       box.dataset.url = url;
@@ -818,8 +818,11 @@ const BK = (() => {
   async function receive() {
     const m = /^#sync=([01]\.[\w-]+)$/.exec(location.hash); if (!m) return;
     history.replaceState(null, "", location.pathname + location.search);
+    await applyCode(m[1]);
+  }
+  async function applyCode(code) {
     try {
-      const obj = await decode(m[1]);
+      const obj = await decode(code);
       if (!obj?.d || typeof obj.d !== "object") throw new Error("內容不完整");
       const mins = Math.round((Date.now() - obj.t) / 6e4);
       const age = mins < 1 ? "剛剛" : mins < 60 ? `${mins} 分鐘前` : mins < 1440 ? `${Math.round(mins / 60)} 小時前` : `${Math.round(mins / 1440)} 天前`;
@@ -830,6 +833,58 @@ const BK = (() => {
       lsSet("bkHash", hash(collect()));
       alert("已同步，頁面將重新載入。"); location.reload();
     } catch (e) { alert(`同步失敗：這個連結無法讀取（${e.message}）`); }
+  }
+  // ---- 網頁內掃描 QR 碼：不用另外開相機 App ----
+  let scan = null;
+  const loadJsQR = () => new Promise((ok, bad) => {
+    if (window.jsQR) return ok(window.jsQR);
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js";
+    sc.onload = () => ok(window.jsQR); sc.onerror = () => bad(new Error("掃描元件載入失敗，請確認網路"));
+    document.head.appendChild(sc);
+  });
+  function stopScan() {
+    if (!scan) return;
+    scan.stop = true; scan.stream?.getTracks().forEach(t => t.stop());
+    sheet?.querySelector("#scanBox")?.replaceChildren(); scan = null;
+  }
+  async function startScan() {
+    stopScan();
+    const box = sheet.querySelector("#scanBox");
+    box.innerHTML = `<div class="scan"><video playsinline muted></video><i></i></div>
+      <div class="pp-note" id="scanMsg">把另一台裝置上的同步 QR 碼放進框裡…</div>
+      <button class="pp-btn" data-bk="scanStop">取消掃描</button>`;
+    const video = box.querySelector("video"), msg = box.querySelector("#scanMsg");
+    const me = scan = { stop: false, stream: null };
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("這個瀏覽器不支援網頁開相機");
+      me.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      if (me.stop) return me.stream.getTracks().forEach(t => t.stop());
+      video.srcObject = me.stream; await video.play();
+      let detect;
+      if ("BarcodeDetector" in window && (await BarcodeDetector.getSupportedFormats?.())?.includes("qr_code")) {
+        const bd = new BarcodeDetector({ formats: ["qr_code"] });
+        detect = async () => (await bd.detect(video))[0]?.rawValue;
+      } else {
+        const jsQR = await loadJsQR(), cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+        detect = async () => {
+          const w = video.videoWidth, h = video.videoHeight; if (!w) return null;
+          const k = Math.min(1, 1000 / Math.max(w, h)); cv.width = w * k; cv.height = h * k;
+          cx.drawImage(video, 0, 0, cv.width, cv.height);
+          return jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: "dontInvert" })?.data;
+        };
+      }
+      while (!me.stop) {
+        let text = null; try { text = await detect(); } catch {}
+        const m = text && /#sync=([01]\.[\w-]+)/.exec(text);
+        if (m) { navigator.vibrate?.(80); stopScan(); return applyCode(m[1]); }
+        if (text) msg.textContent = "這不是同步用的 QR 碼，請掃描「備份／同步」產生的 QR 碼";
+        await sleep(250);
+      }
+    } catch (e) {
+      const denied = /NotAllowed|Permission/i.test(e.name + e.message);
+      if (scan === me) { stopScan(); box.innerHTML = `<div class="pp-note err">${denied ? "沒有相機權限：請在瀏覽器網址列左邊的設定允許相機，再按一次掃描。" : esc("無法開啟相機：" + (e.message || e))}</div>`; }
+    }
   }
   function exportFile() {
     const data = collect(), now = new Date();
@@ -895,7 +950,9 @@ const BK = (() => {
       sheet.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="備份與還原">
         <div class="pp-head"><h2>備份與同步</h2><button class="pp-btn primary" data-bk="close">完成</button></div>
         <h3>📱 手機 ⇄ 電腦同步</h3>
-        <button class="pp-btn primary" data-bk="sync">產生同步 QR 碼</button>
+        <div class="sync-btns"><button class="pp-btn primary" data-bk="sync">產生 QR 碼<small>給另一台掃</small></button>
+          <button class="pp-btn primary" data-bk="scan">📷 掃描 QR 碼<small>從另一台匯入</small></button></div>
+        <div id="scanBox"></div>
         <div id="syncBox"></div>
         <h3>💾 備份檔</h3>
         <div class="pp-note">筆記、止盈止損、交易對清單、K 線顏色等都存在這支手機的瀏覽器裡。匯出會在手機「下載」資料夾產生一個文字檔，可用記事本打開；資料不見或換手機時用「匯入」還原。</div>
@@ -909,11 +966,13 @@ const BK = (() => {
       </div>`;
       document.body.appendChild(sheet);
       sheet.addEventListener("click", e => {
-        if (e.target === sheet || e.target.closest('[data-bk="close"]')) { sheet.hidden = true; document.documentElement.classList.remove("pp-lock"); return; }
+        if (e.target === sheet || e.target.closest('[data-bk="close"]')) { stopScan(); sheet.hidden = true; document.documentElement.classList.remove("pp-lock"); return; }
         const k = e.target.closest("[data-bk]")?.dataset.bk;
         if (k === "export") return exportFile();
         if (k === "import") return sheet.querySelector("#bkFile").click();
-        if (k === "sync") return makeSync();
+        if (k === "sync") { stopScan(); return makeSync(); }
+        if (k === "scan") { sheet.querySelector("#syncBox").innerHTML = ""; return startScan(); }
+        if (k === "scanStop") return stopScan();
         if (k === "copy") return copySync();
         if (k === "share") return shareSync();
         const ev = e.target.closest("[data-every]");
