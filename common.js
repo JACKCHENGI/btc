@@ -365,6 +365,70 @@ function checkAlerts(res) {
   lsSet("planSeen", seen);
   if (msgs.length) notify(msgs);
 }
+// ---- 收盤前預告：把還沒收盤的 K 棒用現價算進 MA，交叉且符合取值條件，持續 20 秒以上就先預告 ----
+// 記錄（preSeen）：幣種|週期|線 → { ts: 哪根 K 棒, since: 第一次看到, done: 已預告 }
+const PRE_HOLD = 20000;
+function liveCross(res) {
+  const live = res.candles.at(-1);
+  if (!live || live.confirm) return {};
+  const out = {};
+  for (const p of crossCompute(res.candles.slice(-95))) {
+    const e = p.events.at(-1);
+    if (e && e.ts === live.ts && e.rule) out[p.b] = e;
+  }
+  return out;
+}
+function previewCheck(res, silent) {
+  if (!res.pairs || !res.candles) return;
+  const st = lsJSON("preSeen", {}), now = Date.now(), live = liveCross(res), msgs = [], name = res.inst.replace("-USDT", "");
+  const liveTs = res.candles.at(-1)?.confirm ? null : res.candles.at(-1)?.ts, closeAt = ts => tw(ts + FBAR_MS[res.bar]).split(" ")[1];
+  res.preview = {};
+  for (const p of res.pairs) {
+    const key = `${res.inst}|${res.bar}|${p.b}`, s0 = st[key], e = live[p.b];
+    // 上一根預告過的 K 棒已收盤：收盤結果有取值＝成立（正式提醒會另外跳），沒有＝取消
+    if (s0 && s0.ts !== liveTs) {
+      const ok = p.events.some(x => x.ts === s0.ts && x.rule);
+      if (s0.done && !ok && !silent) msgs.push(`${name} MA${p.b} 預告取消：收盤時交叉消失，沒有取值`);
+      delete st[key];
+    }
+    const cur = st[key];
+    if (e) {
+      const c = cur || (st[key] = { ts: liveTs, since: now, done: false });
+      const ready = now - c.since >= PRE_HOLD;
+      if (ready && !c.done) {
+        c.done = true;
+        if (!silent) msgs.push(`⏳ ${name} MA${p.b} 預告：可能取值 約 ${fmt(e.value, pxd(res.inst, e.value))}（${e.golden ? "做多" : "做空"}），${closeAt(liveTs)} 收盤確認`);
+      }
+      res.preview[p.b] = { value: e.value, golden: e.golden, ready: c.done, close: closeAt(liveTs) };
+    } else if (cur) {
+      if (cur.done && !silent) msgs.push(`${name} MA${p.b} 預告取消：交叉又消失了（K 棒還沒收盤，可能再出現）`);
+      delete st[key];
+    }
+  }
+  for (const k of Object.keys(st)) if (now - st[k].since > 8 * 864e5) delete st[k];   // 太舊的清掉
+  lsSet("preSeen", st);
+  if (msgs.length) notify(msgs);
+}
+// ---- 螢幕常亮（Wake Lock）：打開後這個網頁在前景時螢幕不會自動關 ----
+const WAKE = (() => {
+  let lock = null;
+  const on = () => { try { return localStorage.getItem("wakeOn") === "1"; } catch { return false; } };
+  async function apply() {
+    if (!on() || document.hidden || !navigator.wakeLock) return;
+    if (lock && !lock.released) return;
+    try { lock = await navigator.wakeLock.request("screen"); } catch { lock = null; }
+  }
+  document.addEventListener("visibilitychange", apply);
+  return {
+    supported: () => !!navigator.wakeLock, on,
+    async set(v) {
+      try { localStorage.setItem("wakeOn", v ? "1" : "0"); } catch {}
+      if (v) await apply(); else { try { await lock?.release(); } catch {} lock = null; }
+      return !!(lock && !lock.released) === v || !v;
+    },
+    apply,
+  };
+})();
 function notify(msgs) {
   try { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([200, 100, 200]); } catch {}
   try {
@@ -642,7 +706,7 @@ const BT = (() => {
 
 // ================= 共用：備份成手機裡的文字檔（匯出／匯入／定期提醒） =================
 const BK = (() => {
-  const SKIP = new Set(["ppInst", "planSeen", "fineCache", "tickDec", "bkLast", "bkHash", "bkEvery", "bkSnooze"]);
+  const SKIP = new Set(["ppInst", "planSeen", "preSeen", "wakeOn", "fineCache", "tickDec", "bkLast", "bkHash", "bkEvery", "bkSnooze"]);
   const MARK = "===== 以下為還原用資料，請勿修改 =====";
   const DAY = 864e5;
   let sheet = null;
