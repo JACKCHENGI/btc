@@ -7,12 +7,15 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=22">
+<link rel="stylesheet" href="common.css?v=23">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
   .controls { display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; align-items:end; }
-  .tools { display:flex; gap:8px; }
+  .tools { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  #wakeBtn[aria-pressed="true"] { border-color:var(--warn); color:var(--warn); }
+  .pl .pre { grid-column:2/4; font-size:12px; color:var(--warn); border:1px dashed var(--warn); border-radius:8px; padding:4px 8px; justify-self:start; }
+  .pl .pre.wait { color:var(--muted); border-color:var(--line); }
   .tools .btn { flex:1; padding-left:4px; padding-right:4px; white-space:nowrap; font-size:13px; }
   .controls label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); min-width:0; }
   .btn { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 12px; cursor:pointer; white-space:nowrap; }
@@ -171,6 +174,7 @@
     <button type="button" class="btn" id="editBtn">✎ 編輯清單</button>
     <button type="button" class="btn" id="notifyBtn">🔔 開啟通知</button>
     <button type="button" class="btn" id="bkBtn">💾 備份</button>
+    <button type="button" class="btn" id="wakeBtn" aria-pressed="false">🔆 螢幕常亮</button>
   </div>
   <div class="defaults" id="defaults"></div>
 
@@ -193,7 +197,7 @@
   </div>
 </main>
 
-<script src="common.js?v=22"></script>
+<script src="common.js?v=23"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -219,7 +223,7 @@ async function loadOne(id) {
     const res = await loadCross(id, b, true);   // 先顯示，細 K 棒在背景補
     const old = map.get(id); if (old?.silent) res.silent = true;
     map.set(id, res); markQuiet(id, res);
-    checkAlerts(res);
+    previewCheck(res, res.silent); checkAlerts(res);
     if (res.pending) pumpRefine();
   } catch (e) {
     map.set(id, { bar: b, error: e instanceof TypeError ? "無法連線" : e.message });
@@ -258,6 +262,7 @@ async function quickOne(id) {
     }
     r.price = cs.at(-1).c;
     markQuiet(id, r);
+    previewCheck(r, r.silent);
     if (!r.pending && !r.refining) await refineRounds(r);
     checkAlerts(r); if (r.pending) pumpRefine();
   } catch {}
@@ -441,12 +446,14 @@ function render() {
     const dir = R => `<span class="dir ${R.long ? "long" : "short"}">${R.long ? "做多" : "做空"}</span>`;
     const lines = r.pairs.map(p => {
       const R = p.round;
-      if (!R) return `<div class="pl">${mtag(p)}<span class="none">近期沒有符合規則的交叉</span></div>`;
+      if (!R) { const pv = r.preview?.[p.b];
+        return `<div class="pl">${mtag(p)}<span class="none">近期沒有符合規則的交叉</span>${pv ? `<span class="pre${pv.ready ? "" : " wait"}">⏳ ${pv.ready ? `預告取值 約 <b>${fmt(pv.value, d)}</b> ${pv.golden ? "做多" : "做空"} · ${pv.close} 收盤確認` : "交叉中，確認 20 秒…"}</span>` : ""}</div>`; }
       R.inst = id;
-      const os = orderState(id, p);
+      const os = orderState(id, p), pv = r.preview?.[p.b];
+      const pre = pv ? `<span class="pre${pv.ready ? "" : " wait"}">⏳ ${pv.ready ? `預告取值 約 <b>${fmt(pv.value, d)}</b> ${pv.golden ? "做多" : "做空"} · ${pv.close} 收盤確認` : "交叉中，確認 20 秒…"}</span>` : "";
       return `<div class="pl">${mtag(p)}<span class="v">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}</span>
         <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span>${os ? `<button class="ord ${os.cls}" data-ord="ask" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${os.text}</button>`
-          : isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 點一下標示已掛單</em></button>` : ""}</div>`;
+          : isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 點一下標示已掛單</em></button>` : ""}${pre}</div>`;
     }).join("");
     const note = notes[id] ? `<div class="note-sum">📝 ${esc(notes[id].split("\n")[0])}</div>` : "";
     // 展開：止盈止損設定、MA15／MA30 各一個區塊、筆記、紀錄
@@ -602,6 +609,13 @@ $("list").addEventListener("toggle", e => {
 // ================= 共用：交易對清單 =================
 $("editBtn").addEventListener("click", () => PP.open());
 $("bkBtn").addEventListener("click", () => BK.open());
+function syncWake() {
+  const b = $("wakeBtn");
+  if (!WAKE.supported()) { b.textContent = "🔆 不支援常亮"; b.disabled = true; return; }
+  b.setAttribute("aria-pressed", WAKE.on()); b.textContent = WAKE.on() ? "🔆 螢幕常亮：開" : "🔆 螢幕常亮";
+}
+$("wakeBtn").addEventListener("click", async () => { await WAKE.set(!WAKE.on()); syncWake(); });
+syncWake(); WAKE.apply();
 BK.init();
 PP.onChange(() => { render(); const missing = listAll().filter(id => !results.has(id) || results.get(id).bar !== bar); missing.forEach(id => loadOne(id).then(render)); });
 document.querySelector(".mtabs").addEventListener("click", e => {
