@@ -438,8 +438,33 @@ const WAKE = (() => {
     apply,
   };
 })();
+// ---- 提示音：電腦沒有震動，用網頁自己發出「叮咚」聲（瀏覽器規定要先在頁面上點過一下才能出聲）----
+const SND = (() => {
+  let ac = null, last = 0;
+  const off = () => { try { return localStorage.getItem("sndOff") === "1"; } catch { return false; } };
+  function unlock() {
+    try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === "suspended") ac.resume(); } catch {}
+  }
+  ["pointerdown", "keydown", "touchstart"].forEach(ev => document.addEventListener(ev, unlock, { passive: true }));
+  function play() {
+    if (off() || Date.now() - last < 3000) return;   // 3 秒內只響一次
+    unlock(); if (!ac || ac.state !== "running") return;
+    last = Date.now();
+    const t0 = ac.currentTime;
+    [[880, 0], [1320, 0.18], [880, 0.5], [1320, 0.68]].forEach(([f, dt]) => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = "sine"; o.frequency.value = f; o.connect(g); g.connect(ac.destination);
+      g.gain.setValueAtTime(0.0001, t0 + dt); g.gain.exponentialRampToValueAtTime(0.35, t0 + dt + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.3);
+      o.start(t0 + dt); o.stop(t0 + dt + 0.32);
+    });
+  }
+  return { play, off, ready: () => ac?.state === "running",
+    set(v) { try { localStorage.setItem("sndOff", v ? "0" : "1"); } catch {} unlock(); if (v) { last = 0; play(); } } };
+})();
 function notify(msgs) {
   try { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([200, 100, 200]); } catch {}
+  SND.play();
   try {
     if (window.Notification && Notification.permission === "granted")
       new Notification(msgs.length > 1 ? `交叉取值提醒（${msgs.length} 則）` : "交叉取值提醒", { body: msgs.join("\n"), tag: "xalert" });
@@ -715,7 +740,7 @@ const BT = (() => {
 
 // ================= 共用：備份成手機裡的文字檔（匯出／匯入／定期提醒） =================
 const BK = (() => {
-  const SKIP = new Set(["ppInst", "planSeen", "preSeen", "wakeOn", "fineCache", "tickDec", "bkLast", "bkHash", "bkEvery", "bkSnooze"]);
+  const SKIP = new Set(["ppInst", "planSeen", "preSeen", "wakeOn", "sndOff", "fineCache", "tickDec", "bkLast", "bkHash", "bkEvery", "bkSnooze"]);
   const MARK = "===== 以下為還原用資料，請勿修改 =====";
   const DAY = 864e5;
   let sheet = null;
