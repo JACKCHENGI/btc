@@ -114,3 +114,7 @@ html.pp-lock, html.pp-lock body { overflow:hidden; }
 .sync-btns { display:flex; gap:8px; }
 .sync-btns .pp-btn { flex:1; }
 .pp-note.err { color:var(--down, #f85149); }
+/* 下拉選單的選項：電腦版（Windows Chrome/Edge）預設是淺底，配淺色字看不清楚，統一成深底亮字 */
+select option, select optgroup { background:var(--panel2); color:var(--fg); }
+select option:checked { background:#1f6feb; color:#fff; }
+select option:disabled { color:var(--muted); }
