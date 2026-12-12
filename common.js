@@ -388,10 +388,18 @@ function previewCheck(res, silent) {
     // 上一根預告過的 K 棒已收盤：收盤結果有取值＝成立（正式提醒會另外跳），沒有＝取消
     if (s0 && s0.ts !== liveTs) {
       const ok = p.events.some(x => x.ts === s0.ts && x.rule);
-      if (s0.done && !ok && !silent) msgs.push(`${name} MA${p.b} 預告取消：收盤時交叉消失，沒有取值`);
+      const mine = getOrder(res.inst, p.b), preOrd = mine?.pre && mine.ts === s0.ts ? "，你已預先掛單，請撤單" : "";
+      if ((s0.done || preOrd) && !ok && !silent) msgs.push(`${name} MA${p.b} 預告取消：收盤時交叉消失，沒有取值${preOrd}`);
       delete st[key];
     }
     const cur = st[key];
+    // 系統這一輪已進場、還沒止盈止損：期間的新取值會「略過」，所以不預告
+    const holding = p.round && (p.round.status === "profit" || p.round.status === "loss");
+    if (e && holding) {
+      if (cur?.done && !silent) msgs.push(`${name} MA${p.b} 預告取消：這一輪已進場持倉中，新取值會略過`);
+      if (cur) delete st[key];
+      continue;
+    }
     if (e) {
       const c = cur || (st[key] = { ts: liveTs, since: now, done: false });
       const ready = now - c.since >= PRE_HOLD;
@@ -399,9 +407,10 @@ function previewCheck(res, silent) {
         c.done = true;
         if (!silent) msgs.push(`⏳ ${name} MA${p.b} 預告：可能取值 約 ${fmt(e.value, pxd(res.inst, e.value))}（${e.golden ? "做多" : "做空"}），${closeAt(liveTs)} 收盤確認`);
       }
-      res.preview[p.b] = { value: e.value, golden: e.golden, ready: c.done, close: closeAt(liveTs) };
+      res.preview[p.b] = { ts: liveTs, value: e.value, golden: e.golden, ready: c.done, close: closeAt(liveTs) };
     } else if (cur) {
-      if (cur.done && !silent) msgs.push(`${name} MA${p.b} 預告取消：交叉又消失了（K 棒還沒收盤，可能再出現）`);
+      const mine = getOrder(res.inst, p.b), preOrd = mine?.pre && mine.ts === cur.ts ? "；你已預先掛單，請考慮撤單" : "";
+      if (cur.done && !silent) msgs.push(`${name} MA${p.b} 預告取消：交叉又消失了（K 棒還沒收盤，可能再出現）${preOrd}`);
       delete st[key];
     }
   }
