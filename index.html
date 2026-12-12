@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>BTC 行情</title>
-<link rel="stylesheet" href="common.css?v=25">
+<link rel="stylesheet" href="common.css?v=26">
 <style>
   /* 行情頁：交易對與價格 → 週期 → 圖表 → 交叉取值 → 設定（共用樣式在 common.css） */
   main { gap:10px; }
@@ -152,7 +152,7 @@
   </details>
 </main>
 
-<script src="common.js?v=25"></script>
+<script src="common.js?v=26"></script>
 <script>
 const API = `${OKX}/market`;
 const BAR_MS = { "1m":6e4, "3m":18e4, "5m":3e5, "15m":9e5, "30m":18e5, "1H":36e5, "2H":72e5, "4H":144e5, "6H":216e5, "12H":432e5, "1D":864e5, "1W":6048e5 };
@@ -378,7 +378,7 @@ function renderLegend(ci) {
   const { candles, lines } = data;
   const mas = lines.map((m, k) => {
     const v = ci >= 0 ? m.series[ci] : data.resVals[k];
-    return `<span style="color:${esc(m.color)}">${m.type === "EMA" ? "EMA" : "MA"}${m.period} ${v == null ? "--" : fmt(v, pxd(S.inst, v) + 1)}</span>`;
+    return `<span style="color:${esc(m.color)}">${m.type === "EMA" ? "EMA" : "MA"}${m.period} ${v == null ? "--" : fmt(v, pxd(S.inst, v))}</span>`;
   }).join("");
   let head = "";
   if (ci >= 0) {
