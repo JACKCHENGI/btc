@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1117">
 <title>策略回測</title>
-<link rel="stylesheet" href="common.css?v=28">
+<link rel="stylesheet" href="common.css?v=29">
 <style>
   /* 策略回測：用跟「交叉取值總覽」同一套取值與止盈止損規則，回頭跑過去的 K 棒，再依押注規則算盈虧 */
   .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
@@ -87,16 +87,25 @@
   <section class="box">
     <h2>資金與押注 <small>改這裡不用重跑，結果立刻更新</small></h2>
     <div class="row">
-      <label>起始資金（USDT）<input id="cap" inputmode="decimal" value="1000"></label>
-      <label>1 單位（USDT 保證金）<input id="unit" inputmode="decimal" value="10"></label>
-      <label>槓桿（倍）<input id="lev" inputmode="decimal" value="10"></label>
+      <label>每單盈虧怎麼算<select id="pnlMode">
+        <option value="bet">固定輸贏：贏 ＋1 單位、輸 －1 單位（押注）</option>
+        <option value="risk">依止盈止損比例：輸 －1 單位、贏 ＋止盈÷止損 單位</option>
+        <option value="margin">保證金 × 槓桿 × 價格變動</option></select></label>
     </div>
+    <div class="row">
+      <label>起始資金（USDT）<input id="cap" inputmode="decimal" value="1000"></label>
+      <label><span id="unitLabel">1 單位（USDT）</span><input id="unit" inputmode="decimal" value="10"></label>
+      <label id="levBox">槓桿（倍）<input id="lev" inputmode="decimal" value="10"></label>
+    </div>
+    <div class="hint" id="modeHint"></div>
+    <div id="feeBox">
     <div class="row">
       <label>進場手續費 %<input id="feeIn" inputmode="decimal" value="0.02"></label>
       <label>止盈手續費 %<input id="feeTp" inputmode="decimal" value="0.02"></label>
       <label>止損手續費 %<input id="feeSl" inputmode="decimal" value="0.05"></label>
     </div>
-    <div class="hint">手續費以「名目金額＝保證金×槓桿」計算。OKX 永續一般帳戶：掛單（maker）0.02%、吃單（taker）0.05%；現貨約 0.08%／0.1%。</div>
+    <div class="hint" id="feeHint"></div>
+    </div>
     <div class="rule"><b class="down">輸了之後</b>
       <select id="lossAct"><option value="mul">押注 × N 倍</option><option value="add">押注 ＋ N 單位</option><option value="keep">不變</option><option value="reset">回到 1 單位</option></select>
       <input id="lossN" inputmode="decimal" value="2"></div>
@@ -117,17 +126,17 @@
   <div class="xrule">
     回測規則與「交叉取值總覽」相同：取值（MA7×MA15 取 MA15、MA15×MA30 取 MA30 與各自的 MA30／MA60／MA90 條件）→ 價格碰到取值價進場 → 碰到止盈或止損結束；持倉中出現的取值略過、還沒進場就出現新取值＝未進場、兩條 K 線越過 MA90＝作廢。
     只計算期間內出現的取值、而且已經止盈或止損結束的單；期間結束時還在持倉的另外列出。
-    每筆盈虧＝保證金 × 槓桿 × 價格變動 − 手續費；虧損達到保證金（槓桿 × 止損幅度 ≥ 100%）視為爆倉，損失全部保證金。
+    每單盈虧可選三種算法：固定輸贏（押注，贏輸都是押的金額）、依止盈止損比例（止損輸押的金額，止盈依比例）、保證金 × 槓桿 × 價格變動 − 手續費（虧損達到保證金視為爆倉）。
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </div>
 </main>
-<script src="common.js?v=28"></script>
+<script src="common.js?v=29"></script>
 <script>
 "use strict";
 // ================= 設定 =================
 const CFG_KEY = "btCfg";
 const cfg = Object.assign({ coins: null, bar: localStorage.getItem("xBar") || "2H", lines: [15, 30], months: 12, from: "", to: "", planMode: "each", cTp: "2", cSl: "1.8", mode: "fine",
-  cap: "1000", unit: "10", lev: "10", feeIn: "0.02", feeTp: "0.02", feeSl: "0.05", lossAct: "mul", lossN: "2", winAct: "reset", winN: "1", maxU: "16", atCap: "reset" }, lsJSON(CFG_KEY, {}));
+  pnlMode: "bet", cap: "1000", unit: "10", lev: "10", feeIn: "0.02", feeTp: "0.02", feeSl: "0.05", lossAct: "mul", lossN: "2", winAct: "reset", winN: "1", maxU: "16", atCap: "reset" }, lsJSON(CFG_KEY, {}));
 const saveCfg = () => lsSet(CFG_KEY, cfg);
 const list = (() => { try { return JSON.parse(localStorage.getItem("xList") || "[]"); } catch { return []; } })();
 if (!cfg.coins) cfg.coins = list.slice(0, 3);
@@ -141,8 +150,16 @@ function renderForm() {
     : `<span class="hint">清單是空的：請先到「取值總覽」按「編輯清單」加入交易對。</span>`;
   document.querySelectorAll("#lines [data-b]").forEach(b => b.setAttribute("aria-pressed", cfg.lines.includes(+b.dataset.b)));
   document.querySelectorAll("#presets [data-m]").forEach(b => { const [f, t] = presetRange(+b.dataset.m); b.setAttribute("aria-pressed", f === cfg.from && t === cfg.to); });
-  for (const k of ["bar", "from", "to", "planMode", "cTp", "cSl", "mode", "cap", "unit", "lev", "feeIn", "feeTp", "feeSl", "lossAct", "lossN", "winAct", "winN", "maxU", "atCap"]) if ($(k).value !== cfg[k]) $(k).value = cfg[k];
+  for (const k of ["bar", "from", "to", "planMode", "cTp", "cSl", "mode", "pnlMode", "cap", "unit", "lev", "feeIn", "feeTp", "feeSl", "lossAct", "lossN", "winAct", "winN", "maxU", "atCap"]) if ($(k).value !== cfg[k]) $(k).value = cfg[k];
   $("customPlan").hidden = cfg.planMode !== "custom";
+  const pm = cfg.pnlMode, u = parseFloat(cfg.unit) || 0;
+  $("unitLabel").textContent = pm === "margin" ? "1 單位（USDT 保證金）" : pm === "risk" ? "1 單位（USDT，止損時輸的金額）" : "1 單位（USDT，每單輸贏金額）";
+  $("levBox").hidden = pm !== "margin"; $("feeBox").hidden = pm === "bet";
+  $("modeHint").textContent = pm === "bet" ? `押 1 單位：止盈 ＋${u}、止損 －${u} USDT；押 2 單位就是 ±${u * 2}。不看價格變動幅度，也不算手續費。`
+    : pm === "risk" ? `押 1 單位：止損 －${u}、止盈 ＋${u}×（止盈幅度÷止損幅度）USDT。等於每單的部位大小剛好讓止損輸 ${u}；手續費依這個部位計算，另外扣。`
+    : `押 1 單位：保證金 ${u} USDT，部位＝保證金×槓桿；盈虧＝部位×價格變動－手續費，虧到保證金歸零算爆倉。`;
+  $("feeHint").textContent = pm === "margin" ? "手續費以「部位＝保證金×槓桿」計算。OKX 永續一般帳戶：掛單（maker）0.02%、吃單（taker）0.05%；現貨約 0.08%／0.1%。"
+    : "手續費以部位（＝1 單位÷止損幅度）計算。OKX 永續一般帳戶：掛單 0.02%、吃單 0.05%；現貨約 0.08%／0.1%。";
   $("lossN").disabled = !["mul", "add"].includes(cfg.lossAct);
   $("winN").disabled = !["mul", "add", "sub"].includes(cfg.winAct);
 }
@@ -152,7 +169,7 @@ $("lines").addEventListener("click", e => { const b = e.target.closest("[data-b]
   const v = +b.dataset.b; cfg.lines = cfg.lines.includes(v) ? cfg.lines.filter(x => x !== v) : [...cfg.lines, v].sort(); saveCfg(); renderForm(); });
 $("presets").addEventListener("click", e => { const b = e.target.closest("[data-m]"); if (!b) return;
   cfg.months = +b.dataset.m; [cfg.from, cfg.to] = presetRange(cfg.months); saveCfg(); renderForm(); });
-const MONEY = new Set(["cap", "unit", "lev", "feeIn", "feeTp", "feeSl", "lossAct", "lossN", "winAct", "winN", "maxU", "atCap"]);
+const MONEY = new Set(["pnlMode", "cap", "unit", "lev", "feeIn", "feeTp", "feeSl", "lossAct", "lossN", "winAct", "winN", "maxU", "atCap"]);
 document.querySelectorAll("main input:not([type=checkbox]), main select").forEach(el => el.addEventListener("input", () => {
   cfg[el.id] = el.value; saveCfg(); renderForm();
   if (MONEY.has(el.id) && last) showResult();     // 押注設定：直接重算
@@ -302,10 +319,19 @@ function simulate(runs) {
       continue;
     }
     if (t.skip) continue;
-    const exit = t.win ? t.tp : t.sl, move = (t.long ? exit - t.entry : t.entry - exit) / t.entry, notional = t.stake * lev;
-    let pnl = notional * move - notional * fIn - notional * (exit / t.entry) * (t.win ? fTp : fSl);
-    if (!t.win && lev * -move >= 1) { pnl = -t.stake; t.liq = true; liq++; }
-    pnl = Math.max(pnl, -t.stake);
+    const exit = t.win ? t.tp : t.sl, move = (t.long ? exit - t.entry : t.entry - exit) / t.entry;
+    const fees = n => n * fIn + n * (exit / t.entry) * (t.win ? fTp : fSl);
+    let pnl;
+    if (cfg.pnlMode === "bet") pnl = t.win ? t.stake : -t.stake;                       // 押注：贏輸都是押的金額
+    else if (cfg.pnlMode === "risk") {                                                  // 止損剛好輸押的金額
+      const slMove = Math.abs(t.sl - t.entry) / t.entry, tpMove = Math.abs(t.tp - t.entry) / t.entry, notional = t.stake / slMove;
+      pnl = (t.win ? t.stake * tpMove / slMove : -t.stake) - fees(notional);
+    } else {
+      const notional = t.stake * lev;
+      pnl = notional * move - fees(notional);
+      if (!t.win && lev * -move >= 1) { pnl = -t.stake; t.liq = true; liq++; }
+      pnl = Math.max(pnl, -t.stake);
+    }
     t.pnl = pnl; cash += t.stake + pnl; margin -= t.stake;
     // 這條線下一筆押注
     let u = step(t.units, t.win ? cfg.winAct : cfg.lossAct, t.win ? winN : lossN);
@@ -348,9 +374,9 @@ function showResult() {
       <div class="tile"><small>勝率</small><b>${rate.toFixed(1)}%</b><em>${R.wins} 勝 ${R.n - R.wins} 負</em></div>
       <div class="tile"><small>最大回撤</small><b class="down">${money(-R.maxDD)}</b><em>${R.maxDDpct.toFixed(1)}%</em></div>
       <div class="tile"><small>最長連輸</small><b>${R.maxLoss} 次</b><em>單一條線</em></div>
-      <div class="tile"><small>最大押注</small><b>${money(R.maxStake)}</b><em>${+R.maxUnitsUsed.toFixed(2)} 單位</em></div>
+      <div class="tile"><small>${cfg.pnlMode === "margin" ? "最大保證金" : "最大押注"}</small><b>${money(R.maxStake)}</b><em>${+R.maxUnitsUsed.toFixed(2)} 單位</em></div>
       <div class="tile"><small>平均持倉</small><b>${dur(R.avgHold)}</b><em>最長 ${dur(R.maxHold)}</em></div>
-      <div class="tile"><small>資金不足沒下單</small><b class="${R.noCash ? "down" : ""}">${R.noCash} 筆</b><em>爆倉 ${R.liq} 筆</em></div>
+      <div class="tile"><small>資金不足沒下單</small><b class="${R.noCash ? "down" : ""}">${R.noCash} 筆</b><em>${cfg.pnlMode === "margin" ? `爆倉 ${R.liq} 筆` : "可用資金不夠押時"}</em></div>
       <div class="tile"><small>期末還在持倉</small><b>${R.open.length} 筆</b><em>不算進盈虧</em></div>
     </div>
     <canvas id="eq" aria-label="資金曲線"></canvas>
@@ -397,7 +423,7 @@ function drawCurve(pts, cap0) {
   c.fillText(twd(t0), L, H - 4); const e = twd(t1); c.fillText(e, W - Rr - c.measureText(e).width, H - 4);
 }
 function exportCsv(R) {
-  const head = ["取值時間", "進場K棒", "出場K棒", "交易對", "線", "方向", "取值價", "止盈價", "止損價", "結果", "單位", "保證金", "盈虧", "資金"];
+  const head = ["取值時間", "進場K棒", "出場K棒", "交易對", "線", "方向", "取值價", "止盈價", "止損價", "結果", "單位", "押注金額", "盈虧", "資金"];
   const rows = R.trades.slice().sort((a, b) => a.outTs - b.outTs).map(t => [twy(t.eTs), twy(t.inTs), twy(t.outTs), t.inst, `MA${t.b}`, t.long ? "多" : "空",
     t.entry, t.tp, t.sl, t.skip ? "資金不足" : t.liq ? "爆倉" : t.win ? "止盈" : "止損", t.skip ? "" : +t.units.toFixed(4), t.skip ? "" : t.stake.toFixed(2), t.skip ? "" : t.pnl.toFixed(2), t.skip ? "" : t.eq.toFixed(2)]);
   const csv = "﻿" + [head, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
