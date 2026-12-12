@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=21">
+<link rel="stylesheet" href="common.css?v=22">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -193,7 +193,7 @@
   </div>
 </main>
 
-<script src="common.js?v=21"></script>
+<script src="common.js?v=22"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -203,20 +203,46 @@ let bar = store.get("xBar", "2H"), sort = store.get("xSort", "recent"), tab = st
 let freq = +store.get("xFreq", "10") || 10;
 const listAll = () => PP.getList();
 const listTab = () => listAll().filter(id => /-SWAP$/.test(id) === (tab === "swap"));
-const results = new Map();   // instId → loadCross 結果
+// 每個週期各自保留結果：切回來時立刻顯示，背景再更新
+const byBar = new Map();
+const barMap = b => { if (!byBar.has(b)) byBar.set(b, new Map()); return byBar.get(b); };
+let results = barMap(bar);   // instId → loadCross 結果（目前週期）
+const quiet = new Map();     // 週期 → 切換後第一次結果只記錄、不提醒的交易對
 const openRows = new Set();
 let editing = null;          // 正在調整止盈止損：{ id: 交易對或 "__default", tp, sl, unit }
 
 const nameOf = id => { const swap = /-SWAP$/.test(id); return { coin: id.split("-")[0], kind: swap ? "永續" : "現貨" }; };
+const markQuiet = (id, r) => { if (quiet.get(r.bar)?.delete(id)) r.silent = true; };
 async function loadOne(id) {
+  const b = bar, map = barMap(b);
   try {
-    const res = await loadCross(id, bar);
-    results.set(id, res);
+    const res = await loadCross(id, b, true);   // 先顯示，細 K 棒在背景補
+    const old = map.get(id); if (old?.silent) res.silent = true;
+    map.set(id, res); markQuiet(id, res);
     checkAlerts(res);
+    if (res.pending) pumpRefine();
   } catch (e) {
-    results.set(id, { bar, error: e instanceof TypeError ? "無法連線" : e.message });
+    map.set(id, { bar: b, error: e instanceof TypeError ? "無法連線" : e.message });
   }
 }
+// 背景細算：目前週期、目前分頁的先算，同時 2 個
+let refining = 0;
+function nextPending() {
+  const ids = [...listTab(), ...listAll().filter(id => !listTab().includes(id))];
+  return ids.map(id => results.get(id)).find(r => r && r.pending && !r.refining && r.bar === bar);
+}
+function pumpRefine() {
+  while (refining < 2) {
+    const r = nextPending(); if (!r) return;
+    refining++; r.refining = true;
+    refineRounds(r, 4).catch(() => {}).then(() => {
+      r.refining = false; refining--;
+      checkAlerts(r); renderSoon(); pumpRefine();
+    });
+  }
+}
+let renderT = null;
+const renderSoon = () => { if (!renderT) renderT = setTimeout(() => { renderT = null; render(); }, 300); };
 // 輕量更新：只讀最新 2 根 K 棒，更新現價與止盈止損判斷；有新的 K 棒收盤時才重讀 300 根
 async function quickOne(id) {
   const r = results.get(id);
@@ -231,12 +257,15 @@ async function quickOne(id) {
       if (k >= 0) r.candles[k] = c; else r.candles.push(c);
     }
     r.price = cs.at(-1).c;
-    await refineRounds(r); checkAlerts(r);
+    markQuiet(id, r);
+    if (!r.pending && !r.refining) await refineRounds(r);
+    checkAlerts(r); if (r.pending) pumpRefine();
   } catch {}
 }
 let loading = false, timer = null;
+let rerun = null;   // 讀取中又要求更新（例如切換週期）：讀完再跑一次
 async function refreshAll(full = false) {
-  if (loading) return;
+  if (loading) { rerun = rerun === true || full; return; }
   loading = true;
   const list = listAll();
   if (full) { $("status").className = "status"; $("status").textContent = `讀取 ${list.length} 個交易對…`; }
@@ -253,6 +282,7 @@ async function refreshAll(full = false) {
     $("status").textContent = `${bar} · 每 ${freq} 秒更新 · ${new Date().toLocaleTimeString("zh-TW", { hour12: false })}`;
   }
   render();
+  if (rerun !== null) { const f = rerun; rerun = null; refreshAll(f); }
 }
 // 定時更新；網頁在背景時暫停，回到畫面立刻更新
 function schedule() { clearTimeout(timer); timer = setTimeout(async () => { if (!document.hidden) await refreshAll(); schedule(); }, freq * 1000); }
@@ -402,7 +432,7 @@ function render() {
     const r = results.get(id), n = nameOf(id);
     const live = `<a class="golive" href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}" data-live>行情 ›</a>`;
     const head = (fresh, price) => `<div class="rhead"><span class="rname">${esc(n.coin)}<small>${n.kind}</small>${fresh ? '<span class="badge">新</span>' : ""}</span>
-      <span class="rright"><span class="rprice">${price}</span>${live}<span class="chev">▾</span></span></div>`;
+      ${r?.pending && r.bar === bar ? '<span class="refine">細算中</span>' : ""}<span class="rright"><span class="rprice">${price}</span>${live}<span class="chev">▾</span></span></div>`;
     if (!r || r.bar !== bar) return `<details class="row"><summary>${head(false, "讀取中…")}</summary></details>`;
     if (r.error) return `<details class="row"><summary>${head(false, "")}<div class="none err">讀取失敗：${esc(r.error)}</div></summary></details>`;
     const d = pxd(id, r.price), plan = planFor(id), custom = !!plans[id];
@@ -473,9 +503,11 @@ let renderLater = false;
 // 重新計算某個交易對的止盈止損（改設定後不必重新讀 K 棒）
 function recompute(id) {
   const r = results.get(id); if (!r || r.error || !r.candles) return;
-  if (computeRounds(r).length) refineRounds(r).then(changed => { if (changed) render(); });
+  r.pending = computeRounds(r).length > 0;
+  if (r.pending) pumpRefine();
 }
-const recomputeAll = () => { for (const id of results.keys()) recompute(id); };
+// 改設定：目前週期重算；其他週期的結果作廢，切回去時重讀
+const recomputeAll = () => { for (const [b, m] of byBar) if (b !== bar) m.clear(); for (const id of results.keys()) recompute(id); };
 
 // 筆記：自動儲存
 $("list").addEventListener("input", e => {
@@ -579,7 +611,11 @@ document.querySelector(".mtabs").addEventListener("click", e => {
 
 // ---------- 控制列 ----------
 $("bar").value = bar; $("sort").value = sort; $("freq").value = freq;
-$("bar").addEventListener("change", e => { bar = e.target.value; store.set("xBar", bar); render(); refreshAll(true); });
+$("bar").addEventListener("change", e => {
+  bar = e.target.value; store.set("xBar", bar); results = barMap(bar);
+  quiet.set(bar, new Set(listAll()));   // 切換週期：這次的結果只更新、不跳提醒
+  render(); refreshAll(!listAll().some(id => results.has(id)));
+});
 $("sort").addEventListener("change", e => { sort = e.target.value; store.set("xSort", sort); render(); });
 $("freq").addEventListener("change", e => { freq = +e.target.value; store.set("xFreq", String(freq)); schedule(); refreshAll(); });
 

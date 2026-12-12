@@ -88,13 +88,15 @@ function textOn(hex) {
   return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "#0d1117" : "#ffffff";
 }
 const crossBar = () => { try { return localStorage.getItem("xBar") || "2H"; } catch { return "2H"; } };
-async function loadCross(inst, bar) {
+// fast：先算出取值與狀態就回傳，細 K 棒交給呼叫端在背景補（res.pending 表示還在細算）
+async function loadCross(inst, bar, fast = false) {
   const rows = await getJSON(`${OKX}/market/candles?instId=${encodeURIComponent(inst)}&bar=${bar}&limit=300`);
   if (!rows.length) throw new Error("沒有資料");
   const all = rows.reverse().map(r => ({ ts: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], confirm: r[8] === "1" }));
   const closed = all.filter(c => c.confirm);
   const res = { inst, bar, price: all.at(-1).c, pairs: crossCompute(closed), lastClosedTs: closed.at(-1)?.ts, candles: all };
-  await refineRounds(res);
+  if (fast) res.pending = computeRounds(res).length > 0;
+  else for (let n = 0; n < 6 && (n === 0 || res.pending); n++) await refineRounds(res);
   return res;
 }
 
@@ -212,11 +214,22 @@ function trackRounds(all, pair, plan, price, fine) {
 // ---- 小週期 K 棒（判斷同一根 K 棒裡的先後）：已收盤的存在手機，未收盤的 50 秒內重複使用 ----
 const FBAR_MS = { "1m": 6e4, "3m": 18e4, "5m": 3e5, "15m": 9e5, "30m": 18e5, "1H": 36e5, "2H": 72e5, "4H": 144e5, "6H": 216e5, "12H": 432e5, "1D": 864e5, "1W": 6048e5 };
 const fineBarOf = bar => { const ms = FBAR_MS[bar]; return ["1m", "3m", "5m", "15m", "30m", "1H"].find(f => FBAR_MS[f] < ms && ms / FBAR_MS[f] <= 300) || null; };
-const fineMem = new Map(), FINE_KEY = "fineCache", FINE_MAX = 150;
+const fineMem = new Map(), FINE_KEY = "fineCache", FINE_MAX = 120;   // 每個週期各留 120 筆
+let fineDisk = null, fineSaveT = null;
+const fineStore = () => fineDisk || (fineDisk = lsJSON(FINE_KEY, {}));
+function fineSave() {
+  clearTimeout(fineSaveT);
+  fineSaveT = setTimeout(() => {
+    const c = fineStore(), per = {};
+    for (const k of Object.keys(c).reverse()) { const b = k.split("|")[1]; per[b] = (per[b] || 0) + 1; if (per[b] > FINE_MAX) delete c[k]; }
+    try { localStorage.setItem(FINE_KEY, JSON.stringify(c)); }
+    catch { const ks = Object.keys(c); ks.slice(0, ks.length >> 1).forEach(k => delete c[k]); try { localStorage.setItem(FINE_KEY, JSON.stringify(c)); } catch {} }
+  }, 1500);
+}
 function fineGet(inst, bar, ts) {
   const k = `${inst}|${bar}|${ts}`, m = fineMem.get(k);
   if (m && m.exp > Date.now()) return m.rows;
-  const c = lsJSON(FINE_KEY, {})[k];
+  const c = fineStore()[k];
   if (c && c[0]?.length === 4) { fineMem.set(k, { rows: c, exp: Infinity }); return c; }   // 舊格式（沒有收盤價）重讀
   return undefined;
 }
@@ -240,9 +253,7 @@ async function fineFetch(inst, bar, ts, confirmed) {
   if (!rows.length) { fineMem.set(k, { rows: null, exp: confirmed ? Infinity : Date.now() + 5e4 }); return; }
   if (!confirmed) { fineMem.set(k, { rows, exp: Date.now() + 5e4 }); return; }
   fineMem.set(k, { rows, exp: Infinity });
-  const c = lsJSON(FINE_KEY, {}); c[k] = rows;
-  const keys = Object.keys(c); for (const x of keys.slice(0, Math.max(0, keys.length - FINE_MAX))) delete c[x];
-  lsSet(FINE_KEY, c);
+  const c = fineStore(); delete c[k]; c[k] = rows; fineSave();
 }
 // 計算所有輪次；回傳還需要小週期資料的 K 棒時間
 // ---- 使用者自己的掛單：{ ts: 哪一次取值, at: 標示的時間 }，只看標示之後的價格 ----
@@ -292,14 +303,15 @@ function computeRounds(res) {
   });
   return [...new Set(needs)];
 }
-async function refineRounds(res) {
-  const needs = computeRounds(res);
-  if (!needs.length) return false;
-  for (const ts of needs.slice(0, 8)) {
+// 每次補最多 n 根細 K 棒；新的先補（最新一輪最重要）。res.pending＝還有沒補完的
+async function refineRounds(res, n = 8) {
+  const needs = computeRounds(res).sort((a, b) => b - a);
+  if (!needs.length) { res.pending = false; return false; }
+  for (const ts of needs.slice(0, n)) {
     const c = res.candles.find(x => x.ts === ts);
     await fineFetch(res.inst, res.bar, ts, !!c?.confirm);
   }
-  computeRounds(res);
+  res.pending = computeRounds(res).length > 0;
   return true;
 }
 const STATUS = {
@@ -330,13 +342,18 @@ function roundStats(rounds) {
 
 // ================= 網頁開著時的提醒：狀態變化時震動、通知 =================
 const ALERT_WORD = { new: "出現新取值", wait: "出現新取值", profit: "已進場", loss: "已進場", tp: "已止盈 🎯", sl: "已止損 ⛔", void: "K 線越過 MA90，取值作廢", expired: "未進場，改追蹤新取值" };
+// 記錄分週期（幣種|週期|線）。還在細算時先不判斷，免得先跳保守結果再改口。
+// res.silent：只記錄不提醒（切換週期後的第一次結果）
 function checkAlerts(res) {
-  const seen = lsJSON("planSeen", {}), msgs = [];
+  if (res.pending || !res.pairs) return;
+  const seen = lsJSON("planSeen", {}), msgs = [], silent = res.silent;
+  res.silent = false;
+  for (const k of Object.keys(seen)) if (k.split("|").length < 3) delete seen[k];   // 舊格式（沒分週期）
   res.pairs.forEach(p => {
     const r = p.round; if (!r) return;
-    const key = manualKey(res.inst, p.b), now = `${r.e.ts}:${r.status}`, prev = seen[key];
+    const key = `${res.inst}|${res.bar}|${p.b}`, now = `${r.e.ts}:${r.status}`, prev = seen[key];
     seen[key] = now;
-    if (!prev || prev === now) return;
+    if (silent || !prev || prev === now) return;
     const [pts, pst] = prev.split(":");
     const newRound = +pts !== r.e.ts;
     const entered = (r.status === "profit" || r.status === "loss") && (newRound || pst === "wait");
@@ -350,13 +367,35 @@ function checkAlerts(res) {
 }
 function notify(msgs) {
   try { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([200, 100, 200]); } catch {}
-  try { if (window.Notification && Notification.permission === "granted") msgs.forEach(m => new Notification("交叉取值提醒", { body: m })); } catch {}
+  try {
+    if (window.Notification && Notification.permission === "granted")
+      new Notification(msgs.length > 1 ? `交叉取值提醒（${msgs.length} 則）` : "交叉取值提醒", { body: msgs.join("\n"), tag: "xalert" });
+  } catch {}
   let box = document.getElementById("toasts");
   if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.appendChild(box); }
-  msgs.forEach(m => {
-    const t = document.createElement("div"); t.className = "toast"; t.textContent = "🔔 " + m;
-    t.onclick = () => t.remove(); box.appendChild(t); setTimeout(() => t.remove(), 15000);
-  });
+  // 合併：畫面上的提醒（含還沒消失的）超過 3 則，就收成一則「有 N 則提醒」，點開看明細
+  const all = [...box.querySelectorAll(".toast:not(.tsum)")].map(t => t.dataset.m).concat(msgs);
+  const sum = box.querySelector(".tsum")?.dataset.list;
+  const list = (sum ? JSON.parse(sum) : []).concat(all);
+  box.innerHTML = "";
+  const add = (el, ms) => { box.appendChild(el); el._t = setTimeout(() => el.remove(), ms); };
+  if (list.length <= 3) {
+    list.forEach(m => {
+      const t = document.createElement("div"); t.className = "toast"; t.dataset.m = m; t.textContent = "🔔 " + m;
+      t.onclick = () => t.remove(); add(t, 15000);
+    });
+    return;
+  }
+  const t = document.createElement("div"); t.className = "toast tsum"; t.dataset.list = JSON.stringify(list);
+  t.innerHTML = `<div class="tsh"><b>🔔 有 ${list.length} 則提醒</b><span>點開看明細</span><button class="tx" aria-label="關閉">✕</button></div>
+    <ul>${list.map(m => `<li>${esc(m)}</li>`).join("")}</ul>`;
+  t.onclick = e => {
+    if (e.target.closest(".tx")) return t.remove();
+    clearTimeout(t._t); t.classList.toggle("open");
+    t.querySelector(".tsh span").textContent = t.classList.contains("open") ? "點一下收合" : "點開看明細";
+    if (!t.classList.contains("open")) t._t = setTimeout(() => t.remove(), 20000);
+  };
+  add(t, 20000);
 }
 
 // ================= 行情頁的交叉取值卡片（精簡：每條線一列，點一下跳到 圖表） =================
@@ -383,9 +422,10 @@ const XC = (() => {
   }
   async function refresh() {
     try {
-      result = await loadCross(getInst(), crossBar());
-      checkAlerts(result);
-      render(); onUpdate();
+      const res = await loadCross(getInst(), crossBar(), true);
+      result = res; render(); onUpdate();
+      for (let n = 0; n < 12 && res.pending; n++) { await refineRounds(res); if (result === res) { render(); onUpdate(); } }
+      checkAlerts(res);
     } catch (e) {
       if (!result) $("xGrid").innerHTML = `<div class="xmeta err">${e instanceof TypeError ? "無法連線 OKX，稍後自動重試" : esc("讀取失敗：" + e.message)}</div>`;
     }

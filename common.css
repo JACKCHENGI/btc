@@ -101,3 +101,11 @@ html.pp-lock, html.pp-lock body { overflow:hidden; }
 .bk-banner span { flex:1; min-width:0; }
 .bk-banner button { border:1px solid var(--line); background:var(--panel2); color:var(--fg); border-radius:8px; padding:6px 10px; font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
 .bk-banner button.ok { background:var(--warn); border-color:var(--warn); color:#0d1117; font-weight:700; }
+.toast.tsum { padding:0; }
+.tsum .tsh { display:flex; align-items:center; gap:8px; padding:10px 12px; }
+.tsum .tsh span { color:var(--muted); font-size:12px; flex:1; }
+.tsum .tx { background:none; border:0; color:var(--muted); font-size:16px; padding:0 4px; }
+.tsum ul { display:none; margin:0; padding:0 12px 10px 28px; max-height:45vh; overflow:auto; }
+.tsum.open ul { display:block; }
+.tsum li { padding:3px 0; }
+.refine { font-size:11px; color:var(--muted); border:1px dashed var(--muted); border-radius:6px; padding:1px 6px; margin-left:auto; margin-right:8px; white-space:nowrap; }
