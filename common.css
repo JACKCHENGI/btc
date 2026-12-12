@@ -118,3 +118,7 @@ html.pp-lock, html.pp-lock body { overflow:hidden; }
 select option, select optgroup { background:var(--panel2); color:var(--fg); }
 select option:checked { background:#1f6feb; color:#fff; }
 select option:disabled { color:var(--muted); }
+.sync-btns .pp-btn small { display:block; font-size:11px; font-weight:400; opacity:.8; }
+.scan { position:relative; width:min(100%, 360px); margin:4px auto 0; border-radius:12px; overflow:hidden; background:#000; aspect-ratio:1; }
+.scan video { width:100%; height:100%; object-fit:cover; display:block; }
+.scan i { position:absolute; inset:12%; border:3px solid rgba(255,255,255,.85); border-radius:12px; box-shadow:0 0 0 999px rgba(0,0,0,.35); }
