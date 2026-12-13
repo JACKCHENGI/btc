@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1117">
 <title>策略回測</title>
-<link rel="stylesheet" href="common.css?v=34">
+<link rel="stylesheet" href="common.css?v=36">
 <style>
   /* 策略回測：用跟「交叉取值總覽」同一套取值與止盈止損規則，回頭跑過去的 K 棒，再依押注規則算盈虧 */
   .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
@@ -74,7 +74,7 @@
       <label>結束日期<input type="date" id="to"></label>
     </div>
     <div class="row">
-      <label>止盈止損<select id="planMode"><option value="each">用各幣種目前的設定</option><option value="custom">這次回測自訂（百分比）</option></select></label>
+      <label>止盈止損<select id="planMode"><option value="each">用各幣種在這個週期的設定（取值總覽）</option><option value="custom">這次回測自訂（百分比）</option></select></label>
     </div>
     <div class="row" id="customPlan" hidden>
       <label>止盈 %<input id="cTp" inputmode="decimal" value="2"></label>
@@ -142,7 +142,7 @@
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </div>
 </main>
-<script src="common.js?v=34"></script>
+<script src="common.js?v=36"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -347,7 +347,7 @@ async function runInst(inst, bar, s, e, mode, prog) {
   const candles = await getBars(inst, bar, s, e, p => prog(0.35 * p, "讀取 K 棒"));
   if (candles.length < 100) return { inst, error: "資料不足（可能是新上市的交易對）", rounds: [] };
   const pairs = crossCompute(candles).filter(p => cfg.lines.includes(p.b));
-  const plan = cfg.planMode === "custom" ? { tp: +cfg.cTp, sl: +cfg.cSl, unit: "%" } : planFor(inst);
+  const plan = cfg.planMode === "custom" ? { tp: +cfg.cTp, sl: +cfg.cSl, unit: "%" } : planFor(inst, bar);
   plan.dec = tickMap?.m?.[inst];
   const price = candles.at(-1).c, fineMap = new Map(), fk = ts => `${inst}|${bar}|${ts}`;
   const fineFn = mode === "fine" && fineBarOf(bar) ? ts => (fineMap.has(ts) ? fineMap.get(ts) : undefined) : null;
