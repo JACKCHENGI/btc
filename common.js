@@ -106,7 +106,15 @@ const PLAN_DEFAULT = { tp: 2, sl: 1.8, unit: "%" };
 const lsJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const planDefault = () => ({ ...PLAN_DEFAULT, ...lsJSON("planDefault", {}) });
-const planFor = inst => ({ ...planDefault(), ...(lsJSON("plans", {})[inst] || {}) });
+// 自訂止盈止損：每個幣種的每個週期各自一組，key＝幣種|週期；沒設定就用預設
+const PLAN_BARS = ["30m", "1H", "2H", "4H", "6H", "12H", "1D"];
+const planKey = (inst, bar) => `${inst}|${bar}`;
+const planOwn = (inst, bar) => lsJSON("plans", {})[planKey(inst, bar)] || null;
+const planFor = (inst, bar) => ({ ...planDefault(), ...(planOwn(inst, bar) || {}) });
+// 舊格式（一個幣種全部週期共用）→ 複製到每個週期，效果不變
+(() => { const all = lsJSON("plans", {}); let changed = false;
+  for (const k of Object.keys(all)) if (!k.includes("|")) { for (const b of PLAN_BARS) all[planKey(k, b)] ??= all[k]; delete all[k]; changed = true; }
+  if (changed) lsSet("plans", all); })();
 // 取值價、止盈止損價都四捨五入到 OKX 的價格位數（實際掛單只能用這些價格）；plan.dec 沒有時不處理
 function planLevels(e, plan) {
   const r = x => plan.dec == null ? x : +x.toFixed(plan.dec);
@@ -257,9 +265,15 @@ async function fineFetch(inst, bar, ts, confirmed) {
 }
 // 計算所有輪次；回傳還需要小週期資料的 K 棒時間
 // ---- 使用者自己的掛單：{ ts: 哪一次取值, at: 標示的時間 }，只看標示之後的價格 ----
-const getOrder = (inst, b) => { const v = lsJSON("orders", {})[`${inst}|${b}`]; return v == null ? null : typeof v === "number" ? { ts: v, at: v } : v; };
-// 只取在這個週期標示的掛單（舊資料沒有記週期，當作任何週期都可能）
-const orderOn = (inst, b, bar) => { const o = getOrder(inst, b); return o && (!o.bar || o.bar === bar) ? o : null; };
+// 每個週期各自一筆：key＝幣種|週期|線（各週期可以用不同的交易策略，互不影響）
+const orderKey = (inst, bar, b) => `${inst}|${bar}|${b}`;
+const asOrder = v => v == null ? null : typeof v === "number" ? { ts: v, at: v } : v;
+const getOrder = (inst, b, bar) => {
+  const all = lsJSON("orders", {}), o = asOrder(all[orderKey(inst, bar, b)]);
+  if (o) return o;
+  const old = asOrder(all[`${inst}|${b}`]);          // 舊格式（沒分週期）：記了週期就只算那個週期；沒記的等找到取值時再搬
+  return old && (!old.bar || old.bar === bar) ? { ...old, legacy: true } : null;
+};
 // 掛單後：價格回到取值價＝成交；成交後碰到止盈或止損＝結束（同一根看不出先後時改看小週期 K 棒，仍不行就算止損）
 function simOrder(all, L, at, barMs, fine, need) {
   let fill = null;
@@ -294,14 +308,17 @@ function simOrder(all, L, at, barMs, fine, need) {
   return { fill, result: null };
 }
 function computeRounds(res) {
-  const plan = { ...planFor(res.inst), dec: tickMap?.m?.[res.inst] }, fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
+  const plan = { ...planFor(res.inst, res.bar), dec: tickMap?.m?.[res.inst] }, fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
   const needs = [];
   res.pairs.forEach(p => {
     p.rounds = trackRounds(res.candles, p, plan, res.price, fine); p.round = p.rounds.filter(r => r.status !== "skipped").at(-1) || null;
     needs.push(...p.rounds.flatMap(r => r.need));
-    const o0 = getOrder(res.inst, p.b), other = o0?.bar && o0.bar !== res.bar, o = other ? null : o0, R = o && p.rounds.find(r => r.e.ts === o.ts);
-    if (o && !o.bar && R) { const all = lsJSON("orders", {}), k = `${res.inst}|${p.b}`; if (all[k]?.ts === o.ts) { all[k] = { ...o, bar: res.bar }; lsSet("orders", all); } }   // 舊標記：找到是哪個週期就記下來
-    p.order = other ? { ...o0, R: null, other: true } : R ? { ...o, R, ...simOrder(res.candles, R, o.at, FBAR_MS[res.bar], fine, needs) } : o ? { ...o, R: null } : null;
+    let o = getOrder(res.inst, p.b, res.bar); const R = o && p.rounds.find(r => r.e.ts === o.ts);
+    if (o?.legacy && (R || o.bar)) {                  // 舊標記搬到這個週期
+      const all = lsJSON("orders", {}); delete all[`${res.inst}|${p.b}`];
+      const { legacy, ...rest } = o; o = { ...rest, bar: res.bar }; all[orderKey(res.inst, res.bar, p.b)] = o; lsSet("orders", all);
+    }
+    p.order = R ? { ...o, R, ...simOrder(res.candles, R, o.at, FBAR_MS[res.bar], fine, needs) } : o ? { ...o, R: null } : null;
     if (p.order?.fill && !p.order.result) p.order.pnl = (R.long ? res.price - R.entry : R.entry - res.price) / R.entry * 100;
   });
   return [...new Set(needs)];
@@ -391,7 +408,7 @@ function previewCheck(res, silent) {
     // 上一根預告過的 K 棒已收盤：收盤結果有取值＝成立（正式提醒會另外跳），沒有＝取消
     if (s0 && s0.ts !== liveTs) {
       const ok = p.events.some(x => x.ts === s0.ts && x.rule);
-      const mine = orderOn(res.inst, p.b, res.bar), preOrd = mine?.pre && mine.ts === s0.ts ? "，你已預先掛單，請撤單" : "";
+      const mine = getOrder(res.inst, p.b, res.bar), preOrd = mine?.pre && mine.ts === s0.ts ? "，你已預先掛單，請撤單" : "";
       if ((s0.done || preOrd) && !ok && !silent) msgs.push(`${name} MA${p.b} 預告取消：收盤時交叉消失，沒有取值${preOrd}`);
       delete st[key];
     }
@@ -412,7 +429,7 @@ function previewCheck(res, silent) {
       }
       res.preview[p.b] = { ts: liveTs, value: e.value, golden: e.golden, ready: c.done, close: closeAt(liveTs) };
     } else if (cur) {
-      const mine = orderOn(res.inst, p.b, res.bar), preOrd = mine?.pre && mine.ts === cur.ts ? "；你已預先掛單，請考慮撤單" : "";
+      const mine = getOrder(res.inst, p.b, res.bar), preOrd = mine?.pre && mine.ts === cur.ts ? "；你已預先掛單，請考慮撤單" : "";
       if (cur.done && !silent) msgs.push(`${name} MA${p.b} 預告取消：交叉又消失了（K 棒還沒收盤，可能再出現）${preOrd}`);
       delete st[key];
     }
@@ -788,7 +805,7 @@ const BK = (() => {
   const summary = d => {
     const n = k => { try { return Object.keys(JSON.parse(d[k] || "{}")).length; } catch { return 0; } };
     const list = (() => { try { return JSON.parse(d.xList || "[]").length; } catch { return 0; } })();
-    return `交易對 ${list} 個、已掛單 ${n("orders")} 筆、筆記 ${n("notes")} 則、自訂止盈止損 ${n("plans")} 個`;
+    return `交易對 ${list} 個、已掛單 ${n("orders")} 筆、筆記 ${n("notes")} 則、自訂止盈止損 ${n("plans")} 組`;
   };
   async function makeSync() {
     const box = sheet.querySelector("#syncBox");
