@@ -71,6 +71,9 @@
   .hc { border:0; border-radius:6px; padding:7px 1px; line-height:1.3; color:var(--fg); font:12px var(--mono); cursor:pointer; }
   .hc small { display:block; opacity:.8; font-size:10px; } .hc.cur { outline:2px solid var(--accent); } .hc.pk { outline:2px solid var(--fg); }
   .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .row2 label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); }
+  .pedit { border:1px dashed var(--line); border-radius:10px; padding:10px; margin:8px 0; }
+  .pedit label { display:flex; flex-direction:column; gap:4px; }
+  .pbtns { display:flex; gap:8px; flex-wrap:wrap; margin-top:6px; }
 </style>
 </head>
 <body>
@@ -95,9 +98,13 @@
       <label id="linesBox">K 線<span class="seg" id="lines">
         <button class="chip" data-b="15" aria-pressed="true">MA15</button><button class="chip" data-b="30" aria-pressed="true">MA30</button></span></label>
     </div>
-    <div class="seg" id="presets">
-      <button class="chip" data-m="3">3 個月</button><button class="chip" data-m="6">6 個月</button>
-      <button class="chip" data-m="12">1 年</button><button class="chip" data-m="36">3 年</button></div>
+    <div class="seg" id="presets"></div>
+    <div class="pedit" id="presetEdit" hidden>
+      <label>快捷按鈕（用逗號分隔）<input id="presetIn" data-skip placeholder="7d, 1m, 3m, 6m, 1y, 3y"></label>
+      <div class="hint">d＝天、w＝週、m＝月、y＝年，例如 <b>2w</b>＝2 週、<b>18m</b>＝18 個月；最多 8 個，最長 10 年。</div>
+      <div class="hint down" id="presetErr"></div>
+      <div class="pbtns"><button type="button" class="chip" id="presetSave">儲存</button><button type="button" class="chip" id="presetReset">恢復預設</button><button type="button" class="chip" id="presetCancel">取消</button></div>
+    </div>
     <div class="row">
       <label>開始日期<input type="date" id="from"></label>
       <label>結束日期<input type="date" id="to"></label>
@@ -172,7 +179,7 @@
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </div>
 </main>
-<script src="common.js?v=40"></script>
+<script src="common.js?v=42"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -181,7 +188,6 @@ const cfg = Object.assign({ coins: null, bar: localStorage.getItem("xBar") || "2
   pnlMode: "bet", cap: "1000", unit: "10", lev: "10", feeIn: "0.02", feeTp: "0.02", feeSl: "0.05", lossAct: "mul", lossN: "2", winAct: "mul", winN: "2", lossMax: "8", winMax: "8", roundMode: "cycle", stopLoss: "0" }, lsJSON(CFG_KEY, {}));
 if (!cfg.strat) cfg.strat = "ma";
 const isA = () => cfg.strat === "A";
-const A_PLAN = { tp: 1.5, sl: 2, unit: "%" };   // 研究報告的策略 A：止盈 1.5%、止損 2%
 const lineLab = b => b === "A" ? "策略A" : `MA${b}`;
 const saveCfg = () => lsSet(CFG_KEY, cfg);
 if (cfg.winAct === "sub") cfg.winAct = "reset";   // 已取消「單位 －」
@@ -189,7 +195,18 @@ if ("maxU" in cfg) { if (cfg.maxU !== "none") cfg.lossMax = cfg.maxU; delete cfg
 const list = (() => { try { return JSON.parse(localStorage.getItem("xList") || "[]"); } catch { return []; } })();
 if (!cfg.coins) cfg.coins = list.slice(0, 3);
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-function presetRange(m) { const to = new Date(), from = new Date(); from.setMonth(from.getMonth() - m); return [ymd(from), ymd(to)]; }
+// 日期快捷按鈕：使用者可以自訂，格式 數字＋單位（d 天、w 週、m 月、y 年）
+const PRESET_DEF = ["3m", "6m", "1y", "3y"];
+const presetParse = sp => { const m = /^(\d+)\s*([dwmy])$/i.exec(String(sp).trim()); if (!m) return null; const n = +m[1], u = m[2].toLowerCase();
+  const days = n * { d: 1, w: 7, m: 30.4, y: 365 }[u]; return n > 0 && days <= 3660 ? { n, u } : null; };
+const presetLabel = sp => { const p = presetParse(sp); return p ? `${p.n} ${{ d: "天", w: "週", m: "個月", y: "年" }[p.u]}` : sp; };
+function presetRange(sp) {
+  const p = typeof sp === "number" ? { n: sp, u: "m" } : presetParse(sp) || { n: 12, u: "m" }, to = new Date(), from = new Date();
+  if (p.u === "d") from.setDate(from.getDate() - p.n); else if (p.u === "w") from.setDate(from.getDate() - 7 * p.n);
+  else if (p.u === "m") from.setMonth(from.getMonth() - p.n); else from.setFullYear(from.getFullYear() - p.n);
+  return [ymd(from), ymd(to)];
+}
+if (!Array.isArray(cfg.presets) || !cfg.presets.every(presetParse)) cfg.presets = PRESET_DEF.slice();
 if (!cfg.from || !cfg.to) [cfg.from, cfg.to] = presetRange(cfg.months || 12);
 
 // ---- 進場策略：第二個選單跟著第一個選單變，不用自己輸入數值 ----
@@ -275,7 +292,9 @@ function renderForm() {
     return `<button class="chip" data-id="${esc(id)}" aria-pressed="${cfg.coins.includes(id)}">${esc(c)}<small>${/-SWAP$/.test(id) ? "永續" : "現貨"}</small></button>`; }).join("")
     : `<span class="hint">清單是空的：請先到「取值總覽」按「編輯清單」加入交易對。</span>`;
   document.querySelectorAll("#lines [data-b]").forEach(b => b.setAttribute("aria-pressed", cfg.lines.includes(+b.dataset.b)));
-  document.querySelectorAll("#presets [data-m]").forEach(b => { const [f, t] = presetRange(+b.dataset.m); b.setAttribute("aria-pressed", f === cfg.from && t === cfg.to); });
+  $("presets").innerHTML = cfg.presets.map(sp => { const [f, t] = presetRange(sp);
+    return `<button class="chip" data-m="${esc(sp)}" aria-pressed="${f === cfg.from && t === cfg.to}">${esc(presetLabel(sp))}</button>`; }).join("")
+    + `<button class="chip" data-pedit aria-pressed="${!$("presetEdit").hidden}">✎ 自訂</button>`;
   for (const k of ["strat", "bar", "from", "to", "planMode", "cTp", "cSl", "mode", "pnlMode", "cap", "unit", "lev", "feeIn", "feeTp", "feeSl", "lossAct", "lossN", "winAct", "winN", "lossMax", "winMax", "roundMode", "stopLoss"]) if ($(k).value !== cfg[k]) $(k).value = cfg[k];
   $("customPlan").hidden = cfg.planMode !== "custom";
   $("linesBox").hidden = isA();
@@ -297,10 +316,20 @@ $("coins").addEventListener("click", e => { const b = e.target.closest("[data-id
   const id = b.dataset.id; cfg.coins = cfg.coins.includes(id) ? cfg.coins.filter(x => x !== id) : [...cfg.coins, id]; saveCfg(); renderForm(); });
 $("lines").addEventListener("click", e => { const b = e.target.closest("[data-b]"); if (!b) return;
   const v = +b.dataset.b; cfg.lines = cfg.lines.includes(v) ? cfg.lines.filter(x => x !== v) : [...cfg.lines, v].sort(); saveCfg(); renderForm(); });
-$("presets").addEventListener("click", e => { const b = e.target.closest("[data-m]"); if (!b) return;
-  cfg.months = +b.dataset.m; [cfg.from, cfg.to] = presetRange(cfg.months); saveCfg(); renderForm(); });
+$("presets").addEventListener("click", e => {
+  if (e.target.closest("[data-pedit]")) { const ed = $("presetEdit"); ed.hidden = !ed.hidden; $("presetIn").value = cfg.presets.join(", "); $("presetErr").textContent = ""; renderForm(); return; }
+  const b = e.target.closest("[data-m]"); if (!b) return;
+  [cfg.from, cfg.to] = presetRange(b.dataset.m); saveCfg(); renderForm(); });
+$("presetSave").addEventListener("click", () => {
+  const items = $("presetIn").value.split(/[,，、\s]+/).filter(Boolean), bad = items.filter(x => !presetParse(x));
+  const err = !items.length ? "至少要有 1 個" : items.length > 8 ? "最多 8 個" : bad.length ? `看不懂：${bad.join("、")}（例：7d、2w、3m、1y，最長 10 年）` : "";
+  $("presetErr").textContent = err; if (err) return;
+  cfg.presets = [...new Set(items.map(x => { const p = presetParse(x); return `${p.n}${p.u}`; }))];
+  saveCfg(); $("presetEdit").hidden = true; renderForm(); });
+$("presetReset").addEventListener("click", () => { $("presetIn").value = PRESET_DEF.join(", "); $("presetErr").textContent = ""; });
+$("presetCancel").addEventListener("click", () => { $("presetEdit").hidden = true; renderForm(); });
 const MONEY = new Set(["pnlMode", "cap", "unit", "lev", "feeIn", "feeTp", "feeSl", "lossAct", "lossN", "winAct", "winN", "lossMax", "winMax", "roundMode", "stopLoss"]);
-document.querySelectorAll("main input:not([type=checkbox]), main select").forEach(el => el.addEventListener("input", () => {
+document.querySelectorAll("main input:not([type=checkbox]):not([data-skip]), main select").forEach(el => el.addEventListener("input", () => {
   cfg[el.id] = el.value; saveCfg(); renderForm();
   if (MONEY.has(el.id) && last && !moneyErrors()) showResult();     // 進場策略：直接重算
 }));
@@ -423,54 +452,6 @@ async function trackAll(ctx, plan0, prog) {
     }));
   }
   return rounds.filter(r => r.e.ts >= ctx.s && r.e.ts <= ctx.e);
-}
-// ================= 策略 A：突破＋放量＋日線趨勢 =================
-// 訊號在 K 棒收盤時成立（只用已收盤的資料）；日線用「已收盤」的那一根（日線收盤時間 ≤ 這根 K 棒收盤時間）
-function breakoutSignals(c, daily, bar) {
-  const N = 55, V = 20, VK = 1.5, ms = FBAR_MS[bar], D = 864e5, out = [];
-  const dc = daily.map(d => d.c), dma = sma(dc, 50);
-  let k = -1;
-  const hi = i => { let m = -Infinity; for (let j = i - N; j < i; j++) m = Math.max(m, c[j].h); return m; };
-  const lo = i => { let m = Infinity; for (let j = i - N; j < i; j++) m = Math.min(m, c[j].l); return m; };
-  for (let i = N + 1; i < c.length; i++) {
-    const close = c[i].ts + ms;
-    while (k + 1 < daily.length && daily[k + 1].ts + D <= close) k++;
-    if (k < 0 || dma[k] == null || !(c[i].v > 0)) continue;
-    let va = 0; for (let j = i - V; j < i; j++) va += c[j].v; va /= V;
-    if (!(c[i].v > VK * va)) continue;
-    const up = dc[k] > dma[k];
-    if (up && c[i].c > hi(i) && c[i - 1].c <= hi(i - 1)) out.push({ i, long: true });
-    else if (!up && c[i].c < lo(i) && c[i - 1].c >= lo(i - 1)) out.push({ i, long: false });
-  }
-  return out;
-}
-// 下一根 K 棒開盤市價進場 → 碰到止盈或止損結束；同一根兩邊都碰到看小週期 K 棒，讀不到算止損；持倉中的訊號略過
-function trackBreakout(all, sigs, plan, price, fine) {
-  const out = []; let freeFrom = -1, holding = false;
-  for (const { i, long } of sigs) {
-    const e = { ts: all[i].ts, golden: long, rule: long ? 1 : 2, value: all[i + 1]?.o ?? all[i].c };
-    const L = planLevels(e, plan), base = { e, b: "A", ...L, voidAt: null, need: [] };
-    if (holding || i < freeFrom) { out.push({ ...base, entryAt: null, result: null, status: "skipped", pnl: null }); continue; }
-    if (i + 1 >= all.length) { out.push({ ...base, entryAt: null, result: null, status: "wait", pnl: null }); continue; }
-    let result = null, endI = null;
-    for (let j = i + 1; j < all.length && !result; j++) {
-      const c = all[j], hitSL = L.long ? c.l <= L.sl : c.h >= L.sl, hitTP = L.long ? c.h >= L.tp : c.l <= L.tp;
-      if (hitSL && hitTP) {
-        const f = fine ? fine(c.ts) : null;
-        if (f === undefined && fine) base.need.push(c.ts);
-        const r = f ? fineSim(f, L, true).result : null;
-        result = r ? { ...r, ts: c.ts, fine: true } : { type: "sl", ts: c.ts, same: true };
-      } else if (hitSL) result = { type: "sl", ts: c.ts };
-      else if (hitTP) result = { type: "tp", ts: c.ts };
-      if (result) endI = j;
-    }
-    const entryAt = { ts: all[i + 1].ts };
-    if (result) { freeFrom = endI; out.push({ ...base, entryAt, result, status: result.type, pnl: null }); continue; }
-    holding = true;
-    const pnl = (L.long ? price - L.entry : L.entry - price) / L.entry * 100;
-    out.push({ ...base, entryAt, result: null, status: pnl >= 0 ? "profit" : "loss", pnl });
-  }
-  return out;
 }
 function makeStaker(r, unit) {
   const lossCap = r.lossMax > 0 && grows(r.lossAct) ? r.lossMax : Infinity, winCap = r.winMax > 0 && grows(r.winAct) ? r.winMax : Infinity;
