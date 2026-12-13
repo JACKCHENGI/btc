@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=30">
+<link rel="stylesheet" href="common.css?v=32">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -204,7 +204,7 @@
   </div>
 </main>
 
-<script src="common.js?v=30"></script>
+<script src="common.js?v=32"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -405,13 +405,14 @@ function orderState(id, p) {
     return { cls: "warn", text: "⚠ 預告取消（收盤沒有取值），請撤單", need: true };
   }
   if (!R) return { cls: "warn", text: "⚠ 掛單需確認（取值已超出資料範圍）", need: true };
-  const old = p.round && p.round.e.ts !== o.ts ? "（舊取值）" : "";
-  if (o.result) return { cls: "done", text: `✔ 我的單${o.result.type === "tp" ? "已止盈" : "已止損"}，可清除標記${old}` };
-  if (o.fill) return { cls: "on", text: `📌 已成交 ${tw(o.fill)}・持倉中 ${o.pnl >= 0 ? "+" : ""}${o.pnl.toFixed(1)}%${old}` };
-  if (R.status === "void") return { cls: "warn", text: `⚠ 未成交，取值作廢，請撤單${old}`, need: true };
-  if (R.status === "expired") return { cls: "warn", text: `⚠ 未成交，已有新取值，請撤單${old}`, need: true };
-  if (R.status === "tp" || R.status === "sl") return { cls: "warn", text: `⚠ 未成交，本輪已${R.status === "tp" ? "止盈" : "止損"}結束，請考慮撤單${old}`, need: true };
-  return { cls: "on", text: `📌 ${o.pre ? "已預先掛單" : "已掛單"}・等待成交（${tw(o.at)} 起）${old}` };
+  // 標記的是舊的一次取值：寫清楚是哪一筆，免得跟目前這一輪混在一起
+  const old = p.round && p.round.e.ts !== o.ts ? `舊掛單 ${tw(R.e.ts)} ${R.long ? "做多" : "做空"} ${fmt(R.entry, pxd(id, R.entry))}：` : "";
+  if (o.result) return { cls: "done", text: `✔ ${old}我的單${o.result.type === "tp" ? "已止盈" : "已止損"}，可清除標記`, old: !!old };
+  if (o.fill) return { cls: "on", text: `📌 ${old}已成交 ${tw(o.fill)}・持倉中 ${o.pnl >= 0 ? "+" : ""}${o.pnl.toFixed(1)}%`, old: !!old };
+  if (R.status === "void") return { cls: "warn", text: `⚠ ${old}未成交，取值已作廢，請撤單`, need: true, old: !!old };
+  if (R.status === "expired") return { cls: "warn", text: `⚠ ${old}未成交，已有新取值，請撤單`, need: true, old: !!old };
+  if (R.status === "tp" || R.status === "sl") return { cls: "warn", text: `⚠ ${old}未成交，那一輪已${R.status === "tp" ? "止盈" : "止損"}結束，請考慮撤單`, need: true, old: !!old };
+  return { cls: "on", text: `📌 ${old}${o.pre ? "已預先掛單" : "已掛單"}・等待成交（${tw(o.at)} 起）`, old: !!old };
 }
 function ordControl(id, p) {
   const R = p.round, ts = getOrder(id, p.b)?.ts, os = orderState(id, p);
@@ -479,8 +480,7 @@ function render() {
       R.inst = id;
       const os = orderState(id, p), pre = preLine(id, p, r.preview?.[p.b], d);
       return `<div class="pl">${mtag(p)}<span class="v">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}</span>
-        <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span>${os ? `<button class="ord ${os.cls}" data-ord="ask" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${os.text}</button>`
-          : isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 點一下標示已掛單</em></button>` : ""}${pre}</div>`;
+        <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span>${os ? `<button class="ord ${os.cls}" data-ord="ask" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${os.text}</button>` : ""}${(!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 點一下標示已掛單</em></button>` : ""}${pre}</div>`;
     }).join("");
     const note = notes[id] ? `<div class="note-sum">📝 ${esc(notes[id].split("\n")[0])}</div>` : "";
     // 展開：止盈止損設定、MA15／MA30 各一個區塊、筆記、紀錄
@@ -574,7 +574,11 @@ function onAction(e) {
       const os = cur && p ? orderState(btn.dataset.id, p) : null;
       if (os && os.cls !== "done" && !confirm(`MA${btn.dataset.b} 原本有一筆掛單標示：\n${os.text}\n\n標示預先掛單會取代它，確定嗎？`)) return;
       all[k] = { ts: +btn.dataset.ts, at: Date.now(), pre: true };
-    } else if (btn.dataset.ord === "set") all[k] = { ts: +btn.dataset.ts, at: Date.now() }; else delete all[k];
+    } else if (btn.dataset.ord === "set") {
+      const r = results.get(btn.dataset.id), p = r?.pairs?.find(x => x.b === +btn.dataset.b), os = all[k] && p ? orderState(btn.dataset.id, p) : null;
+      if (os?.need && !confirm(`MA${btn.dataset.b} 還有一筆舊的掛單標示：\n${os.text}\n\n請確認舊單已經撤掉。標示這一輪已掛單會取代舊的標示，確定嗎？`)) return;
+      all[k] = { ts: +btn.dataset.ts, at: Date.now() };
+    } else delete all[k];
     lsSet("orders", all); recompute(btn.dataset.id); render(); return;
   }
   if (btn.dataset.act === "edit") {
