@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1117">
 <title>策略回測</title>
-<link rel="stylesheet" href="common.css?v=39">
+<link rel="stylesheet" href="common.css?v=40">
 <style>
   /* 策略回測：用跟「交叉取值總覽」同一套取值與止盈止損規則，回頭跑過去的 K 棒，再依押注規則算盈虧 */
   .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
@@ -142,8 +142,8 @@
       <select id="winAct"><option value="mul">單位 ×</option><option value="add">單位 ＋</option><option value="keep">不變</option><option value="reset">回到</option></select>
       <select id="winN"></select></div>
     <div class="row">
-      <label style="flex-basis:100%"><span><span class="down">虧了之後</span>最多進場到</span><select id="lossMax"></select></label>
-      <label style="flex-basis:100%"><span><span class="up">賺了之後</span>最多進場到</span><select id="winMax"></select></label>
+      <label style="flex-basis:100%"><span><span class="down">虧了之後</span>最多進場到<small>（第 1 單虧的一輪）</small></span><select id="lossMax"></select></label>
+      <label style="flex-basis:100%"><span><span class="up">賺了之後</span>最多進場到<small>（第 1 單賺的一輪）</small></span><select id="winMax"></select></label>
     </div>
     <div class="row">
       <label style="flex-basis:100%">一輪怎麼結束<select id="roundMode">
@@ -162,12 +162,12 @@
   <div class="xrule">
     回測規則與「交叉取值總覽」相同：取值（MA7×MA15 取 MA15、MA15×MA30 取 MA30 與各自的 MA30／MA60／MA90 條件）→ 價格碰到取值價進場 → 碰到止盈或止損結束；持倉中出現的取值略過、還沒進場就出現新取值＝未進場、兩條 K 線越過 MA90＝作廢。
     只計算期間內出現的取值、而且已經止盈或止損結束的單；期間結束時還在持倉的另外列出。
-    進場單位預設以「一輪」計算：每輪從 1 單位開始，連賺到上限那一單也賺＝全勝；中途虧了，就要累計賺回超過之前連賺的合計才結束（可選一輪虧到多少就認賠）。也可以改成「不分輪」比較。
+    進場單位預設以「一輪」計算：每輪從 1 單位開始，第 1 單賺就整輪照「賺了之後」、第 1 單虧就整輪照「虧了之後」；連賺到上限那一單也賺＝全勝；中途虧了，就要累計單位超過之前連賺的合計才結束（可選一輪虧到多少就認賠）。也可以改成「不分輪」比較。
     每單盈虧可選三種算法：固定盈虧（賺虧都是進場金額）、依止盈止損比例（止損虧進場金額，止盈依比例）、保證金 × 槓桿 × 價格變動 − 手續費（虧損達到保證金視為爆倉）。
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </div>
 </main>
-<script src="common.js?v=39"></script>
+<script src="common.js?v=40"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -243,10 +243,12 @@ function syncRules() {
   fillSelect($("stopLoss"), so, cfg.stopLoss);
   if (cfg.roundMode !== "cycle") $("stopLoss").disabled = true;
   const wc = grows(cfg.winAct) ? (+cfg.winMax > 0 ? `${+cfg.winMax} 單位` : "（不設上限，連賺不會全勝）") : "";
+  const lc = grows(cfg.lossAct) ? (+cfg.lossMax > 0 ? `${+cfg.lossMax} 單位` : "不設上限") : "";
   $("roundHint").innerHTML = cfg.roundMode === "cycle"
-    ? `每個幣種的每條線各自算「一輪」，每輪從 1 單位開始。<br>
-      ・<span class="up">一路賺</span>：照「賺了之後」加碼${wc ? `，進場到 ${wc} 那一單也賺了＝<b>全勝</b>，這一輪結束` : `；賺了不加碼，所以賺一單就算<b>全勝</b>，這一輪結束`}。<br>
-      ・<span class="down">中途虧了</span>：目標＝之前連賺的合計（例如 ＋1＋2 之後虧，目標是 ＋3；第一單就虧，目標是 0）。之後每虧一單照「虧了之後」加碼（到上限就維持），每賺一單維持同樣單位，累計<b>單位</b>超過目標＝回本（用單位判斷：賺 ＋進場單位、虧 －進場單位；實際 U 盈虧照上面的算法另外算），這一輪結束。${+cfg.stopLoss > 0 ? `<br>・這一輪累計虧到 －${uText(+cfg.stopLoss)}＝<b>認賠</b>，這一輪結束，下一單回到 1 單位。` : ""}`
+    ? `每個幣種的每條線各自算「一輪」，每輪從 1 單位開始，<b>由第 1 單決定這一輪照哪一組設定</b>：<br>
+      ・<span class="up">第 1 單賺</span>：整輪照「賺了之後」的規則${wc ? `與上限（${wc}）` : ""}。${wc ? `一路賺，進場到上限那一單也賺了＝<b>全勝</b>` : `賺了不加碼，所以第 1 單賺就是<b>全勝</b>`}；中途虧了，目標＝之前連賺的合計（例如 ＋1＋2 之後虧，目標 ＋3），之後每虧一單照「賺了之後」加碼（到上限就維持）、每賺一單維持同樣單位。<br>
+      ・<span class="down">第 1 單虧</span>：整輪照「虧了之後」的規則${lc ? `與上限（${lc}）` : ""}，目標 0。每虧一單加碼（到上限就維持）、每賺一單維持同樣單位。<br>
+      ・累計<b>單位</b>超過目標＝回本，這一輪結束（賺 ＋進場單位、虧 －進場單位；實際 U 盈虧照上面的算法另外算）。${+cfg.stopLoss > 0 ? `<br>・這一輪累計虧到 －${uText(+cfg.stopLoss)}＝<b>認賠</b>，這一輪結束，下一單回到 1 單位。` : ""}`
     : "不分輪：下一單只看上一單——虧了照「虧了之後」、賺了照「賺了之後」，到上限就維持上限。";
 }
 // 防呆：數字要合理才重算
@@ -418,12 +420,14 @@ function makeStaker(r, unit) {
       const s = get(line);
       if (r.roundMode !== "cycle") { s.u = win ? next(s.u, r.winAct, r.winN, winCap) : next(s.u, r.lossAct, r.lossN, lossCap); return null; }
       const du = win ? s.u : -s.u;
+      if (!s.n) s.side = win ? "win" : "loss";   // 一輪由第 1 單決定：賺 → 整輪照「賺了之後」的規則與上限；虧 → 整輪照「虧了之後」
+      const grow1 = u => s.side === "win" ? next(u, r.winAct, r.winN, winCap) : next(u, r.lossAct, r.lossN, lossCap);
       s.n++; s.seq.push(du); s.cum += du; s.money += pnl; s.min = Math.min(s.min, s.money);
       let end = null;
       if (s.phase === "win") {
         if (win) { if (!grows(r.winAct) || s.u >= winCap - eps) end = "all"; else s.u = next(s.u, r.winAct, r.winN, winCap); }
-        else { s.target = s.cum - du; s.phase = "rec"; s.u = next(s.u, r.lossAct, r.lossN, lossCap); }
-      } else if (!win) s.u = next(s.u, r.lossAct, r.lossN, lossCap);
+        else { s.target = s.cum - du; s.phase = "rec"; s.u = grow1(s.u); }
+      } else if (!win) s.u = grow1(s.u);
       if (!end && s.phase === "rec") {
         if (s.cum > s.target + eps) end = "back";
         else if (r.stopLoss > 0 && s.cum <= -r.stopLoss + eps) end = "cut";
