@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=33">
+<link rel="stylesheet" href="common.css?v=34">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -204,7 +204,7 @@
   </div>
 </main>
 
-<script src="common.js?v=33"></script>
+<script src="common.js?v=34"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -391,12 +391,13 @@ function renderDefaults() {
 // ---- 已掛單標記：記住是哪一次取值掛的單，狀態變了就提醒要去處理 ----
 let ordView = lsJSON("xOrdView", "all");   // all＝全部、todo＝已取值未掛單、ord＝已掛單
 // 已取值（等待進場，或系統判斷已觸價），但還沒標示已掛單
-const isTodo = (id, p) => { const o = getOrder(id, p.b);
+const isTodo = (id, p) => { const o = orderOn(id, p.b, bar);
   return ["wait", "profit", "loss"].includes(p.round?.status) && o?.ts !== p.round.e.ts && !(o?.pre && o.ts > p.round.e.ts); };   // 已預先掛新的一筆就不算
 const todoText = p => p.round.status === "wait" ? "○ 已取值・未掛單" : "○ 已觸價・未掛單";
 // 我的掛單狀態：只看標示之後的價格（系統的盈利中／虧損中不代表我的單已成交）
 function orderState(id, p) {
   const o = p.order; if (!o) return null;
+  if (o.other) return { cls: "on", text: `📌 在 ${o.bar} 標示的掛單（切到 ${o.bar} 看狀態）`, old: true };
   const R = o.R;
   if (!R && o.pre) {   // 預先掛單：還沒收盤確認
     const r = results.get(id), live = r?.candles?.at(-1), pv = r?.preview?.[p.b];
@@ -415,17 +416,17 @@ function orderState(id, p) {
   return { cls: "on", text: `📌 ${old}${o.pre ? "已預先掛單" : "已掛單"}・等待成交（${tw(o.at)} 起）`, old: !!old };
 }
 function ordControl(id, p) {
-  const R = p.round, ts = getOrder(id, p.b)?.ts, os = orderState(id, p);
+  const R = p.round, ts = orderOn(id, p.b, bar)?.ts, os = orderState(id, p);
   const attrs = `data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}"`;
   if (ts && ts === R.e.ts) return `<div class="ordrow"><button class="ordbtn on" data-ord="clear" ${attrs}>📌 已掛單（點一下取消）</button>${os ? `<span class="ord ${os.cls}">${os.text}</span>` : ""}</div>`;
   const canSet = R.status === "wait" || R.status === "profit" || R.status === "loss";
-  return `<div class="ordrow">${ts ? `<span class="ord ${os.cls}">${os.text}</span><button class="ordbtn" data-ord="clear" ${attrs}>清除舊標記</button>` : ""}
+  return `<div class="ordrow">${os ? `<span class="ord ${os.cls}">${os.text}</span><button class="ordbtn" data-ord="clear" ${attrs}>清除舊標記</button>` : ""}
     ${canSet ? `<button class="ordbtn" data-ord="set" ${attrs}>📌 標示已掛單</button>` : ""}</div>`;
 }
 // 預告列：卡片收合也看得到；可直接標示「我已預先掛單」
 function preLine(id, p, pv, d) {
   if (!pv) return "";
-  const o = getOrder(id, p.b), mine = o?.pre && o.ts === pv.ts;
+  const o = orderOn(id, p.b, bar), mine = o?.pre && o.ts === pv.ts;
   const btn = pv.ready && !mine ? `<button class="prebtn" data-ord="pre" data-id="${esc(id)}" data-b="${p.b}" data-ts="${pv.ts}">＋ 我已預先掛單</button>` : "";
   return `<span class="pre${pv.ready ? "" : " wait"}">⏳ ${pv.ready ? `預告取值 約 <b>${fmt(pv.value, d)}</b> ${pv.golden ? "做多" : "做空"} · ${pv.close} 收盤確認` : "交叉中，確認 20 秒…"}${btn}</span>`;
 }
@@ -566,7 +567,7 @@ function onAction(e) {
     const all = lsJSON("orders", {}), k = manualKey(btn.dataset.id, +btn.dataset.b);
     // 標示、取消都先確認，避免誤觸
     const id = btn.dataset.id, b = +btn.dataset.b, act = btn.dataset.ord, r = results.get(id), p = r?.pairs?.find(x => x.b === b);
-    const head = `${id.split("-")[0]}${/-SWAP$/.test(id) ? " 永續" : ""} MA${b}`;
+    const head = `${id.split("-")[0]}${/-SWAP$/.test(id) ? " 永續" : ""} ${bar} MA${b}`;
     const os = all[k] && p ? orderState(id, p) : null, d = pxd(id, r?.price);
     const what = ts => { const R = p?.rounds?.find(x => x.e.ts === ts), pv = r?.preview?.[b];
       if (R) return `${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)}・${R.long ? "做多" : "做空"} 取值 ${fmt(R.entry, d)}（盈 ${fmt(R.tp, d)}・損 ${fmt(R.sl, d)}）`;
@@ -578,8 +579,8 @@ function onAction(e) {
       if (os && os.cls !== "done") msg += `\n\n⚠ 原本的標示會被取代：\n${os.text}${os.need ? "\n（請確認舊單已經撤掉）" : ""}`;
     } else msg = `${head}\n${os ? os.text : what(+btn.dataset.ts)}\n\n確定要取消（清除）這筆掛單標示嗎？`;
     if (!confirm(msg)) return;
-    if (act === "pre") all[k] = { ts: +btn.dataset.ts, at: Date.now(), pre: true };
-    else if (act === "set") all[k] = { ts: +btn.dataset.ts, at: Date.now() };
+    if (act === "pre") all[k] = { ts: +btn.dataset.ts, at: Date.now(), pre: true, bar };
+    else if (act === "set") all[k] = { ts: +btn.dataset.ts, at: Date.now(), bar };
     else delete all[k];
     lsSet("orders", all); recompute(btn.dataset.id); render(); return;
   }
