@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1117">
 <title>策略回測</title>
-<link rel="stylesheet" href="common.css?v=36">
+<link rel="stylesheet" href="common.css?v=37">
 <style>
   /* 策略回測：用跟「交叉取值總覽」同一套取值與止盈止損規則，回頭跑過去的 K 棒，再依押注規則算盈虧 */
   .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
@@ -142,7 +142,7 @@
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </div>
 </main>
-<script src="common.js?v=36"></script>
+<script src="common.js?v=37"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -221,7 +221,7 @@ function syncRules() {
   $("roundHint").innerHTML = cfg.roundMode === "cycle"
     ? `每個幣種的每條線各自算「一輪」，每輪從 1 單位開始。<br>
       ・<span class="up">一路賺</span>：照「賺了之後」加碼${wc ? `，進場到 ${wc} 那一單也賺了＝<b>全勝</b>，這一輪結束` : `；賺了不加碼，所以賺一單就算<b>全勝</b>，這一輪結束`}。<br>
-      ・<span class="down">中途虧了</span>：目標＝之前連賺的合計（例如 ＋1＋2 之後虧，目標是 ＋3；第一單就虧，目標是 0）。之後每虧一單照「虧了之後」加碼（到上限就維持），每賺一單維持同樣單位，累計盈虧<b>超過目標</b>＝回本，這一輪結束。${+cfg.stopLoss > 0 ? `<br>・這一輪累計虧到 －${uText(+cfg.stopLoss)}＝<b>認賠</b>，這一輪結束，下一單回到 1 單位。` : ""}`
+      ・<span class="down">中途虧了</span>：目標＝之前連賺的合計（例如 ＋1＋2 之後虧，目標是 ＋3；第一單就虧，目標是 0）。之後每虧一單照「虧了之後」加碼（到上限就維持），每賺一單維持同樣單位，累計<b>單位</b>超過目標＝回本（用單位判斷：賺 ＋進場單位、虧 －進場單位；實際 U 盈虧照上面的算法另外算），這一輪結束。${+cfg.stopLoss > 0 ? `<br>・這一輪累計虧到 －${uText(+cfg.stopLoss)}＝<b>認賠</b>，這一輪結束，下一單回到 1 單位。` : ""}`
     : "不分輪：下一單只看上一單——虧了照「虧了之後」、賺了照「賺了之後」，到上限就維持上限。";
 }
 // 防呆：數字要合理才重算
@@ -383,28 +383,30 @@ function makeStaker(r, unit) {
   const lossCap = r.lossMax > 0 && grows(r.lossAct) ? r.lossMax : Infinity, winCap = r.winMax > 0 && grows(r.winAct) ? r.winMax : Infinity;
   const next = (u, act, n, cap) => Math.min(act === "reset" ? 1 : grow(u, act, n), cap);
   const st = new Map(), rounds = [], eps = 1e-9;
-  const get = line => st.get(line) || (st.set(line, { u: 1, phase: "win", cum: 0, target: 0, n: 0, min: 0, wins: 0 }), st.get(line));
+  // cum／target 用「單位」判斷（賺 ＋進場單位、虧 －進場單位，不管哪種盈虧算法）；money 是實際盈虧（U），只用來顯示
+  const get = line => st.get(line) || (st.set(line, { u: 1, phase: "win", cum: 0, target: 0, n: 0, money: 0, min: 0 }), st.get(line));
   return {
     units: line => get(line).u,
     // 一單結束：回傳這一單結束了一輪的話是哪一種（all 全勝／back 回本／cut 認賠）
     done(line, win, pnl) {
       const s = get(line);
       if (r.roundMode !== "cycle") { s.u = win ? next(s.u, r.winAct, r.winN, winCap) : next(s.u, r.lossAct, r.lossN, lossCap); return null; }
-      s.n++; s.cum += pnl; s.min = Math.min(s.min, s.cum);
+      const du = win ? s.u : -s.u;
+      s.n++; s.cum += du; s.money += pnl; s.min = Math.min(s.min, s.money);
       let end = null;
       if (s.phase === "win") {
         if (win) { if (!grows(r.winAct) || s.u >= winCap - eps) end = "all"; else s.u = next(s.u, r.winAct, r.winN, winCap); }
-        else { s.target = s.cum - pnl; s.phase = "rec"; s.u = next(s.u, r.lossAct, r.lossN, lossCap); }
+        else { s.target = s.cum - du; s.phase = "rec"; s.u = next(s.u, r.lossAct, r.lossN, lossCap); }
       } else if (!win) s.u = next(s.u, r.lossAct, r.lossN, lossCap);
       if (!end && s.phase === "rec") {
         if (s.cum > s.target + eps) end = "back";
-        else if (r.stopLoss > 0 && s.cum <= -r.stopLoss * unit + eps) end = "cut";
+        else if (r.stopLoss > 0 && s.cum <= -r.stopLoss + eps) end = "cut";
       }
-      if (end) { rounds.push({ line, kind: end, n: s.n, cum: s.cum, min: s.min, target: s.target }); st.delete(line); }
+      if (end) { rounds.push({ line, kind: end, n: s.n, cum: s.cum, money: s.money, min: s.min, target: s.target }); st.delete(line); }
       return end;
     },
     rounds,
-    openRounds: () => [...st.entries()].filter(([, s]) => s.n).map(([line, s]) => ({ line, n: s.n, cum: s.cum, min: s.min, target: s.target, phase: s.phase, u: s.u })),
+    openRounds: () => [...st.entries()].filter(([, s]) => s.n).map(([line, s]) => ({ line, n: s.n, cum: s.cum, money: s.money, min: s.min, target: s.target, phase: s.phase, u: s.u })),
   };
 }
 function simulate(runs) {
@@ -467,7 +469,7 @@ function simulate(runs) {
   const hold = done.map(t => t.outTs - t.inTs);
   const rs = S.rounds, op = S.openRounds(), all = rs.concat(op);
   const roundStat = cfg.roundMode !== "cycle" ? null : { total: rs.length, all: rs.filter(x => x.kind === "all").length, back: rs.filter(x => x.kind === "back").length,
-    cut: rs.filter(x => x.kind === "cut").length, cutSum: rs.filter(x => x.kind === "cut").reduce((a, x) => a + x.cum, 0), open: op,
+    cut: rs.filter(x => x.kind === "cut").length, cutSum: rs.filter(x => x.kind === "cut").reduce((a, x) => a + x.money, 0), open: op,
     longest: Math.max(0, ...all.map(x => x.n)), deepest: Math.min(0, ...all.map(x => x.min)) };
   return { roundStat, trades, open, curve, cap0, end, pnl: end - cap0, n: done.length, wins, winSum, lossSum, maxDD, maxDDpct, maxStake, maxUnitsUsed, liq, noCash,
     maxLoss: Math.max(0, ...[...lineStat.values()].map(l => l.maxL)), lines: [...lineStat.values()],
@@ -528,6 +530,7 @@ function showResult() {
   $("more")?.addEventListener("click", () => { showAll = true; showResult(); });
   $("csv").addEventListener("click", () => exportCsv(R));
 }
+const uNum = v => (v > 0 ? "+" : "") + +v.toFixed(2);
 const ROUND_TXT = { all: "全勝", back: "回本", cut: "認賠" };
 function roundHtml(rs, cls) {
   const lineName = l => { const [inst, b] = l.split("|"); return `${coin(inst)} MA${b}`; };
@@ -541,9 +544,9 @@ function roundHtml(rs, cls) {
       <div class="tile"><small>一輪最深虧到</small><b class="${cls(rs.deepest)}">${money(rs.deepest, true)}</b><em>一輪中累計盈虧最低點（U）</em></div>
     </div>
     ${rs.open.length ? `<div class="tscroll"><table>
-      <tr><th>還沒結束</th><th class="n">已進場</th><th class="n">累計（U）</th><th class="n">要超過（U）</th><th class="n">下一單</th></tr>
+      <tr><th>還沒結束</th><th class="n">已進場</th><th class="n">累計（單位）</th><th class="n">要超過（單位）</th><th class="n">實際盈虧（U）</th><th class="n">下一單</th></tr>
       ${rs.open.map(o => `<tr><td>${esc(lineName(o.line))}<br><small>${o.phase === "win" ? "連賺中" : "回本中"}</small></td><td class="n">${o.n} 單</td>
-        <td class="n ${cls(o.cum)}">${money(o.cum, true)}</td><td class="n">${o.phase === "win" ? "-" : money(o.target, true)}</td><td class="n">${+o.u.toFixed(2)} 單位</td></tr>`).join("")}
+        <td class="n ${cls(o.cum)}">${uNum(o.cum)}</td><td class="n">${o.phase === "win" ? "-" : uNum(o.target)}</td><td class="n ${cls(o.money)}">${money(o.money, true)}</td><td class="n">${+o.u.toFixed(2)} 單位</td></tr>`).join("")}
     </table></div>` : ""}
   </section>`;
 }
