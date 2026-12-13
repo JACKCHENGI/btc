@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1117">
 <title>策略回測</title>
-<link rel="stylesheet" href="common.css?v=37">
+<link rel="stylesheet" href="common.css?v=39">
 <style>
   /* 策略回測：用跟「交叉取值總覽」同一套取值與止盈止損規則，回頭跑過去的 K 棒，再依押注規則算盈虧 */
   .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
@@ -46,6 +46,31 @@
   tr.muted td { color:var(--muted); }
   .warnc { color:var(--warn); font-size:12px; }
   @media (max-width:420px) { .tiles { grid-template-columns:repeat(2, 1fr); } }
+  .tiles.t2 { grid-template-columns:1fr 1fr; }
+  .rtabs { display:flex; gap:6px; flex-wrap:wrap; }
+  .rtabs button, .chips2 button, .cp { flex:none; background:var(--panel2); border:1px solid var(--line); color:var(--muted); border-radius:999px; padding:5px 11px; font-size:13px; cursor:pointer; }
+  .rtabs button.on { background:var(--accent); border-color:var(--accent); color:#0d1117; font-weight:700; }
+  .chips2 { display:flex; gap:6px; flex-wrap:wrap; } .chips2 button { font-size:12px; padding:3px 9px; }
+  .chips2 button.on, .cp.on { border-color:var(--accent); color:var(--accent); }
+  .cp { font-size:12px; padding:3px 10px; font-family:var(--mono); } .crow { display:flex; gap:6px; flex-wrap:wrap; align-items:center; } .crow .hint { min-width:30px; }
+  .scols { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .sh { font-size:13px; margin-bottom:6px; }
+  .sbars { display:flex; flex-direction:column; gap:4px; }
+  .sbar { display:grid; grid-template-columns:34px 1fr 28px; gap:6px; align-items:center; background:none; border:0; padding:1px 0; color:var(--fg); font:12px var(--mono); cursor:pointer; text-align:left; }
+  .sbar span:last-child { text-align:right; } .sbar i { display:block; height:14px; border-radius:3px; } .sbar i.g { background:var(--up); } .sbar i.r { background:var(--down); }
+  .sbar.on { outline:1px solid var(--accent); border-radius:4px; }
+  .capline { border-top:1px dashed var(--warn); color:var(--warn); font-size:11px; padding-top:2px; margin:2px 0; }
+  .leg { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--muted); } .leg i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+  .stackg { display:grid; grid-template-columns:44px 1fr 34px; gap:4px 6px; align-items:center; font-size:12px; }
+  .sstack { display:flex; height:16px; } .sstack i { display:block; height:100%; } .sstack i:first-child { border-radius:3px 0 0 3px; } .sstack i:last-child { border-radius:0 3px 3px 0; }
+  .mono { font-family:var(--mono); }
+  tr.sub td { border-top-color:transparent; padding-top:0; }
+  tr.cur td { background:rgba(88,166,255,.10); } tr.cur td:first-child { box-shadow:inset 3px 0 var(--accent); }
+  tr.crow-r { cursor:pointer; } th.sortable { cursor:pointer; color:var(--accent); }
+  .tag { font-size:11px; color:var(--warn); border:1px solid var(--warn); border-radius:6px; padding:0 5px; }
+  .heat { display:grid; gap:3px; font:11px var(--mono); text-align:center; } .heat .h { color:var(--muted); align-self:center; white-space:nowrap; }
+  .hc { border:0; border-radius:6px; padding:7px 1px; line-height:1.3; color:var(--fg); font:12px var(--mono); cursor:pointer; }
+  .hc small { display:block; opacity:.8; font-size:10px; } .hc.cur { outline:2px solid var(--accent); } .hc.pk { outline:2px solid var(--fg); }
+  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .row2 label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); }
 </style>
 </head>
 <body>
@@ -142,7 +167,7 @@
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </div>
 </main>
-<script src="common.js?v=37"></script>
+<script src="common.js?v=39"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -348,9 +373,14 @@ async function runInst(inst, bar, s, e, mode, prog) {
   if (candles.length < 100) return { inst, error: "資料不足（可能是新上市的交易對）", rounds: [] };
   const pairs = crossCompute(candles).filter(p => cfg.lines.includes(p.b));
   const plan = cfg.planMode === "custom" ? { tp: +cfg.cTp, sl: +cfg.cSl, unit: "%" } : planFor(inst, bar);
-  plan.dec = tickMap?.m?.[inst];
-  const price = candles.at(-1).c, fineMap = new Map(), fk = ts => `${inst}|${bar}|${ts}`;
-  const fineFn = mode === "fine" && fineBarOf(bar) ? ts => (fineMap.has(ts) ? fineMap.get(ts) : undefined) : null;
+  const fineMap = new Map();
+  const ctx = { inst, bar, s, e, candles, pairs, price: candles.at(-1).c, fineMap, fineFn: mode === "fine" && fineBarOf(bar) ? ts => (fineMap.has(ts) ? fineMap.get(ts) : undefined) : null };
+  const rounds = await trackAll(ctx, plan, (p, what) => prog(0.35 + 0.65 * p, what));
+  return { inst, rounds, first: candles[0].ts, plan, ctx };
+}
+// 依止盈止損算出每一輪（精確模式會讀需要的小週期 K 棒）；止盈止損掃描也用這個
+async function trackAll(ctx, plan0, prog) {
+  const { inst, bar, candles, pairs, price, fineMap, fineFn } = ctx, plan = { ...plan0, dec: tickMap?.m?.[inst] }, fk = ts => `${inst}|${bar}|${ts}`;
   let rounds, asked = 0, got = 0;
   for (let iter = 0; iter < 400; iter++) {
     rounds = pairs.flatMap(p => trackRounds(candles, p, plan, price, fineFn).map(r => ({ ...r, b: p.b })));
@@ -361,7 +391,7 @@ async function runInst(inst, bar, s, e, mode, prog) {
     const cached = await DB.getMany("fine", needs.map(fk));
     const miss = [];
     for (const ts of needs) { const v = cached.get(fk(ts)); if (v !== undefined) { fineMap.set(ts, v.length ? v : null); got++; } else miss.push(ts); }
-    prog(0.35 + 0.65 * got / Math.max(asked, 1), `細算（小週期 K 棒 ${got}／${asked}）`);
+    prog(got / Math.max(asked, 1), `細算（小週期 K 棒 ${got}／${asked}）`);
     const q = miss.slice();
     await Promise.all([0, 1, 2].map(async () => {
       while (q.length) {
@@ -369,22 +399,18 @@ async function runInst(inst, bar, s, e, mode, prog) {
         let rows = null; try { rows = await fetchFine(inst, bar, ts); } catch (err) { if (stopFlag) throw err; }
         if (rows) DB.put("fine", fk(ts), rows);
         fineMap.set(ts, rows && rows.length ? rows : null); got++;
-        prog(0.35 + 0.65 * got / Math.max(asked, 1), `細算（小週期 K 棒 ${got}／${asked}）`);
+        prog(got / Math.max(asked, 1), `細算（小週期 K 棒 ${got}／${asked}）`);
       }
     }));
   }
-  rounds = rounds.filter(r => r.e.ts >= s && r.e.ts <= e);
-  return { inst, rounds, first: candles[0].ts, plan };
+  return rounds.filter(r => r.e.ts >= ctx.s && r.e.ts <= ctx.e);
 }
-
-// ================= 押注與盈虧 =================
-// 進場單位：每個幣種的每條線各自一個狀態。r = 設定（lossAct/lossN/winAct/winN/lossMax/winMax/roundMode/stopLoss，數字），unit = 1 單位 U
 function makeStaker(r, unit) {
   const lossCap = r.lossMax > 0 && grows(r.lossAct) ? r.lossMax : Infinity, winCap = r.winMax > 0 && grows(r.winAct) ? r.winMax : Infinity;
   const next = (u, act, n, cap) => Math.min(act === "reset" ? 1 : grow(u, act, n), cap);
   const st = new Map(), rounds = [], eps = 1e-9;
   // cum／target 用「單位」判斷（賺 ＋進場單位、虧 －進場單位，不管哪種盈虧算法）；money 是實際盈虧（U），只用來顯示
-  const get = line => st.get(line) || (st.set(line, { u: 1, phase: "win", cum: 0, target: 0, n: 0, money: 0, min: 0 }), st.get(line));
+  const get = line => st.get(line) || (st.set(line, { u: 1, phase: "win", cum: 0, target: 0, n: 0, money: 0, min: 0, seq: [] }), st.get(line));
   return {
     units: line => get(line).u,
     // 一單結束：回傳這一單結束了一輪的話是哪一種（all 全勝／back 回本／cut 認賠）
@@ -392,7 +418,7 @@ function makeStaker(r, unit) {
       const s = get(line);
       if (r.roundMode !== "cycle") { s.u = win ? next(s.u, r.winAct, r.winN, winCap) : next(s.u, r.lossAct, r.lossN, lossCap); return null; }
       const du = win ? s.u : -s.u;
-      s.n++; s.cum += du; s.money += pnl; s.min = Math.min(s.min, s.money);
+      s.n++; s.seq.push(du); s.cum += du; s.money += pnl; s.min = Math.min(s.min, s.money);
       let end = null;
       if (s.phase === "win") {
         if (win) { if (!grows(r.winAct) || s.u >= winCap - eps) end = "all"; else s.u = next(s.u, r.winAct, r.winN, winCap); }
@@ -402,19 +428,20 @@ function makeStaker(r, unit) {
         if (s.cum > s.target + eps) end = "back";
         else if (r.stopLoss > 0 && s.cum <= -r.stopLoss + eps) end = "cut";
       }
-      if (end) { rounds.push({ line, kind: end, n: s.n, cum: s.cum, money: s.money, min: s.min, target: s.target }); st.delete(line); }
+      if (end) { rounds.push({ line, kind: end, n: s.n, cum: s.cum, money: s.money, min: s.min, target: s.target, seq: s.seq }); st.delete(line); }
       return end;
     },
     rounds,
-    openRounds: () => [...st.entries()].filter(([, s]) => s.n).map(([line, s]) => ({ line, n: s.n, cum: s.cum, money: s.money, min: s.min, target: s.target, phase: s.phase, u: s.u })),
+    openRounds: () => [...st.entries()].filter(([, s]) => s.n).map(([line, s]) => ({ line, n: s.n, cum: s.cum, money: s.money, min: s.min, target: s.target, phase: s.phase, u: s.u, seq: s.seq, open: true })),
   };
 }
-function simulate(runs) {
-  const num = (k, d) => { const v = parseFloat(cfg[k]); return isFinite(v) ? v : d; };
+function simulate(runs, over) {
+  const C = over ? { ...cfg, ...over } : cfg;
+  const num = (k, d) => { const v = parseFloat(C[k]); return isFinite(v) ? v : d; };
   const cap0 = num("cap", 1000), unit = num("unit", 10), lev = Math.max(1, num("lev", 1));
   const fIn = num("feeIn", 0) / 100, fTp = num("feeTp", 0) / 100, fSl = num("feeSl", 0) / 100;
-  const S = makeStaker({ lossAct: cfg.lossAct, lossN: num("lossN", 2), winAct: cfg.winAct, winN: num("winN", 2), lossMax: num("lossMax", 0), winMax: num("winMax", 0),
-    roundMode: cfg.roundMode, stopLoss: num("stopLoss", 0) }, unit);
+  const S = makeStaker({ lossAct: C.lossAct, lossN: num("lossN", 2), winAct: C.winAct, winN: num("winN", 2), lossMax: num("lossMax", 0), winMax: num("winMax", 0),
+    roundMode: C.roundMode, stopLoss: num("stopLoss", 0) }, unit);
   const trades = [], open = [];
   for (const run of runs) for (const r of run.rounds) {
     const base = { inst: run.inst, b: r.b, long: r.long, entry: r.entry, tp: r.tp, sl: r.sl, eTs: r.e.ts, inTs: r.entryAt?.ts };
@@ -426,8 +453,8 @@ function simulate(runs) {
   const evs = [];
   trades.forEach((t, i) => { evs.push({ t: t.inTs, k: 1, i }); evs.push({ t: t.outTs, k: t.outTs === t.inTs ? 2 : 0, i }); });
   evs.sort((a, b) => a.t - b.t || a.k - b.k);
-  const streak = new Map(), lineStat = new Map();
-  let cash = cap0, margin = 0, peak = cap0, maxDD = 0, maxDDpct = 0, maxStake = 0, maxUnitsUsed = 0, liq = 0, noCash = 0;
+  const streak = new Map(), wstreak = new Map(), lineStat = new Map();
+  let minEq = cap0, cash = cap0, margin = 0, peak = cap0, maxDD = 0, maxDDpct = 0, maxStake = 0, maxUnitsUsed = 0, liq = 0, noCash = 0;
   const curve = [[evs[0]?.t ?? Date.now(), cap0]];
   for (const ev of evs) {
     const t = trades[ev.i], line = `${t.inst}|${t.b}`;
@@ -442,8 +469,8 @@ function simulate(runs) {
     const exit = t.win ? t.tp : t.sl, move = (t.long ? exit - t.entry : t.entry - exit) / t.entry;
     const fees = n => n * fIn + n * (exit / t.entry) * (t.win ? fTp : fSl);
     let pnl;
-    if (cfg.pnlMode === "bet") pnl = t.win ? t.stake : -t.stake;                       // 押注：贏輸都是押的金額
-    else if (cfg.pnlMode === "risk") {                                                  // 止損剛好輸押的金額
+    if (C.pnlMode === "bet") pnl = t.win ? t.stake : -t.stake;                       // 押注：贏輸都是押的金額
+    else if (C.pnlMode === "risk") {                                                  // 止損剛好輸押的金額
       const slMove = Math.abs(t.sl - t.entry) / t.entry, tpMove = Math.abs(t.tp - t.entry) / t.entry, notional = t.stake / slMove;
       pnl = (t.win ? t.stake * tpMove / slMove : -t.stake) - fees(notional);
     } else {
@@ -456,10 +483,11 @@ function simulate(runs) {
     // 這條線下一筆押注
     t.roundEnd = S.done(line, t.win, pnl);
     const sk = t.win ? 0 : (streak.get(line) || 0) + 1; streak.set(line, sk);
-    const ls = lineStat.get(line) || { inst: t.inst, b: t.b, n: 0, w: 0, pnl: 0, maxL: 0, maxU: 0, noCash: 0 };
-    ls.n++; if (t.win) ls.w++; ls.pnl += pnl; ls.maxL = Math.max(ls.maxL, sk); ls.maxU = Math.max(ls.maxU, t.stake); lineStat.set(line, ls);
+    const wk = t.win ? (wstreak.get(line) || 0) + 1 : 0; wstreak.set(line, wk);
+    const ls = lineStat.get(line) || { inst: t.inst, b: t.b, n: 0, w: 0, pnl: 0, maxL: 0, maxW: 0, maxU: 0, noCash: 0 };
+    ls.n++; if (t.win) ls.w++; ls.pnl += pnl; ls.maxL = Math.max(ls.maxL, sk); ls.maxW = Math.max(ls.maxW, wk); ls.maxU = Math.max(ls.maxU, t.stake); lineStat.set(line, ls);
     const eq = cash + margin; t.eq = eq;
-    peak = Math.max(peak, eq); const dd = peak - eq;
+    peak = Math.max(peak, eq); minEq = Math.min(minEq, eq); const dd = peak - eq;
     if (dd > maxDD) { maxDD = dd; maxDDpct = dd / peak * 100; }
     curve.push([t.outTs, eq]);
   }
@@ -467,12 +495,25 @@ function simulate(runs) {
   const done = trades.filter(t => !t.skip), wins = done.filter(t => t.win).length, end = cash + margin;
   const winSum = done.filter(t => t.win).reduce((a, t) => a + t.pnl, 0), lossSum = done.filter(t => !t.win).reduce((a, t) => a + t.pnl, 0);
   const hold = done.map(t => t.outTs - t.inTs);
+  // 連賺／連虧的每一段（每條線各自依出場時間）、做多做空
+  const byLine = new Map(); done.slice().sort((a, b) => a.outTs - b.outTs).forEach(t => { const k = `${t.inst}|${t.b}`; byLine.has(k) || byLine.set(k, []); byLine.get(k).push(t); });
+  const segs = [], dirs = { long: { n: 0, w: 0, pnl: 0, maxL: 0 }, short: { n: 0, w: 0, pnl: 0, maxL: 0 } }, dirLines = [];
+  for (const [line, ts] of byLine) {
+    let cur = null;
+    for (const t of ts) { if (cur && cur.win === t.win) { cur.len++; cur.to = t.outTs; } else { cur = { line, win: t.win, len: 1, from: t.outTs, to: t.outTs }; segs.push(cur); } }
+    const dl = { line, long: { n: 0, w: 0, pnl: 0 }, short: { n: 0, w: 0, pnl: 0 } };
+    for (const side of ["long", "short"]) { let k = 0;
+      for (const t of ts.filter(t => (side === "long") === t.long)) { const D = dirs[side], L = dl[side]; D.n++; L.n++; D.pnl += t.pnl; L.pnl += t.pnl;
+        if (t.win) { D.w++; L.w++; k = 0; } else { k++; D.maxL = Math.max(D.maxL, k); } } }
+    dirLines.push(dl);
+  }
   const rs = S.rounds, op = S.openRounds(), all = rs.concat(op);
-  const roundStat = cfg.roundMode !== "cycle" ? null : { total: rs.length, all: rs.filter(x => x.kind === "all").length, back: rs.filter(x => x.kind === "back").length,
+  const roundStat = C.roundMode !== "cycle" ? null : { total: rs.length, all: rs.filter(x => x.kind === "all").length, back: rs.filter(x => x.kind === "back").length,
     cut: rs.filter(x => x.kind === "cut").length, cutSum: rs.filter(x => x.kind === "cut").reduce((a, x) => a + x.money, 0), open: op,
     longest: Math.max(0, ...all.map(x => x.n)), deepest: Math.min(0, ...all.map(x => x.min)) };
-  return { roundStat, trades, open, curve, cap0, end, pnl: end - cap0, n: done.length, wins, winSum, lossSum, maxDD, maxDDpct, maxStake, maxUnitsUsed, liq, noCash,
-    maxLoss: Math.max(0, ...[...lineStat.values()].map(l => l.maxL)), lines: [...lineStat.values()],
+  return { segs, dirs, dirLines, minEq, rounds: rs, roundStat, trades, open, curve, cap0, end, pnl: end - cap0, n: done.length, wins, winSum, lossSum, maxDD, maxDDpct, maxStake, maxUnitsUsed, liq, noCash,
+    maxLoss: Math.max(0, ...[...lineStat.values()].map(l => l.maxL)), maxWin: Math.max(0, ...[...lineStat.values()].map(l => l.maxW)),
+    maxLossAt: [...lineStat.values()].sort((a, b) => b.maxL - a.maxL)[0], maxWinAt: [...lineStat.values()].sort((a, b) => b.maxW - a.maxW)[0], lines: [...lineStat.values()],
     avgHold: hold.length ? hold.reduce((a, b) => a + b, 0) / hold.length : 0, maxHold: hold.length ? Math.max(...hold) : 0, unit };
 }
 
@@ -488,15 +529,19 @@ function showResult() {
   const errs = last.runs.filter(r => r.error).map(r => `${coin(r.inst)}：${r.error}`);
   const late = last.runs.filter(r => !r.error && r.first > last.s - 100 * FBAR_MS[last.bar] + FBAR_MS[last.bar] * 2).map(r => `${coin(r.inst)} 資料從 ${twd(r.first)} 起（上市較晚）`);
   const rate = R.n ? R.wins / R.n * 100 : 0, cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
-  out.innerHTML = `
-  <section class="box"><h2>結果 <small>${last.bar}・${last.from} ～ ${last.to}・${last.mode === "fine" ? "精確" : "快速"}模式</small></h2>
+  const head = `<section class="box"><h2>結果 <small>${last.bar}・${last.from} ～ ${last.to}・${last.mode === "fine" ? "精確" : "快速"}模式</small></h2>
     ${errs.length || late.length ? `<div class="warnc">${[...errs, ...late].map(esc).join("<br>")}</div>` : ""}
+    <div class="rtabs">${RTABS.map(([k, t]) => `<button data-rtab="${k}" class="${resTab === k ? "on" : ""}">${t}</button>`).join("")}</div></section>`;
+  if (resTab !== "sum") { out.innerHTML = head + TAB_HTML[resTab](R, cls); return; }
+  out.innerHTML = head + `
+  <section class="box">
     <div class="tiles">
       <div class="tile"><small>總盈虧（${R.n} 筆）</small><b class="${cls(R.pnl)}">${money(R.pnl, true)}</b><em><span class="up">賺 ${R.wins} 筆 ${money(R.winSum, true)}</span><br><span class="down">虧 ${R.n - R.wins} 筆 ${money(R.lossSum, true)}</span></em></div>
       <div class="tile"><small>期末資金</small><b>${money(R.end)}</b><em>起始 ${money(R.cap0)}<br>報酬率 ${money(R.pnl / R.cap0 * 100, true)}%</em></div>
       <div class="tile"><small>賺的比例</small><b>${rate.toFixed(1)}%</b><em>${R.n} 筆中賺 ${R.wins} 筆</em></div>
       <div class="tile"><small>最大回撤</small><b class="down">${money(-R.maxDD)}</b><em>${R.maxDDpct.toFixed(1)}%</em></div>
-      <div class="tile"><small>最長連虧</small><b>${R.maxLoss} 次</b><em>單一條線</em></div>
+      <div class="tile"><small>最長連賺</small><b class="up">${R.maxWin} 次</b><em>${R.maxWinAt ? `${esc(coin(R.maxWinAt.inst))} MA${R.maxWinAt.b}` : "單一條線"}</em></div>
+      <div class="tile"><small>最長連虧</small><b class="down">${R.maxLoss} 次</b><em>${R.maxLossAt ? `${esc(coin(R.maxLossAt.inst))} MA${R.maxLossAt.b}` : "單一條線"}</em></div>
       <div class="tile"><small>${cfg.pnlMode === "margin" ? "最大保證金（U）" : "最大進場金額（U）"}</small><b>${money(R.maxStake)}</b><em>${+R.maxUnitsUsed.toFixed(2)} 單位</em></div>
       <div class="tile"><small>平均持倉</small><b>${dur(R.avgHold)}</b><em>最長 ${dur(R.maxHold)}</em></div>
       <div class="tile"><small>資金不足沒下單</small><b class="${R.noCash ? "down" : ""}">${R.noCash} 筆</b><em>${cfg.pnlMode === "margin" ? `爆倉 ${R.liq} 筆` : "可用資金不夠進場時"}</em></div>
@@ -504,13 +549,12 @@ function showResult() {
     </div>
     <canvas id="eq" aria-label="資金曲線"></canvas>
   </section>
-  ${R.roundStat ? roundHtml(R.roundStat, cls) : ""}
   <section class="box"><h2>各幣種、各條線</h2><div class="tscroll"><table>
-    <tr><th>交易對</th><th>線</th><th class="n">賺</th><th class="n">虧</th><th class="n">賺的比例</th><th class="n">盈虧（U）</th><th class="n">最長連虧</th><th class="n">${cfg.pnlMode === "margin" ? "最大保證金（U）" : "最大進場（U）"}</th></tr>
+    <tr><th>交易對</th><th>線</th><th class="n">賺</th><th class="n">虧</th><th class="n">賺的比例</th><th class="n">盈虧（U）</th><th class="n">最長連賺</th><th class="n">最長連虧</th><th class="n">${cfg.pnlMode === "margin" ? "最大保證金（U）" : "最大進場（U）"}</th></tr>
     ${R.lines.sort((a, b) => b.pnl - a.pnl).map(l => `<tr><td>${esc(coin(l.inst))}${l.noCash ? `<br><small class="down">資金不足 ${l.noCash} 筆</small>` : ""}</td><td>MA${l.b}</td>
       <td class="n up">${l.w}</td><td class="n down">${l.n - l.w}</td>
-      <td class="n">${(l.w / l.n * 100).toFixed(0)}%</td><td class="n ${cls(l.pnl)}">${money(l.pnl, true)}</td><td class="n">${l.maxL}</td><td class="n">${money(l.maxU)}</td></tr>`).join("")
-      || `<tr><td colspan="8" class="hint">這段期間沒有止盈或止損結束的單。</td></tr>`}
+      <td class="n">${(l.w / l.n * 100).toFixed(0)}%</td><td class="n ${cls(l.pnl)}">${money(l.pnl, true)}</td><td class="n up">${l.maxW}</td><td class="n down">${l.maxL}</td><td class="n">${money(l.maxU)}</td></tr>`).join("")
+      || `<tr><td colspan="9" class="hint">這段期間沒有止盈或止損結束的單。</td></tr>`}
   </table></div></section>
   <section class="box"><h2>交易明細 <small><button class="chip" id="csv">⬇ 匯出 CSV</button></small></h2><div class="tscroll"><table>
     <tr><th>出場時間</th><th>交易對</th><th>方向</th><th class="n">取值價</th><th>結果</th><th class="n">${cfg.pnlMode === "margin" ? "保證金（U）" : "進場金額（U）"}</th><th class="n">盈虧（U）</th><th class="n">資金（U）</th></tr>
@@ -550,6 +594,195 @@ function roundHtml(rs, cls) {
     </table></div>` : ""}
   </section>`;
 }
+// ================= 結果分頁 =================
+const RTABS = [["sum", "總覽"], ["streak", "連賺連虧"], ["round", "一輪"], ["dir", "做多做空"], ["cmp", "策略比較"], ["scan", "止盈止損"]];
+let resTab = localStorage.getItem("btTab") || "sum", stLine = "all", stPick = null, cmpSort = { k: "pnl", dir: -1 }, scanPick = null;
+if (!RTABS.some(t => t[0] === resTab)) resTab = "sum";
+const lineName = l => { const [inst, b] = l.split("|"); return `${coin(inst)} MA${b}`; };
+const pct = (a, b) => b ? `${(a / b * 100).toFixed(1)}%` : "-";
+// 上限是第幾次連虧（連賺）到：照規則從 1 單位一路算
+function capSteps(act, n, cap) { if (!grows(act) || !(cap > 0)) return 0; let u = 1, k = 0; while (u < cap - 1e-9 && k < 50) { u = Math.min(grow(u, act, n), cap); k++; } return k; }
+
+// ---- ① 連賺連虧 ----
+function streakHtml(R) {
+  const lines = [...new Set(R.segs.map(x => x.line))];
+  if (stLine !== "all" && !lines.includes(stLine)) stLine = "all";
+  const segs = R.segs.filter(x => stLine === "all" || x.line === stLine);
+  const col = win => {
+    const ss = segs.filter(x => x.win === win), cnt = new Map(); ss.forEach(x => cnt.set(x.len, (cnt.get(x.len) || 0) + 1));
+    const lens = [...cnt.keys()].sort((a, b) => a - b), max = Math.max(1, ...cnt.values());
+    const k = win ? capSteps(cfg.winAct, +cfg.winN, +cfg.winMax) : capSteps(cfg.lossAct, +cfg.lossN, +cfg.lossMax);
+    const cap = win ? +cfg.winMax : +cfg.lossMax;
+    let rows = "", drawn = false;
+    for (const len of lens) {
+      if (k && !drawn && len > k) { rows += capLine(win, cap, k); drawn = true; }
+      const on = stPick && stPick.win === win && stPick.len === len;
+      rows += `<button class="sbar${on ? " on" : ""}" data-sk="${win ? 1 : 0}|${len}"><span>${len} 次</span><i class="${win ? "g" : "r"}" style="width:${Math.max(2, cnt.get(len) / max * 100)}%"></i><span>${cnt.get(len)}</span></button>`;
+    }
+    if (k && !drawn && lens.length) rows += capLine(win, cap, k);
+    const over = k ? ss.filter(x => x.len > k).length : 0;
+    return { html: `<div><div class="${win ? "up" : "down"} sh">連${win ? "賺" : "虧"}</div><div class="sbars">${rows || `<span class="hint">沒有</span>`}</div></div>`, k, over };
+  };
+  const capLine = (win, cap, k) => `<div class="capline">── 到「${win ? "賺" : "虧"}了之後」上限 ${cap} 單位（連${win ? "賺" : "虧"} ${k} 次）</div>`;
+  const W = col(true), L = col(false);
+  const days = (last.e - last.s) / 864e5, every = L.over ? days / L.over : 0;
+  const pick = stPick ? segs.filter(x => x.win === stPick.win && x.len === stPick.len).sort((a, b) => b.from - a.from) : [];
+  return `<section class="box"><h2>連賺連虧 <small>每一段連賺／連虧出現幾次</small></h2>
+    <div class="chips2"><button data-sl="all" class="${stLine === "all" ? "on" : ""}">全部</button>${lines.map(l => `<button data-sl="${esc(l)}" class="${stLine === l ? "on" : ""}">${esc(lineName(l))}</button>`).join("")}</div>
+    <div class="scols">${W.html}${L.html}</div>
+    <div class="hint">${L.k ? `連虧超過 ${L.k} 次共 ${L.over} 次${L.over ? `（平均約每 ${every < 14 ? `${every.toFixed(1)} 天` : `${(every / 7).toFixed(1)} 週`} 1 次）` : ""}，這些時候會停在上限 ${+cfg.lossMax} 單位進場。` : "「虧了之後」沒有上限或不加碼。"}每條線各自算，點長條列出那幾段的時間。</div>
+    ${stPick ? `<div class="tscroll"><table><tr><th>連${stPick.win ? "賺" : "虧"} ${stPick.len} 次</th><th>從（出場）</th><th>到（出場）</th></tr>
+      ${pick.map(x => `<tr><td>${esc(lineName(x.line))}</td><td>${twy(x.from)}</td><td>${twy(x.to)}</td></tr>`).join("")}</table></div>` : ""}
+  </section>`;
+}
+
+// ---- ⑦ 一輪 ----
+function roundTabHtml(R, cls) {
+  if (!R.roundStat) return `<section class="box"><h2>一輪</h2><div class="hint">目前「一輪怎麼結束」選的是「不分輪」，沒有一輪的統計。改成「一輪」就會出現（不用重跑）。</div></section>`;
+  const all = R.rounds.concat(R.roundStat.open), bucket = n => n >= 10 ? 10 : n, B = new Map();
+  for (const r of all) { const k = bucket(r.n), v = B.get(k) || { all: 0, back: 0, cut: 0, open: 0, n: 0 }; v[r.open ? "open" : r.kind]++; v.n++; B.set(k, v); }
+  const max = Math.max(1, ...[...B.values()].map(v => v.n)), C = { all: "var(--up)", back: "var(--accent)", cut: "var(--down)", open: "var(--muted)" };
+  const stack = [...B.keys()].sort((a, b) => a - b).map(k => { const v = B.get(k);
+    return `<span>${k >= 10 ? "10＋" : k} 單</span><div class="sstack">${["all", "back", "cut", "open"].map(t => v[t] ? `<i title="${t}" style="width:${v[t] / max * 100}%;background:${C[t]}"></i>` : "").join("")}</div><span class="n">${v.n}</span>`; }).join("");
+  const P = new Map();
+  for (const r of R.rounds) { const key = r.seq.map(u => u > 0 ? "+" : "-").join(""), v = P.get(key) || { seq: r.seq, n: 0, money: 0, cum: r.cum }; v.n++; v.money += r.money; P.set(key, v); }
+  const top = [...P.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 10);
+  return `${roundHtml(R.roundStat, cls)}
+  <section class="box"><h2>一輪的分布 <small>一輪幾單結束、怎麼結束</small></h2>
+    <div class="leg"><span><i style="background:var(--up)"></i>全勝</span><span><i style="background:var(--accent)"></i>回本</span><span><i style="background:var(--down)"></i>認賠</span><span><i style="background:var(--muted)"></i>期末未結束</span></div>
+    <div class="stackg">${stack}</div>
+    <div class="tscroll"><table><tr><th>最常出現的一輪</th><th class="n">次數</th><th class="n">單位累計</th><th class="n">平均實際盈虧（U）</th></tr>
+      ${top.map(([k, v]) => `<tr><td>${k.length > 8 ? `<b class="mono">${k.slice(0, 8)}…</b>　<small>共 ${k.length} 單</small>` : `<b class="mono">${k}</b>　<small>${v.seq.map(u => (u > 0 ? "+" : "−") + Math.abs(+u.toFixed(2))).join(" ")}</small>`}</td><td class="n">${v.n}</td><td class="n ${cls(v.cum)}">${uNum(v.cum)}</td><td class="n ${cls(v.money)}">${money(v.money / v.n, true)}</td></tr>`).join("")}</table></div>
+    <div class="hint">實際盈虧跟單位不同，因為依「每單盈虧怎麼算」和手續費計算。</div>
+  </section>`;
+}
+
+// ---- ④ 做多做空 ----
+function dirHtml(R, cls) {
+  const tile = (k, t) => { const D = R.dirs[k]; return `<div class="tile"><small>${t}（${D.n} 筆）</small><b class="${cls(D.pnl)}">${money(D.pnl, true)}</b><em>賺的比例 ${pct(D.w, D.n)}<br>賺 ${D.w}・虧 ${D.n - D.w}・最長連虧 ${D.maxL} 次</em></div>`; };
+  return `<section class="box"><h2>做多做空</h2>
+    <div class="tiles t2">${tile("long", "做多")}${tile("short", "做空")}</div>
+    <div class="tscroll"><table><tr><th>線</th><th>方向</th><th class="n">筆數</th><th class="n">賺的比例</th><th class="n">盈虧（U）</th></tr>
+      ${R.dirLines.map(d => ["long", "short"].map((k, i) => `<tr${i ? ' class="sub"' : ""}><td>${i ? "" : esc(lineName(d.line))}</td><td class="${k === "long" ? "up" : "down"}">${k === "long" ? "做多" : "做空"}</td><td class="n">${d[k].n}</td><td class="n">${pct(d[k].w, d[k].n)}</td><td class="n ${cls(d[k].pnl)}">${money(d[k].pnl, true)}</td></tr>`).join("")).join("")}</table></div>
+    <div class="hint">黃金交叉做多、死亡交叉做空。最長連虧是同一條線、同一個方向連續虧的次數。</div></section>`;
+}
+
+// ---- ② 策略比較 ----
+const cmpCfg = () => Object.assign({ caps: null, modes: ["cycle", "none"], stop: false }, lsJSON("btCmp", {}));
+function cmpCaps() {   // 可比較的上限：照會加碼的規則算前 4 級＋不設上限
+  const act = grows(cfg.lossAct) ? cfg.lossAct : grows(cfg.winAct) ? cfg.winAct : null; if (!act) return [];
+  const n = +(act === cfg.lossAct ? cfg.lossN : cfg.winN), out = []; let u = 1;
+  for (let i = 0; i < 4; i++) { u = grow(u, act, n); out.push(String(+u.toFixed(4))); }
+  return out.concat("0");
+}
+function stopFirst(cap) {   // 認賠點：從頭連虧到上限那一單為止的合計單位
+  if (!grows(cfg.lossAct) || !(cap > 0)) return 0; let u = 1, sum = 0;
+  for (let i = 0; i < 50; i++) { sum += u; if (u >= cap - 1e-9) break; u = Math.min(grow(u, cfg.lossAct, +cfg.lossN), cap); }
+  return +sum.toFixed(4);
+}
+function cmpRows(R) {
+  const C = cmpCfg(), caps = cmpCaps(), sel = caps.filter(c => (C.caps || caps).includes(c)), rows = [];
+  const capOf = c => ({ lossMax: grows(cfg.lossAct) ? c : cfg.lossMax, winMax: grows(cfg.winAct) ? c : cfg.winMax });
+  const label = o => `${o.roundMode === "cycle" ? "一輪" : "不分輪"}・${caps.length ? (o.capU === "0" ? "不設上限" : `上限 ${o.capU}`) : "不加碼"}${+o.stopLoss > 0 ? `・認賠 −${o.stopLoss}` : ""}`;
+  for (const mode of C.modes) for (const c of (caps.length ? sel : ["-"])) {
+    const stops = mode === "cycle" && C.stop && stopFirst(+c) ? ["0", String(stopFirst(+c))] : ["0"];
+    for (const st of stops) rows.push({ capU: c, roundMode: mode, stopLoss: st, ...(caps.length ? capOf(c) : {}) });
+  }
+  const isCur = o => o.roundMode === cfg.roundMode && String(o.lossMax ?? cfg.lossMax) === String(cfg.lossMax) && String(o.winMax ?? cfg.winMax) === String(cfg.winMax) && (cfg.roundMode !== "cycle" || String(+o.stopLoss) === String(+cfg.stopLoss));
+  const out = rows.map(o => ({ o, label: label(o), cur: isCur(o) }));
+  if (!out.some(x => x.cur)) out.push({ o: { roundMode: cfg.roundMode, lossMax: cfg.lossMax, winMax: cfg.winMax, stopLoss: cfg.stopLoss }, cur: true,
+    label: `${cfg.roundMode === "cycle" ? "一輪" : "不分輪"}・虧上限 ${+cfg.lossMax || "不設"}／賺上限 ${+cfg.winMax || "不設"}${cfg.roundMode === "cycle" && +cfg.stopLoss > 0 ? `・認賠 −${cfg.stopLoss}` : ""}` });
+  for (const x of out) { const r = x.cur ? R : simulate(last.runs, x.o); Object.assign(x, { pnl: r.pnl, dd: r.maxDD, min: r.minEq, noCash: r.noCash, rate: r.n ? r.wins / r.n : 0 }); }
+  return { out, caps, C };
+}
+function cmpHtml(R, cls) {
+  const { out, caps, C } = cmpRows(R), sel = C.caps || caps;
+  out.sort((a, b) => (a[cmpSort.k] - b[cmpSort.k]) * cmpSort.dir);
+  const showNo = out.some(x => x.noCash), m0 = v => Math.round(v).toLocaleString("en-US"), m0s = v => (v > 0 ? "+" : "") + m0(v);
+  const th = (k, t) => `<th class="n sortable" data-cs="${k}">${t}${cmpSort.k === k ? (cmpSort.dir < 0 ? " ▼" : " ▲") : ""}</th>`;
+  return `<section class="box"><h2>策略比較 <small>同一份資料，一次比好幾組</small></h2>
+    ${caps.length ? `<div class="crow"><span class="hint">上限</span>${caps.map(c => `<button class="cp${sel.includes(c) ? " on" : ""}" data-cc="${c}">${c === "0" ? "不設" : c}</button>`).join("")}</div>` : `<div class="hint">目前的進場規則不會加碼，所以沒有上限可以比較。</div>`}
+    <div class="crow"><span class="hint">方式</span><button class="cp${C.modes.includes("cycle") ? " on" : ""}" data-cm="cycle">一輪</button><button class="cp${C.modes.includes("none") ? " on" : ""}" data-cm="none">不分輪</button>
+      <button class="cp${C.stop ? " on" : ""}" data-cst="1">加比認賠</button></div>
+    <div class="tscroll"><table><tr><th>進場策略</th>${th("pnl", "總盈虧")}${th("dd", "最大回撤")}${th("min", "最低資金")}${showNo ? th("noCash", "資金不足") : ""}</tr>
+      ${out.map((x, i) => `<tr class="crow-r${x.cur ? " cur" : ""}" data-cr="${i}"><td>${esc(x.label)}${x.cur ? ` <span class="tag">目前</span>` : ""}</td><td class="n ${cls(x.pnl)}">${m0s(x.pnl)}</td>
+        <td class="n down">${m0s(-x.dd)}</td><td class="n">${m0(x.min)}</td>${showNo ? `<td class="n">${x.noCash || ""}</td>` : ""}</tr>`).join("")}</table></div>
+    <div class="hint">金額單位 U（四捨五入到整數）。「上限」同時套用到虧了之後、賺了之後（會加碼的那條規則）；「加比認賠」會多比一組：一輪虧到從頭連虧到上限的合計就認賠。點欄位標題排序；點一列可以把那組設定套用到上面的「資金與進場策略」。</div></section>`;
+}
+
+// ---- ⑥ 止盈止損掃描 ----
+const parseList = v => [...new Set(String(v).split(/[,，、\s]+/).map(parseFloat).filter(x => x > 0 && x < 100))].sort((a, b) => a - b).slice(0, 8);
+function scanHtml(R, cls) {
+  const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.5"), S = last.scan;
+  const fresh = S && S.key === `${tps}|${sls}`;
+  const curPlan = (() => { const ps = last.runs.filter(r => r.plan).map(r => r.plan); if (!ps.length || ps.some(p => p.unit !== "%" || p.tp !== ps[0].tp || p.sl !== ps[0].sl)) return null; return ps[0]; })();
+  let grid = "";
+  if (fresh) {
+    const cells = S.cells.map(c => ({ ...c, r: simulate(c.runs) })), mx = Math.max(1, ...cells.map(c => Math.abs(c.r.pnl)));
+    grid = `<div class="heat" style="grid-template-columns:44px repeat(${sls.length},1fr)"><span></span>${sls.map((v, i) => `<span class="h">${i ? "" : "損 "}${v}%</span>`).join("")}
+      ${tps.map(tp => `<span class="h">${tp === tps[0] ? "盈 " : ""}${tp}%</span>` + sls.map(sl => { const c = cells.find(x => x.tp === tp && x.sl === sl), v = c.r.pnl, a = 0.12 + 0.6 * Math.abs(v) / mx;
+        const bg = v > 0 ? `rgba(46,160,67,${a})` : v < 0 ? `rgba(248,81,73,${a})` : "var(--panel2)", cur = curPlan && curPlan.tp === tp && curPlan.sl === sl, pk = scanPick && scanPick.tp === tp && scanPick.sl === sl;
+        return `<button class="hc${cur ? " cur" : ""}${pk ? " pk" : ""}" data-hc="${tp}|${sl}" style="background:${bg}">${v > 0 ? "+" : ""}${Math.round(v)}<small>${c.r.n ? Math.round(c.r.wins / c.r.n * 100) : 0}%</small></button>`; }).join("")).join("")}</div>`;
+    const pc = scanPick && cells.find(x => x.tp === scanPick.tp && x.sl === scanPick.sl);
+    if (pc) { const r = pc.r; grid += `<div class="tiles">
+      <div class="tile"><small>止盈 ${pc.tp}%／止損 ${pc.sl}%</small><b class="${cls(r.pnl)}">${money(r.pnl, true)}</b><em>${r.n} 筆・賺 ${r.wins}・虧 ${r.n - r.wins}</em></div>
+      <div class="tile"><small>賺的比例</small><b>${pct(r.wins, r.n)}</b><em>最長連賺 ${r.maxWin}・連虧 ${r.maxLoss}</em></div>
+      <div class="tile"><small>最大回撤</small><b class="down">${money(-r.maxDD)}</b><em>最低資金 ${money(r.minEq)}</em></div></div>
+      <div class="hint">要用這組看完整結果：上面「止盈止損」選「這次回測自訂（百分比）」、填 ${pc.tp}／${pc.sl}，再按「開始回測」。</div>`; }
+  }
+  return `<section class="box"><h2>止盈止損 <small>同樣的取值，試不同比例</small></h2>
+    <div class="row2"><label>止盈 %<input id="scanTp" value="${esc(cfg.scanTp ?? "1,1.5,2,2.5,3")}"></label><label>止損 %<input id="scanSl" value="${esc(cfg.scanSl ?? "1,1.5,1.8,2,2.5")}"></label></div>
+    <div class="hint">用逗號分開，各最多 8 個。要重算進場和出場，所以要按按鈕才跑（${last.mode === "fine" ? "精確模式：第一次要讀小週期 K 棒，會比較久" : "快速模式：幾秒"}）。金額照目前的「資金與進場策略」，改策略會立刻更新、不用重掃。</div>
+    <div class="run"><button id="scanGo">${fresh ? "重新掃描" : "開始掃描"} ${tps.length * sls.length} 組</button><button class="sec" id="scanStop" hidden>停止</button></div>
+    <div class="hint" id="scanProg"></div>
+    ${grid ? grid + `<div class="hint">格子：總盈虧（U），下面小字是賺的比例。綠＝賺、紅＝虧，顏色越深數字越大；${curPlan ? "藍框＝目前的設定；" : ""}點格子看那一組。</div>` : S && !fresh ? `<div class="hint">比例改了，請重新掃描。</div>` : ""}
+  </section>`;
+}
+async function runScan() {
+  const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.5");
+  if (!tps.length || !sls.length) return alert("請輸入止盈、止損的百分比");
+  const ok = last.runs.filter(r => r.ctx), total = tps.length * sls.length * ok.length; let k = 0;
+  stopFlag = false; $("scanGo").disabled = true; $("scanStop").hidden = false;
+  const prog = t => { const el = $("scanProg"); if (el) el.textContent = t; };
+  try {
+    const cells = [];
+    for (const tp of tps) for (const sl of sls) {
+      const runs = [];
+      for (const run of ok) { k++;
+        runs.push({ inst: run.inst, rounds: await trackAll(run.ctx, { tp, sl, unit: "%" }, (p, what) => prog(`${k}／${total}　止盈 ${tp}%・止損 ${sl}%　${coin(run.inst)}：${what}`)) });
+        prog(`${k}／${total}　止盈 ${tp}%・止損 ${sl}%`); await sleep(0);
+      }
+      cells.push({ tp, sl, runs });
+    }
+    last.scan = { key: `${tps}|${sls}`, cells }; scanPick = null; showResult();
+  } catch (err) { prog(stopFlag ? "已停止。" : `掃描失敗：${err.message}`); }
+  finally { const g = $("scanGo"); if (g) { g.disabled = false; $("scanStop").hidden = true; } }
+}
+const TAB_HTML = { streak: streakHtml, round: roundTabHtml, dir: dirHtml, cmp: cmpHtml, scan: scanHtml };
+$("out").addEventListener("click", e => {
+  const t = e.target.closest("[data-rtab],[data-sl],[data-sk],[data-cc],[data-cm],[data-cst],[data-cs],[data-cr],[data-hc],#scanGo,#scanStop"); if (!t) return;
+  const d = t.dataset;
+  if (d.rtab) { resTab = d.rtab; localStorage.setItem("btTab", resTab); showResult(); return; }
+  if (d.sl) { stLine = d.sl; stPick = null; }
+  else if (d.sk) { const [w, l] = d.sk.split("|"); const p = { win: w === "1", len: +l }; stPick = stPick && stPick.win === p.win && stPick.len === p.len ? null : p; }
+  else if (d.cc || d.cm || d.cst) { const C = cmpCfg(), caps = cmpCaps();
+    if (d.cc) { const s0 = new Set(C.caps || caps); s0.has(d.cc) ? s0.delete(d.cc) : s0.add(d.cc); if (!s0.size) return; C.caps = caps.filter(c => s0.has(c)); }
+    if (d.cm) { const s0 = new Set(C.modes); s0.has(d.cm) ? s0.delete(d.cm) : s0.add(d.cm); if (!s0.size) return; C.modes = ["cycle", "none"].filter(m => s0.has(m)); }
+    if (d.cst) C.stop = !C.stop;
+    lsSet("btCmp", C); }
+  else if (d.cs) { cmpSort = cmpSort.k === d.cs ? { k: d.cs, dir: -cmpSort.dir } : { k: d.cs, dir: d.cs === "dd" || d.cs === "noCash" ? 1 : -1 }; }
+  else if (d.cr) { const { out } = cmpRows(simulate(last.runs)); out.sort((a, b) => (a[cmpSort.k] - b[cmpSort.k]) * cmpSort.dir); const x = out[+d.cr];
+    if (!x || x.cur) return;
+    if (!confirm(`把「資金與進場策略」改成：\n${x.label}\n\n確定套用嗎？`)) return;
+    for (const k of ["roundMode", "lossMax", "winMax", "stopLoss"]) if (x.o[k] != null) cfg[k] = String(x.o[k]);
+    saveCfg(); renderForm(); }
+  else if (d.hc) { const [tp, sl] = d.hc.split("|").map(Number); scanPick = scanPick && scanPick.tp === tp && scanPick.sl === sl ? null : { tp, sl }; }
+  else if (t.id === "scanGo") { runScan(); return; }
+  else if (t.id === "scanStop") { stopFlag = true; return; }
+  showResult();
+});
+$("out").addEventListener("change", e => { if (e.target.id === "scanTp" || e.target.id === "scanSl") { cfg[e.target.id] = e.target.value; saveCfg(); showResult(); } });
+
 function drawCurve(pts, cap0) {
   const cv = $("eq"); if (!cv || pts.length < 2) return;
   const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr;
@@ -596,7 +829,7 @@ $("go").addEventListener("click", async () => {
       try { runs.push(await runInst(id, cfg.bar, s, e, cfg.mode, prog)); }
       catch (err) { if (stopFlag) throw err; runs.push({ inst: id, error: err instanceof TypeError ? "無法連線" : err.message, rounds: [] }); }
     }
-    last = { runs, s, e, bar: cfg.bar, from: cfg.from, to: cfg.to, mode: cfg.mode };
+    last = { runs, s, e, bar: cfg.bar, from: cfg.from, to: cfg.to, mode: cfg.mode }; stPick = null; scanPick = null;
     showResult();
     $("progText").textContent = `完成，用了 ${Math.round((Date.now() - t0) / 1000)} 秒。`;
   } catch (err) {
