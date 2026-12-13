@@ -867,8 +867,18 @@ const BK = (() => {
   }
   const every = () => lsJSON("bkEvery", 3);   // 天；0 = 不提醒
   // ---- 同步（QR 碼／連結）：資料壓縮後放在網址 # 後面，不會傳到任何伺服器 ----
-  const LOCAL = new Set(["xBar", "xSort", "xFreq", "xTab", "xOrdView", "inst", "bkEvery"]);   // 每台裝置自己的畫面偏好，不同步
-  const syncData = () => { const d = collect(); for (const k of LOCAL) delete d[k]; return d; };
+  const LOCAL = new Set(["xBar", "xSort", "xFreq", "xTab", "xOrdView", "inst", "bkEvery", "btTab", "syncParts"]);   // 每台裝置自己的畫面偏好，不同步
+  // 止盈止損跟預設一樣的不用帶（沒自訂、只是舊設定複製出來的），可以少很多資料；MA 線比對預設、策略 A 比對 1.5%／2%
+  const samePlan = (p, q) => +p.tp === +q.tp && +p.sl === +q.sl && (p.unit || "%") === (q.unit || "%");
+  function slimPlans(d) {
+    if (!d.plans) return;
+    try {
+      const all = JSON.parse(d.plans), def = planDefault();
+      for (const [k, p] of Object.entries(all)) if (samePlan(p, k.split("|")[2] === "A" ? A_PLAN : def)) delete all[k];
+      if (Object.keys(all).length) d.plans = JSON.stringify(all); else delete d.plans;
+    } catch {}
+  }
+  const syncData = () => { const d = collect(); for (const k of LOCAL) delete d[k]; slimPlans(d); return d; };
   const b64u = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
   const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
   const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
@@ -884,6 +894,27 @@ const BK = (() => {
     return JSON.parse(new TextDecoder().decode(bytes));
   }
   const syncUrl = code => new URL("cross.html", location.href).href.split("#")[0] + "#sync=" + code;
+  // 資料太多放不進一張 QR 碼：拆成好幾張（#syncp=編號-第幾張-共幾張.內容），掃描時自動湊齊
+  const PART = 1100;
+  const partUrls = code => { const id = Math.random().toString(36).slice(2, 6), n = Math.ceil(code.length / PART);
+    return Array.from({ length: n }, (_, i) => new URL("cross.html", location.href).href.split("#")[0] + `#syncp=${id}-${i + 1}-${n}.${code.slice(i * PART, (i + 1) * PART)}`); };
+  const PART_RE = /#syncp=([a-z0-9]{4})-(\d+)-(\d+)\.([\w.-]+)/;
+  // 收集分張：回傳完整的 code，還沒收齊回傳 { got, n }
+  function addPart(m) {
+    const [, id, i, n, body] = m; let st = lsJSON("syncParts", null);
+    if (!st || st.id !== id || Date.now() - st.t > 30 * 6e4) st = { id, n: +n, parts: {}, t: Date.now() };
+    st.parts[i] = body; lsSet("syncParts", st);
+    const got = Object.keys(st.parts).length;
+    if (got < st.n) return { got, n: st.n };
+    localStorage.removeItem("syncParts");
+    return Array.from({ length: st.n }, (_, k) => st.parts[k + 1]).join("");
+  }
+  // 各項資料大概占多少（給「為什麼那麼大」的說明）
+  const NAMES = { notes: "筆記", plans: "止盈止損", orders: "掛單標記", planManual: "手動狀態", btCfg: "回測設定", btCmp: "策略比較設定", xList: "交易對清單", maLines: "K 線設定", maTool: "畫線工具", barTabs: "週期按鈕" };
+  const bigItems = d => { const tot = Object.values(d).reduce((a, v) => a + new TextEncoder().encode(v).length, 0) || 1;
+    return Object.entries(d).map(([k, v]) => [NAMES[k] || k, new TextEncoder().encode(v).length]).sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .map(([k, n]) => `${k} ${Math.round(n / tot * 100)}%`).join("、"); };
+  let qrTimer = null;
   let qrLib = null;
   const loadQR = () => qrLib || (qrLib = new Promise((ok, bad) => {
     const sc = document.createElement("script");
@@ -898,21 +929,41 @@ const BK = (() => {
   };
   async function makeSync() {
     const box = sheet.querySelector("#syncBox");
+    clearInterval(qrTimer);
     box.innerHTML = `<div class="pp-note">產生中…</div>`;
     try {
-      const d = syncData(), url = syncUrl(await encode({ t: Date.now(), d }));
-      let qr = "";
-      try {
-        const q = (await loadQR())(0, "L"); q.addData(url, "Byte"); q.make();
-        qr = `<div class="sync-qr">${q.createSvgTag({ cellSize: 4, margin: 4, scalable: true })}</div>`;
-      } catch (e) {
-        qr = `<div class="pp-note err">${/overflow/i.test(e.message || e) ? "資料太多，放不進 QR 碼：請改用下面的「複製連結」或「分享」。" : esc(e.message || e)}</div>`;
+      const d = syncData(), code = await encode({ t: Date.now(), d }), url = syncUrl(code);
+      const svg = text => { const q = qrLib0(0, "L"); q.addData(text, "Byte"); q.make(); return q.createSvgTag({ cellSize: 4, margin: 4, scalable: true }); };
+      const qrLib0 = await loadQR();
+      let qr = "", parts = null;
+      try { qr = `<div class="sync-qr">${svg(url)}</div>`; }
+      catch (e) {
+        if (!/overflow/i.test(e.message || e)) throw e;
+        parts = partUrls(code);
+        if (parts.length > 12) qr = `<div class="pp-note err">資料太多（約 ${(code.length / 1024).toFixed(1)} KB），QR 碼要 ${parts.length} 張才放得下：請改用下面的「複製連結」或「分享」。占最多的是：${bigItems(d)}。</div>`;
+        else qr = `<div class="pp-note">資料約 ${(code.length / 1024).toFixed(1)} KB，一張 QR 碼放不下（占最多的是：${bigItems(d)}），已拆成 <b>${parts.length} 張</b>，會自動輪流顯示。
+            在另一台按「📷 掃描 QR 碼」一直對準這裡，收齊會自動匯入。</div>
+          <div class="sync-qr">${parts.map((u, k) => `<div data-qp="${k}"${k ? " hidden" : ""}>${svg(u)}</div>`).join("")}</div>
+          <div class="qp-nav"><button class="pp-btn" data-bk="qpPrev">‹</button><b id="qpNo">第 1／${parts.length} 張</b><button class="pp-btn" data-bk="qpNext">›</button><button class="pp-btn" data-bk="qpPlay">⏸ 暫停</button></div>`;
       }
-      box.innerHTML = `${qr}<div class="pp-note">內容：${summary(d)}。在另一台打開這個網頁的「備份／同步」，按「📷 掃描 QR 碼」對準這裡（也可以用手機相機直接掃），確認後匯入（會覆蓋那台的資料）。</div>
+      box.innerHTML = `${qr}<div class="pp-note">內容：${summary(d)}。${parts ? "" : "在另一台打開這個網頁的「備份／同步」，按「📷 掃描 QR 碼」對準這裡（也可以用手機相機直接掃），確認後匯入（會覆蓋那台的資料）。"}</div>
         <div class="sync-btns"><button class="pp-btn" data-bk="copy">📋 複製連結</button>${navigator.share ? `<button class="pp-btn" data-bk="share">📤 分享</button>` : ""}</div>
         <div class="pp-note">電腦沒有相機時：在手機按「分享」傳到 LINE（例如傳給自己），再到電腦打開連結。連結含有你的資料，請勿傳給別人。</div>`;
       box.dataset.url = url;
+      if (parts && parts.length <= 12) { box.dataset.qp = "0"; box.dataset.qn = parts.length; qrPlay(true); }
     } catch (e) { box.innerHTML = `<div class="pp-note err">產生失敗：${esc(e.message || e)}</div>`; }
+  }
+  function qrShow(k) {
+    const box = sheet.querySelector("#syncBox"), n = +box.dataset.qn; if (!n) return;
+    k = (k + n) % n; box.dataset.qp = k;
+    box.querySelectorAll("[data-qp]").forEach(el => el.hidden = +el.dataset.qp !== k);
+    const no = box.querySelector("#qpNo"); if (no) no.textContent = `第 ${k + 1}／${n} 張`;
+  }
+  function qrPlay(on) {
+    clearInterval(qrTimer); qrTimer = null;
+    const box = sheet.querySelector("#syncBox"), b = box.querySelector('[data-bk="qpPlay"]');
+    if (on) qrTimer = setInterval(() => { if (sheet.hidden || !box.dataset.qn) return clearInterval(qrTimer); qrShow(+box.dataset.qp + 1); }, 1600);
+    if (b) b.textContent = on ? "⏸ 暫停" : "▶ 輪播";
   }
   async function copySync() {
     const url = sheet.querySelector("#syncBox").dataset.url; if (!url) return;
@@ -925,6 +976,13 @@ const BK = (() => {
   }
   // 打開帶有 #sync= 的網址：確認後匯入
   async function receive() {
+    const p = PART_RE.exec(location.hash);
+    if (p) {
+      history.replaceState(null, "", location.pathname + location.search);
+      const r = addPart(p);
+      if (typeof r === "string") return applyCode(r);
+      return alert(`已收到同步資料第 ${p[2]}／${p[3]} 張（目前收齊 ${r.got}／${r.n}）。\n請繼續掃描其他張；用這個網頁「備份／同步」裡的「📷 掃描 QR 碼」可以一次掃完。`);
+    }
     const m = /^#sync=([01]\.[\w-]+)$/.exec(location.hash); if (!m) return;
     history.replaceState(null, "", location.pathname + location.search);
     await applyCode(m[1]);
@@ -936,7 +994,7 @@ const BK = (() => {
       const mins = Math.round((Date.now() - obj.t) / 6e4);
       const age = mins < 1 ? "剛剛" : mins < 60 ? `${mins} 分鐘前` : mins < 1440 ? `${Math.round(mins / 60)} 小時前` : `${Math.round(mins / 1440)} 天前`;
       if (!confirm(`要匯入同步資料嗎？\n\n產生時間：${age}${mins >= 30 ? "（有點舊，確認是最新的再匯入）" : ""}\n內容：${summary(obj.d)}\n\n這台裝置的交易對、止盈止損、已掛單、筆記會被覆蓋。`)) return;
-      for (const k of Object.keys(syncData())) localStorage.removeItem(k);
+      for (const k of Object.keys(collect())) if (!LOCAL.has(k)) localStorage.removeItem(k);   // 全部同步項目先清掉（止盈止損沒帶＝都用預設）
       for (const [k, v] of Object.entries(obj.d)) if (typeof v === "string" && !SKIP.has(k) && !LOCAL.has(k)) localStorage.setItem(k, v);
       localStorage.removeItem("planSeen");   // 提醒紀錄重新開始，避免匯入後一次跳一堆
       lsSet("bkHash", hash(collect()));
@@ -987,6 +1045,14 @@ const BK = (() => {
         let text = null; try { text = await detect(); } catch {}
         const m = text && /#sync=([01]\.[\w-]+)/.exec(text);
         if (m) { navigator.vibrate?.(80); stopScan(); return applyCode(m[1]); }
+        const p = text && PART_RE.exec(text);
+        if (p) {
+          const r = addPart(p);
+          if (typeof r === "string") { navigator.vibrate?.(80); stopScan(); return applyCode(r); }
+          if (msg.dataset.last !== p[2]) { navigator.vibrate?.(30); msg.dataset.last = p[2]; }
+          msg.textContent = `已掃到 ${r.got}／${r.n} 張，繼續對準（會自動輪流顯示下一張）…`;
+          await sleep(150); continue;
+        }
         if (text) msg.textContent = "這不是同步用的 QR 碼，請掃描「備份／同步」產生的 QR 碼";
         await sleep(250);
       }
@@ -1080,7 +1146,9 @@ const BK = (() => {
         if (k === "export") return exportFile();
         if (k === "import") return sheet.querySelector("#bkFile").click();
         if (k === "sync") { stopScan(); return makeSync(); }
-        if (k === "scan") { sheet.querySelector("#syncBox").innerHTML = ""; return startScan(); }
+        if (k === "qpPrev" || k === "qpNext") { qrPlay(false); return qrShow(+sheet.querySelector("#syncBox").dataset.qp + (k === "qpNext" ? 1 : -1)); }
+        if (k === "qpPlay") return qrPlay(!qrTimer);
+        if (k === "scan") { clearInterval(qrTimer); const sb = sheet.querySelector("#syncBox"); sb.innerHTML = ""; delete sb.dataset.qn; return startScan(); }
         if (k === "scanStop") return stopScan();
         if (k === "copy") return copySync();
         if (k === "share") return shareSync();
@@ -1089,7 +1157,7 @@ const BK = (() => {
       });
       sheet.querySelector("#bkFile").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) importFile(f); });
     }
-    sheet.querySelector("#syncBox").innerHTML = ""; delete sheet.querySelector("#syncBox").dataset.url;
+    clearInterval(qrTimer); sheet.querySelector("#syncBox").innerHTML = ""; delete sheet.querySelector("#syncBox").dataset.url; delete sheet.querySelector("#syncBox").dataset.qn;
     sheet.hidden = false; document.documentElement.classList.add("pp-lock"); renderSheet();
   }
   function init() {
