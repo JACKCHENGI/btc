@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=32">
+<link rel="stylesheet" href="common.css?v=33">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -204,7 +204,7 @@
   </div>
 </main>
 
-<script src="common.js?v=32"></script>
+<script src="common.js?v=33"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -564,21 +564,23 @@ function onAction(e) {
   const btn = e.target.closest("[data-act],.mchips [data-m],[data-ord]"); if (!btn) return;
   if (btn.dataset.ord !== undefined) {
     const all = lsJSON("orders", {}), k = manualKey(btn.dataset.id, +btn.dataset.b);
-    if (btn.dataset.ord === "ask") {
-      const coin = btn.dataset.id.split("-")[0];
-      if (!confirm(`${coin} MA${btn.dataset.b}：${btn.textContent.trim()}\n\n要取消（清除）這筆已掛單標記嗎？`)) return;
-      btn.dataset.ord = "clear";
-    }
-    if (btn.dataset.ord === "pre") {
-      const cur = all[k], r = results.get(btn.dataset.id), p = r?.pairs?.find(x => x.b === +btn.dataset.b);
-      const os = cur && p ? orderState(btn.dataset.id, p) : null;
-      if (os && os.cls !== "done" && !confirm(`MA${btn.dataset.b} 原本有一筆掛單標示：\n${os.text}\n\n標示預先掛單會取代它，確定嗎？`)) return;
-      all[k] = { ts: +btn.dataset.ts, at: Date.now(), pre: true };
-    } else if (btn.dataset.ord === "set") {
-      const r = results.get(btn.dataset.id), p = r?.pairs?.find(x => x.b === +btn.dataset.b), os = all[k] && p ? orderState(btn.dataset.id, p) : null;
-      if (os?.need && !confirm(`MA${btn.dataset.b} 還有一筆舊的掛單標示：\n${os.text}\n\n請確認舊單已經撤掉。標示這一輪已掛單會取代舊的標示，確定嗎？`)) return;
-      all[k] = { ts: +btn.dataset.ts, at: Date.now() };
-    } else delete all[k];
+    // 標示、取消都先確認，避免誤觸
+    const id = btn.dataset.id, b = +btn.dataset.b, act = btn.dataset.ord, r = results.get(id), p = r?.pairs?.find(x => x.b === b);
+    const head = `${id.split("-")[0]}${/-SWAP$/.test(id) ? " 永續" : ""} MA${b}`;
+    const os = all[k] && p ? orderState(id, p) : null, d = pxd(id, r?.price);
+    const what = ts => { const R = p?.rounds?.find(x => x.e.ts === ts), pv = r?.preview?.[b];
+      if (R) return `${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)}・${R.long ? "做多" : "做空"} 取值 ${fmt(R.entry, d)}（盈 ${fmt(R.tp, d)}・損 ${fmt(R.sl, d)}）`;
+      if (pv && pv.ts === ts) return `預告取值 約 ${fmt(pv.value, d)}・${pv.golden ? "做多" : "做空"}（${pv.close} 收盤確認）`;
+      return ""; };
+    let msg;
+    if (act === "set" || act === "pre") {
+      msg = `${head}\n${what(+btn.dataset.ts)}\n\n確定${act === "pre" ? "已預先掛單" : "已掛單"}，要標示嗎？`;
+      if (os && os.cls !== "done") msg += `\n\n⚠ 原本的標示會被取代：\n${os.text}${os.need ? "\n（請確認舊單已經撤掉）" : ""}`;
+    } else msg = `${head}\n${os ? os.text : what(+btn.dataset.ts)}\n\n確定要取消（清除）這筆掛單標示嗎？`;
+    if (!confirm(msg)) return;
+    if (act === "pre") all[k] = { ts: +btn.dataset.ts, at: Date.now(), pre: true };
+    else if (act === "set") all[k] = { ts: +btn.dataset.ts, at: Date.now() };
+    else delete all[k];
     lsSet("orders", all); recompute(btn.dataset.id); render(); return;
   }
   if (btn.dataset.act === "edit") {
