@@ -66,6 +66,7 @@
   /* 每條線：取值、方向、狀態、止盈止損 */
   .pl { display:grid; grid-template-columns: auto 1fr auto; gap:4px 10px; align-items:center; font-size:13px; padding:6px 0; }
   .pl + .pl { border-top:1px dashed var(--line); }
+  .mtag.atag { background:#f0b429; }
   .mtag { font-size:12px; font-weight:700; color:#0d1117; border-radius:6px; padding:2px 8px; min-width:52px; text-align:center; }
   .pl .v { font: 700 17px var(--mono); font-variant-numeric: tabular-nums; }
   .pl .s { display:flex; gap:5px; align-items:center; justify-content:flex-end; }
@@ -189,6 +190,7 @@
     <button type="button" class="btn" id="bkBtn">💾 備份／同步</button>
     <button type="button" class="btn" id="wakeBtn" aria-pressed="false">🔆 螢幕常亮</button>
     <button type="button" class="btn" id="sndBtn" aria-pressed="true">🔊 提示音：開</button>
+    <button type="button" class="btn" id="aBtn" aria-pressed="true">📈 策略A：顯示</button>
   </div>
   <div class="defaults" id="defaults"></div>
 
@@ -213,7 +215,7 @@
   </div>
 </main>
 
-<script src="common.js?v=40"></script>
+<script src="common.js?v=42"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -269,7 +271,7 @@ async function quickOne(id) {
   if (!r || r.error || r.bar !== bar) return loadOne(id);
   try {
     const rows = await getJSON(`${OKX}/market/candles?instId=${encodeURIComponent(id)}&bar=${bar}&limit=2`);
-    const cs = rows.reverse().map(x => ({ ts: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], confirm: x[8] === "1" }));
+    const cs = rows.reverse().map(x => ({ ts: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5], confirm: x[8] === "1" }));
     const lastClosed = cs.filter(c => c.confirm).at(-1);
     if (lastClosed && lastClosed.ts !== r.lastClosedTs) return loadOne(id);   // 新 K 棒收盤：取值可能改變
     for (const c of cs) {
@@ -277,6 +279,7 @@ async function quickOne(id) {
       if (k >= 0) r.candles[k] = c; else r.candles.push(c);
     }
     r.price = cs.at(-1).c;
+    computeA(r);
     markQuiet(id, r);
     previewCheck(r, r.silent);
     if (!r.pending && !r.refining) await refineRounds(r);
@@ -509,6 +512,11 @@ function render() {
       return `<div class="pl">${mtag(p)}<span class="v">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}</span>
         <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span>${os ? `<button class="ord ${os.cls}" data-ord="ask" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${os.text}</button>` : ""}${(!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 點一下標示已掛單</em></button>` : ""}${pre}</div>`;
     }).join("");
+    const A = showA() ? r.A : null, aTag = `<span class="mtag atag">策略A</span>`;
+    const aLine = !showA() ? "" : !A ? `<div class="pl">${aTag}<span class="none">讀不到日線或成交量</span></div>`
+      : A.round ? `<div class="pl">${aTag}<span class="v">${fmt(A.round.entry, d)}</span><span class="s">${dir(A.round)}${statusChip(id, A.round)}</span>
+        <span class="m">${A.round.long ? "突破" : "跌破"} ${tw(A.round.e.ts)} · 盈 <b class="up">${fmt(A.round.tp, d)}</b> · 損 <b class="down">${fmt(A.round.sl, d)}</b></span></div>`
+      : `<div class="pl">${aTag}<span class="none">近期沒有突破訊號</span><span class="m">${aWatch(A, d)}</span></div>`;
     const note = notes[id] ? `<div class="note-sum">📝 ${esc(notes[id].split("\n")[0])}</div>` : "";
     // 展開：止盈止損設定、MA15／MA30 各一個區塊、筆記、紀錄
     const ed = editing?.id === id;
@@ -543,10 +551,10 @@ function render() {
     const htabs = `<div class="htabs">${[["all", "全部"], ...r.pairs.map(p => [String(p.b), `MA${p.b}`])].map(([v, t]) =>
       `<button data-ht="${v}" data-id="${esc(id)}" class="${ht === v ? "on" : ""}">${t}</button>`).join("")}</div>`;
     return `<details class="row${fresh ? " fresh" : ""}" data-id="${esc(id)}"${openRows.has(id) ? " open" : ""}>
-      <summary>${head(fresh, fmt(r.price, d))}${planSum(plan, custom)}${lines}${note}</summary>
+      <summary>${head(fresh, fmt(r.price, d))}${planSum(plan, custom)}${lines}${aLine}${note}</summary>
       <div class="rbody">
         <div class="mine" data-id="${esc(id)}">
-          ${planBox}${detail}
+          ${planBox}${detail}${A ? aDetail(id, A, r.price, d) : ""}
           <div class="box"><h3>筆記</h3>
             <textarea data-note placeholder="記錄進場理由、倉位、想法…">${esc(notes[id] || "")}</textarea>
             <div class="saved" data-saved></div></div>
@@ -561,6 +569,32 @@ function render() {
   }).join("") || `<div class="status">${ordView === "todo" ? "沒有已取值、還沒掛單的交易對。" : ordView === "ord" ? "還沒有標示已掛單的交易對。" : `「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「編輯清單」加入。`}</div>`;
 }
 let renderLater = false;
+// ---- 策略 A（研究報告）：突破＋放量＋日線趨勢 ----
+const showA = () => lsJSON("showA", true);
+const volFmt = v => new Intl.NumberFormat("zh-TW", { notation: "compact", maximumFractionDigits: 1 }).format(v);
+const aWatch = (A, d) => A.up == null ? "日線資料不足" : A.up
+  ? `日線多頭：收盤 &gt; <b class="up">${fmt(A.hh, d)}</b>、量 &gt; ${volFmt(A.vol)} 就做多`
+  : `日線空頭：收盤 &lt; <b class="down">${fmt(A.ll, d)}</b>、量 &gt; ${volFmt(A.vol)} 就做空`;
+function aDetail(id, A, price, d) {
+  const R = A.round, st = roundStats(A.rounds);
+  const top = R ? (() => {
+    const lo = Math.min(R.sl, R.tp), hi = Math.max(R.sl, R.tp), pos = Math.max(0, Math.min(100, (price - lo) / (hi - lo) * 100));
+    const when = R.result ? `${R.result.type === "tp" ? "止盈" : "止損"}於 ${tw(R.result.ts)}${R.result.same ? "（同一根 K 棒分不出先後，保守算止損）" : ""}`
+      : R.entryAt ? `${tw(R.entryAt.ts)} 開盤進場，持倉中` : "下一根 K 棒開盤進場";
+    return `<h3><span style="display:flex;gap:6px;align-items:center"><span class="mtag atag">策略A</span><span class="dir ${R.long ? "long" : "short"}">${R.long ? "做多" : "做空"}</span></span>${statusChip(id, R)}</h3>
+      <div class="lv3"><div><small>進場（市價）</small><b>${fmt(R.entry, d)}</b><em>${R.long ? "突破" : "跌破"} ${tw(R.e.ts)}</em></div>
+        <div><small>止盈 1.5%</small><b class="up">${fmt(R.tp, d)}</b></div><div><small>止損 2%</small><b class="down">${fmt(R.sl, d)}</b></div></div>
+      <div class="pbar${R.long ? "" : " short"}"><i style="left:${pos}%"></i><span style="left:${Math.max(12, Math.min(88, pos))}%">現價 ${fmt(price, d)}</span></div>
+      <div class="stat">${when}</div>`; })() : `<h3><span class="mtag atag">策略A</span></h3>`;
+  return `<div class="box pbox" style="border-left-color:#f0b429">${top}
+    <div class="stat">下一個訊號：${aWatch(A, d)}</div>
+    <div class="stat">近 ${st.n} 次訊號：止盈 ${st.tp}、止損 ${st.sl}${st.skip ? `（持倉中略過 ${st.skip}）` : ""}${st.rate == null ? "" : ` · 勝率 ${st.rate}%`}</div>
+    <div class="stat">規則：收盤突破前 55 根最高點（跌破最低點）＋成交量大於前 20 根平均 1.5 倍＋日線收盤在 SMA50 之上（之下）→ 下一根開盤市價進場，止盈 1.5%、止損 2%。研究用 2 小時週期，扣成本後約打平，請小部位觀察。</div>
+  </div>`;
+}
+function syncA() { const on = showA(); $("aBtn").setAttribute("aria-pressed", on); $("aBtn").textContent = on ? "📈 策略A：顯示" : "📈 策略A：隱藏"; }
+$("aBtn").addEventListener("click", () => { lsSet("showA", !showA()); syncA(); render(); });
+syncA();
 // 重新計算某個交易對的止盈止損（改設定後不必重新讀 K 棒）
 function recompute(id) {
   const r = results.get(id); if (!r || r.error || !r.candles) return;
