@@ -134,6 +134,13 @@
   .plsum b { font:700 13px var(--mono); }
   .plsum .pk { font-size:11px; font-weight:700; color:#0d1117; background:var(--muted); border-radius:4px; padding:0 6px; }
   .plsum small { margin-left:auto; font-size:11px; }
+  .plsum > span { display:inline-flex; gap:4px; align-items:baseline; }
+  .plsum em { font-style:normal; font-size:10px; border:1px solid var(--line); border-radius:4px; padding:0 4px; }
+  .pltabs { display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 10px; }
+  .pltabs button { flex:1 1 0; min-width:0; flex-wrap:wrap; justify-content:center; display:flex; gap:4px 6px; align-items:center; background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:6px 8px; color:var(--fg); font:12px var(--mono); cursor:pointer; }
+  .pltabs button.on { border-color:var(--accent, #58a6ff); box-shadow:0 0 0 1px var(--accent, #58a6ff); }
+  .pltabs button small { color:var(--muted); font-family:inherit; }
+  .pltabs .mtag { min-width:0; }
   details.row[open] > summary .plsum { display:none; }
   .htabs { display:flex; gap:6px; margin:4px 0 6px; }
   .htabs button { font-size:12px; padding:4px 12px; border-radius:999px; border:1px solid var(--line); background:var(--panel2); color:var(--muted); cursor:pointer; }
@@ -215,7 +222,7 @@
   </div>
 </main>
 
-<script src="common.js?v=42"></script>
+<script src="common.js?v=44"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -334,12 +341,13 @@ const planText = plan => plan.unit === "%" ? `＋${plan.tp}%　－${plan.sl}%` :
 function altText(R, side, d) {
   const diff = Math.abs((side === "tp" ? R.tp : R.sl) - R.entry), pct = diff / R.entry * 100;
   const sign = side === "tp" ? "＋" : "－";
-  return planFor(R.inst, bar).unit === "%" ? `${sign}${fmt(diff, d)}` : `${sign}${pct.toFixed(2)}%`;
+  return planFor(R.inst, bar, R.b).unit === "%" ? `${sign}${fmt(diff, d)}` : `${sign}${pct.toFixed(2)}%`;
 }
-// 換算基準：MA15 這一輪的取值；沒有就用最新價
-function editBase(id) {
+// 換算基準：這條線這一輪的取值；沒有就用另一條線、再沒有就用最新價
+function editBase(id, b) {
   const r = results.get(id); if (!r) return null;
-  const p = r.pairs?.find(p => p.b === 15 && p.round) || r.pairs?.find(p => p.round);
+  if (b === "A" && r.A?.round) return { v: r.A.round.entry, label: "策略A 進場" };
+  const p = r.pairs?.find(p => p.b === b && p.round) || r.pairs?.find(p => p.round);
   return p ? { v: p.round.entry, label: `MA${p.b} 取值` } : (r.price ? { v: r.price, label: "最新價" } : null);
 }
 const fmtPct = v => String(+(+v).toFixed(3));
@@ -361,23 +369,32 @@ function editForm(id, isDefault) {
       <span class="rh up">＋ 止盈</span>${cell("tp", "%")}${cell("tp", "pt")}
       <span class="rh down">－ 止損</span>${cell("sl", "%")}${cell("sl", "pt")}
     </div>
-    ${planTools(id)}
+    ${planTools(id, E.b)}
     <div class="stat">${E.base ? `換算基準：${E.base.label} <b>${fmt(E.base.v, pxd(editing.id, E.base.v))}</b>　·　儲存為「<span data-mainlbl>${E.unit === "%" ? "百分比" : "價差"}</span>」` : "尚無價格，無法換算"}</div>
     <div class="ebtns"><button data-act="reset">恢復預設</button><button data-act="cancel">取消</button><button class="ok" data-act="ok">確定</button></div>
   </div>`;
 }
 // 簡短寫法：＋2%／－1.8%、＋1100／－1000
 const planShort = p => p.unit === "%" ? `＋${p.tp}%／－${p.sl}%` : `＋${p.tp}／－${p.sl}`;
-const otherPlans = id => PLAN_BARS.filter(b => b !== bar).map(b => [b, planOwn(id, b)]).filter(x => x[1]);
-// 調整畫面：從同幣種其他週期（或預設）帶入
-function planTools(id) {
-  const d = planDefault();
-  return `<div class="cprow"><span class="cpk">帶入</span>${otherPlans(id).map(([b, p]) => `<button class="cp" data-act="copy" data-src="${b}">${b} ${planShort(p)}</button>`).join("")}
+const otherPlans = (id, ln) => PLAN_BARS.filter(b => b !== bar).map(b => [b, planOwn(id, b, ln)]).filter(x => x[1]);
+// 每張卡片目前在看哪條線的止盈止損
+const planLine = new Map(), curLine = id => { const v = planLine.get(id); return v != null && tabsOf().includes(v) ? v : PLAN_LINES[0]; };
+// 調整畫面：從同週期另一條線、同一條線的其他週期（或預設）帶入
+function planTools(id, ln) {
+  const d = planDefault(), sib = PLAN_TABS.filter(x => x !== ln && (x !== "A" || showA())).map(x => [x, planFor(id, bar, x)]);
+  return `<div class="cprow"><span class="cpk">帶入</span>${sib.map(([x, p]) => `<button class="cp" data-act="copy" data-src="${bar}|${x}">${lineName2(x)} ${planShort(p)}</button>`).join("")}
+      ${ln === "A" ? `<button class="cp" data-act="copy" data-src="__A">研究建議 ${planShort(A_PLAN)}</button>` : ""}
+      ${otherPlans(id, ln).map(([b, p]) => `<button class="cp" data-act="copy" data-src="${b}|${ln}">${b} ${planShort(p)}</button>`).join("")}
       <button class="cp" data-act="copy" data-src="__default">預設 ${planShort(d)}</button></div>`;
 }
+// 線的切換（MA15／MA30），每條線標示自訂或預設
+const lineName2 = x => x === "A" ? "策略A" : `MA${x}`;
+const tabsOf = () => PLAN_TABS.filter(x => x !== "A" || showA());
+const planTabs = id => `<div class="pltabs">${tabsOf().map(x => { const c = x === "A" ? "#f0b429" : colorOf(x);
+  return `<button data-act="pline" data-id="${esc(id)}" data-b="${x}" class="${curLine(id) === x ? "on" : ""}"><span class="mtag" style="background:${esc(c)};color:${textOn(c)}">${lineName2(x)}</span>${planShort(planFor(id, bar, x))}<small>${planOwn(id, bar, x) ? "自訂" : "預設"}</small></button>`; }).join("")}</div>`;
 // 鎖定時的顯示：和調整畫面同版面，已設定的那格加框，另一格顯示換算值
-function planView(id, plan) {
-  const base = editBase(id), b = base?.v, isPct = plan.unit === "%";
+function planView(id, plan, ln) {
+  const base = editBase(id, ln), b = base?.v, isPct = plan.unit === "%";
   const cell = (f, u) => {
     const v = plan[f], cls = f === "tp" ? "up" : "down", sign = f === "tp" ? "＋" : "－";
     if ((u === "%") === isPct) return `<span class="pc main ${cls}">${sign}${v}${isPct ? "%" : ""}<small>已設定</small></span>`;
@@ -389,8 +406,8 @@ function planView(id, plan) {
       <span class="rh up">＋ 止盈</span>${cell("tp", "%")}${cell("tp", "pt")}
       <span class="rh down">－ 止損</span>${cell("sl", "%")}${cell("sl", "pt")}
     </div>
-    ${(() => { const o = otherPlans(id); return `<div class="stat">其他週期：${o.length ? o.map(([b, p]) => `${b} ${planShort(p)}`).join("　") + "　其餘用預設" : "都用預設"}</div>`; })()}
-    <div class="pfoot"><span class="stat">${b ? `依 ${base.label} ${fmt(b, pxd(id, b))} 換算` : "尚無價格，無法換算"}</span><button class="lock" data-act="edit" data-id="${esc(id)}">調整</button></div>`;
+    ${(() => { const o = otherPlans(id, ln); return `<div class="stat">${lineName2(ln)} 其他週期：${o.length ? o.map(([b, p]) => `${b} ${planShort(p)}`).join("　") + "　其餘用預設" : "都用預設"}</div>`; })()}
+    <div class="pfoot"><span class="stat">${b ? `依 ${base.label} ${fmt(b, pxd(id, b))} 換算` : "尚無價格，無法換算"}</span><button class="lock" data-act="edit" data-id="${esc(id)}" data-b="${ln}">調整 ${lineName2(ln)}</button></div>`;
 }
 function editInput(e) {
   const el = e.target, f = el.dataset.f, u = el.dataset.unit; if (!editing || !f || !u) return;
@@ -409,7 +426,7 @@ $("defaults").addEventListener("toggle", e => { if (e.target.classList?.contains
 const DEF_HELP = `<div class="dtext">
   <p><b>止盈止損</b>：從取值價往上、往下算出止盈價和止損價。做多時止盈在上、止損在下；做空相反。<br>例：取值 100 做多、預設 ＋2%／－1.8% → 止盈 102、止損 98.2。</p>
   <p><b>預設</b>：作用在所有週期，沒有自訂止盈止損的交易對上（以 % 計算）。</p>
-  <p><b>自訂</b>：每個週期、交易對，可以各自設定 → 點幣種卡片展開 →「止盈止損」按「調整」。可以設定用 % 或價差計算。</p></div>`;
+  <p><b>自訂</b>：每個週期、交易對、每條線（MA15／MA30），可以各自設定 → 點幣種卡片展開 →「止盈止損」選 MA15 或 MA30 →按「調整」。可以設定用 % 或價差計算。</p></div>`;
 function renderDefaults() {
   const d = planDefault();
   $("defaults").innerHTML = editing?.id === "__default"
@@ -462,8 +479,9 @@ function preLine(id, p, pv, d) {
 const hasPre = r => r?.preview && Object.values(r.preview).some(v => v.ready);
 const histTab = new Map();   // 每張卡片的取值清單要看全部、MA15 或 MA30
 // 卡片收合時就看得到：止盈止損用百分比還是價差、數值、是不是自訂
-const planSum = (plan, custom) => `<div class="plsum"><span class="pk">${plan.unit === "%" ? "百分比" : "價差"}</span>
-  止盈 <b class="up">＋${plan.tp}${plan.unit === "%" ? "%" : ""}</b>　止損 <b class="down">－${plan.sl}${plan.unit === "%" ? "%" : ""}</b><small>${custom ? `${bar} 自訂` : "預設"}</small></div>`;
+// 卡片收合時的一行摘要：每條線的止盈止損
+const planSum = id => `<div class="plsum">${tabsOf().map(x => { const p = planFor(id, bar, x), u = p.unit === "%" ? "%" : "";
+  return `<span>${lineName2(x)} <b class="up">＋${p.tp}${u}</b> <b class="down">－${p.sl}${u}</b>${planOwn(id, bar, x) ? "" : "<em>預設</em>"}</span>`; }).join("")}</div>`;
 function renderOrdBar() {
   let n = 0, need = 0, t = 0; const marked = new Set(), todo = new Set(), pres = new Set();
   for (const id of listTab()) { const r = results.get(id); if (!r?.pairs || r.bar !== bar) continue;
@@ -499,7 +517,7 @@ function render() {
       ${r?.pending && r.bar === bar ? '<span class="refine">細算中</span>' : ""}<span class="rright"><span class="rprice">${price}</span>${live}<span class="chev">▾</span></span></div>`;
     if (!r || r.bar !== bar) return `<details class="row"><summary>${head(false, "讀取中…")}</summary></details>`;
     if (r.error) return `<details class="row"><summary>${head(false, "")}<div class="none err">讀取失敗：${esc(r.error)}</div></summary></details>`;
-    const d = pxd(id, r.price), plan = planFor(id, bar), custom = !!plans[planKey(id, bar)];
+    const d = pxd(id, r.price), ln = curLine(id), plan = planFor(id, bar, ln), custom = !!plans[planKey(id, bar, ln)];
     const fresh = r.pairs.some(p => p.round && p.round.e.ts === r.lastClosedTs);
     const mtag = p => { const c = colorOf(p.b); return `<span class="mtag" style="background:${esc(c)};color:${textOn(c)}">MA${p.b}</span>`; };
     const dir = R => `<span class="dir ${R.long ? "long" : "short"}">${R.long ? "做多" : "做空"}</span>`;
@@ -519,10 +537,10 @@ function render() {
       : `<div class="pl">${aTag}<span class="none">近期沒有突破訊號</span><span class="m">${aWatch(A, d)}</span></div>`;
     const note = notes[id] ? `<div class="note-sum">📝 ${esc(notes[id].split("\n")[0])}</div>` : "";
     // 展開：止盈止損設定、MA15／MA30 各一個區塊、筆記、紀錄
-    const ed = editing?.id === id;
-    const planBox = `<div class="box"><h3>止盈止損 <small>${bar}・${custom ? "自訂" : "使用預設"}</small></h3>
-      ${ed ? editForm(id, false)
-           : planView(id, plan)}</div>`;
+    const ed = editing?.id === id && editing.b === ln;
+    const planBox = `<div class="box"><h3>止盈止損 <small>${bar}・每條線各自設定</small></h3>
+      ${planTabs(id)}
+      ${ed ? editForm(id, false) : planView(id, plan, ln)}</div>`;
     const detail = r.pairs.map(p => {
       const R = p.round; if (!R) return "";
       R.inst = id;
@@ -551,7 +569,7 @@ function render() {
     const htabs = `<div class="htabs">${[["all", "全部"], ...r.pairs.map(p => [String(p.b), `MA${p.b}`])].map(([v, t]) =>
       `<button data-ht="${v}" data-id="${esc(id)}" class="${ht === v ? "on" : ""}">${t}</button>`).join("")}</div>`;
     return `<details class="row${fresh ? " fresh" : ""}" data-id="${esc(id)}"${openRows.has(id) ? " open" : ""}>
-      <summary>${head(fresh, fmt(r.price, d))}${planSum(plan, custom)}${lines}${aLine}${note}</summary>
+      <summary>${head(fresh, fmt(r.price, d))}${planSum(id)}${lines}${aLine}${note}</summary>
       <div class="rbody">
         <div class="mine" data-id="${esc(id)}">
           ${planBox}${detail}${A ? aDetail(id, A, r.price, d) : ""}
@@ -575,6 +593,7 @@ const volFmt = v => new Intl.NumberFormat("zh-TW", { notation: "compact", maximu
 const aWatch = (A, d) => A.up == null ? "日線資料不足" : A.up
   ? `日線多頭：收盤 &gt; <b class="up">${fmt(A.hh, d)}</b>、量 &gt; ${volFmt(A.vol)} 就做多`
   : `日線空頭：收盤 &lt; <b class="down">${fmt(A.ll, d)}</b>、量 &gt; ${volFmt(A.vol)} 就做空`;
+const planUnit = (p, f) => `${p[f]}${p.unit === "%" ? "%" : "（價差）"}`;
 function aDetail(id, A, price, d) {
   const R = A.round, st = roundStats(A.rounds);
   const top = R ? (() => {
@@ -583,13 +602,13 @@ function aDetail(id, A, price, d) {
       : R.entryAt ? `${tw(R.entryAt.ts)} 開盤進場，持倉中` : "下一根 K 棒開盤進場";
     return `<h3><span style="display:flex;gap:6px;align-items:center"><span class="mtag atag">策略A</span><span class="dir ${R.long ? "long" : "short"}">${R.long ? "做多" : "做空"}</span></span>${statusChip(id, R)}</h3>
       <div class="lv3"><div><small>進場（市價）</small><b>${fmt(R.entry, d)}</b><em>${R.long ? "突破" : "跌破"} ${tw(R.e.ts)}</em></div>
-        <div><small>止盈 1.5%</small><b class="up">${fmt(R.tp, d)}</b></div><div><small>止損 2%</small><b class="down">${fmt(R.sl, d)}</b></div></div>
+        <div><small>止盈 ${planUnit(A.plan, "tp")}</small><b class="up">${fmt(R.tp, d)}</b></div><div><small>止損 ${planUnit(A.plan, "sl")}</small><b class="down">${fmt(R.sl, d)}</b></div></div>
       <div class="pbar${R.long ? "" : " short"}"><i style="left:${pos}%"></i><span style="left:${Math.max(12, Math.min(88, pos))}%">現價 ${fmt(price, d)}</span></div>
       <div class="stat">${when}</div>`; })() : `<h3><span class="mtag atag">策略A</span></h3>`;
   return `<div class="box pbox" style="border-left-color:#f0b429">${top}
     <div class="stat">下一個訊號：${aWatch(A, d)}</div>
     <div class="stat">近 ${st.n} 次訊號：止盈 ${st.tp}、止損 ${st.sl}${st.skip ? `（持倉中略過 ${st.skip}）` : ""}${st.rate == null ? "" : ` · 勝率 ${st.rate}%`}</div>
-    <div class="stat">規則：收盤突破前 55 根最高點（跌破最低點）＋成交量大於前 20 根平均 1.5 倍＋日線收盤在 SMA50 之上（之下）→ 下一根開盤市價進場，止盈 1.5%、止損 2%。研究用 2 小時週期，扣成本後約打平，請小部位觀察。</div>
+    <div class="stat">規則：收盤突破前 55 根最高點（跌破最低點）＋成交量大於前 20 根平均 1.5 倍＋日線收盤在 SMA50 之上（之下）→ 下一根開盤市價進場，止盈 ${planUnit(A.plan, "tp")}、止損 ${planUnit(A.plan, "sl")}（在上面「止盈止損」選策略A 可以調整；研究建議 1.5%／2%）。研究用 2 小時週期，扣成本後約打平，請小部位觀察。</div>
   </div>`;
 }
 function syncA() { const on = showA(); $("aBtn").setAttribute("aria-pressed", on); $("aBtn").textContent = on ? "📈 策略A：顯示" : "📈 策略A：隱藏"; }
@@ -598,6 +617,7 @@ syncA();
 // 重新計算某個交易對的止盈止損（改設定後不必重新讀 K 棒）
 function recompute(id) {
   const r = results.get(id); if (!r || r.error || !r.candles) return;
+  computeA(r);
   r.pending = computeRounds(r).length > 0;
   if (r.pending) pumpRefine();
 }
@@ -646,31 +666,32 @@ function onAction(e) {
     lsSet("orders", all); recompute(btn.dataset.id); render(); return;
   }
   if (btn.dataset.act === "edit") {
-    const id = btn.dataset.id, isDef = id === "__default", p = isDef ? planDefault() : planFor(id, bar);
-    const unit = isDef ? "%" : p.unit, base = isDef ? null : editBase(id), b = base?.v;
+    const id = btn.dataset.id, isDef = id === "__default", ln = isDef ? null : lnOf(btn.dataset.b), p = isDef ? planDefault() : planFor(id, bar, ln);
+    const unit = isDef ? "%" : p.unit, base = isDef ? null : editBase(id, ln), b = base?.v;
     const pair = v => unit === "%" ? { "%": String(v), pt: b ? fmtPt(b * v / 100, id) : "" }
                                    : { pt: String(v), "%": b ? fmtPct(v / b * 100) : "" };
-    editing = { id, unit, base, tp: pair(p.tp), sl: pair(p.sl) };
+    editing = { id, b: ln, unit, base, tp: pair(p.tp), sl: pair(p.sl) };
     const u = unit === "%" ? "%" : "pt";
     render(); setTimeout(() => document.querySelector(`[data-edit="${CSS.escape(id)}"] input[data-unit="${u}"]`)?.focus(), 0); return;
   }
   const act = btn.dataset.act;
+  if (act === "pline") { planLine.set(btn.dataset.id, lnOf(btn.dataset.b)); if (editing?.id === btn.dataset.id) editing = null; render(); return; }
   if (act === "cancel") { editing = null; render(); return; }
   if (act === "copy" && editing) {          // 帶入同幣種其他週期（或預設）的設定，還要按確定才儲存
-    const src = btn.dataset.src, p = src === "__default" ? planDefault() : planOwn(editing.id, src); if (!p) return;
+    const src = btn.dataset.src, p = src === "__default" ? planDefault() : src === "__A" ? A_PLAN : planFor(editing.id, ...src.split("|").map((x, k) => k ? lnOf(x) : x)); if (!p) return;
     const b = editing.base?.v, u = p.unit === "%" ? "%" : "pt";
     const pair = v => u === "%" ? { "%": String(v), pt: b ? fmtPt(b * v / 100, editing.id) : "" } : { pt: String(v), "%": b ? fmtPct(v / b * 100) : "" };
     Object.assign(editing, { unit: u, tp: pair(p.tp), sl: pair(p.sl) }); render(); return;
   }
   if (act === "reset" && editing) {
-    const plans = lsJSON("plans", {}); delete plans[planKey(editing.id, bar)]; lsSet("plans", plans);
+    const plans = lsJSON("plans", {}); delete plans[planKey(editing.id, bar, editing.b)]; lsSet("plans", plans);
     recompute(editing.id); editing = null; render(); return;
   }
   if (act === "ok" && editing) {
     const u = editing.unit, tp = parseFloat(editing.tp[u]), sl = parseFloat(editing.sl[u]);
     if (!(tp > 0) || !(sl > 0)) { notify(["請輸入大於 0 的數字"]); return; }
     if (editing.id === "__default") { lsSet("planDefault", { tp, sl, unit: "%" }); recomputeAll(); }
-    else { const plans = lsJSON("plans", {}); plans[planKey(editing.id, bar)] = { tp, sl, unit: editing.unit }; lsSet("plans", plans); recompute(editing.id); }
+    else { const plans = lsJSON("plans", {}); plans[planKey(editing.id, bar, editing.b)] = { tp, sl, unit: editing.unit }; lsSet("plans", plans); recompute(editing.id); }
     editing = null; render(); return;
   }
   if (act === "collapse") {
