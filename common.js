@@ -109,12 +109,18 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 const planDefault = () => ({ ...PLAN_DEFAULT, ...lsJSON("planDefault", {}) });
 // 自訂止盈止損：每個幣種的每個週期各自一組，key＝幣種|週期；沒設定就用預設
 const PLAN_BARS = ["30m", "1H", "2H", "4H", "6H", "12H", "1D"];
-const planKey = (inst, bar) => `${inst}|${bar}`;
-const planOwn = (inst, bar) => lsJSON("plans", {})[planKey(inst, bar)] || null;
-const planFor = (inst, bar) => ({ ...planDefault(), ...(planOwn(inst, bar) || {}) });
+// 再細分到每條線：key＝幣種|週期|線（MA15、MA30 各自一組）
+const PLAN_LINES = [15, 30];
+const planKey = (inst, bar, b) => `${inst}|${bar}|${b}`;
+const planOwn = (inst, bar, b) => lsJSON("plans", {})[planKey(inst, bar, b)] || null;
+// 策略 A 沒自訂時用研究報告的 1.5%／2%，不跟預設
+const planFor = (inst, bar, b) => ({ ...(b === "A" ? A_PLAN : planDefault()), ...(planOwn(inst, bar, b) || {}) });
+const PLAN_TABS = [...PLAN_LINES, "A"];
+const lnOf = v => v === "A" ? "A" : +v;
 // 舊格式（一個幣種全部週期共用）→ 複製到每個週期，效果不變
 (() => { const all = lsJSON("plans", {}); let changed = false;
-  for (const k of Object.keys(all)) if (!k.includes("|")) { for (const b of PLAN_BARS) all[planKey(k, b)] ??= all[k]; delete all[k]; changed = true; }
+  for (const k of Object.keys(all)) if (!k.includes("|")) { for (const b of PLAN_BARS) all[`${k}|${b}`] ??= all[k]; delete all[k]; changed = true; }
+  for (const k of Object.keys(all)) if (k.split("|").length === 2) { for (const b of PLAN_LINES) all[`${k}|${b}`] ??= all[k]; delete all[k]; changed = true; }   // 舊格式（兩條線共用）→ 兩條線各一份
   if (changed) lsSet("plans", all); })();
 // 取值價、止盈止損價都四捨五入到 OKX 的價格位數（實際掛單只能用這些價格）；plan.dec 沒有時不處理
 function planLevels(e, plan) {
@@ -309,10 +315,10 @@ function simOrder(all, L, at, barMs, fine, need) {
   return { fill, result: null };
 }
 function computeRounds(res) {
-  const plan = { ...planFor(res.inst, res.bar), dec: tickMap?.m?.[res.inst] }, fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
+  const dec = tickMap?.m?.[res.inst], fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
   const needs = [];
   res.pairs.forEach(p => {
-    p.rounds = trackRounds(res.candles, p, plan, res.price, fine); p.round = p.rounds.filter(r => r.status !== "skipped").at(-1) || null;
+    p.rounds = trackRounds(res.candles, p, { ...planFor(res.inst, res.bar, p.b), dec }, res.price, fine); p.round = p.rounds.filter(r => r.status !== "skipped").at(-1) || null;
     needs.push(...p.rounds.flatMap(r => r.need));
     let o = getOrder(res.inst, p.b, res.bar); const R = o && p.rounds.find(r => r.e.ts === o.ts);
     if (o?.legacy && (R || o.bar)) {                  // 舊標記搬到這個週期
@@ -423,13 +429,13 @@ function computeA(res) {
   const all = res.candles, closed = all.filter(c => c.confirm), daily = res.daily;
   if (!daily?.length || closed.length < 80 || closed.some(c => c.v == null)) { res.A = null; return; }
   const sigs = breakoutSignals(closed, daily, res.bar);
-  const rounds = trackBreakout(all, sigs, { ...A_PLAN, dec: tickMap?.m?.[res.inst] }, res.price, null);
+  const rounds = trackBreakout(all, sigs, { ...planFor(res.inst, res.bar, "A"), dec: tickMap?.m?.[res.inst] }, res.price, null);
   const n = closed.length, dma = sma(daily.map(d => d.c), 50), last = daily.length - 1;
   const up = dma[last] != null ? daily[last].c > dma[last] : null;
   let hh = -Infinity, ll = Infinity, va = 0;
   for (let j = n - 55; j < n; j++) { hh = Math.max(hh, closed[j].h); ll = Math.min(ll, closed[j].l); }
   for (let j = n - 20; j < n; j++) va += closed[j].v;
-  res.A = { rounds, round: rounds.filter(r => r.status !== "skipped").at(-1) || null, up, hh, ll, vol: 1.5 * va / 20 };
+  res.A = { plan: planFor(res.inst, res.bar, "A"), rounds, round: rounds.filter(r => r.status !== "skipped").at(-1) || null, up, hh, ll, vol: 1.5 * va / 20 };
 }
 
 // ================= 網頁開著時的提醒：狀態變化時震動、通知 =================
