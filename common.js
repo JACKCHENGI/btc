@@ -258,6 +258,8 @@ async function fineFetch(inst, bar, ts, confirmed) {
 // 計算所有輪次；回傳還需要小週期資料的 K 棒時間
 // ---- 使用者自己的掛單：{ ts: 哪一次取值, at: 標示的時間 }，只看標示之後的價格 ----
 const getOrder = (inst, b) => { const v = lsJSON("orders", {})[`${inst}|${b}`]; return v == null ? null : typeof v === "number" ? { ts: v, at: v } : v; };
+// 只取在這個週期標示的掛單（舊資料沒有記週期，當作任何週期都可能）
+const orderOn = (inst, b, bar) => { const o = getOrder(inst, b); return o && (!o.bar || o.bar === bar) ? o : null; };
 // 掛單後：價格回到取值價＝成交；成交後碰到止盈或止損＝結束（同一根看不出先後時改看小週期 K 棒，仍不行就算止損）
 function simOrder(all, L, at, barMs, fine, need) {
   let fill = null;
@@ -297,8 +299,9 @@ function computeRounds(res) {
   res.pairs.forEach(p => {
     p.rounds = trackRounds(res.candles, p, plan, res.price, fine); p.round = p.rounds.filter(r => r.status !== "skipped").at(-1) || null;
     needs.push(...p.rounds.flatMap(r => r.need));
-    const o = getOrder(res.inst, p.b), R = o && p.rounds.find(r => r.e.ts === o.ts);
-    p.order = R ? { ...o, R, ...simOrder(res.candles, R, o.at, FBAR_MS[res.bar], fine, needs) } : o ? { ...o, R: null } : null;
+    const o0 = getOrder(res.inst, p.b), other = o0?.bar && o0.bar !== res.bar, o = other ? null : o0, R = o && p.rounds.find(r => r.e.ts === o.ts);
+    if (o && !o.bar && R) { const all = lsJSON("orders", {}), k = `${res.inst}|${p.b}`; if (all[k]?.ts === o.ts) { all[k] = { ...o, bar: res.bar }; lsSet("orders", all); } }   // 舊標記：找到是哪個週期就記下來
+    p.order = other ? { ...o0, R: null, other: true } : R ? { ...o, R, ...simOrder(res.candles, R, o.at, FBAR_MS[res.bar], fine, needs) } : o ? { ...o, R: null } : null;
     if (p.order?.fill && !p.order.result) p.order.pnl = (R.long ? res.price - R.entry : R.entry - res.price) / R.entry * 100;
   });
   return [...new Set(needs)];
@@ -388,7 +391,7 @@ function previewCheck(res, silent) {
     // 上一根預告過的 K 棒已收盤：收盤結果有取值＝成立（正式提醒會另外跳），沒有＝取消
     if (s0 && s0.ts !== liveTs) {
       const ok = p.events.some(x => x.ts === s0.ts && x.rule);
-      const mine = getOrder(res.inst, p.b), preOrd = mine?.pre && mine.ts === s0.ts ? "，你已預先掛單，請撤單" : "";
+      const mine = orderOn(res.inst, p.b, res.bar), preOrd = mine?.pre && mine.ts === s0.ts ? "，你已預先掛單，請撤單" : "";
       if ((s0.done || preOrd) && !ok && !silent) msgs.push(`${name} MA${p.b} 預告取消：收盤時交叉消失，沒有取值${preOrd}`);
       delete st[key];
     }
@@ -409,7 +412,7 @@ function previewCheck(res, silent) {
       }
       res.preview[p.b] = { ts: liveTs, value: e.value, golden: e.golden, ready: c.done, close: closeAt(liveTs) };
     } else if (cur) {
-      const mine = getOrder(res.inst, p.b), preOrd = mine?.pre && mine.ts === cur.ts ? "；你已預先掛單，請考慮撤單" : "";
+      const mine = orderOn(res.inst, p.b, res.bar), preOrd = mine?.pre && mine.ts === cur.ts ? "；你已預先掛單，請考慮撤單" : "";
       if (cur.done && !silent) msgs.push(`${name} MA${p.b} 預告取消：交叉又消失了（K 棒還沒收盤，可能再出現）${preOrd}`);
       delete st[key];
     }
