@@ -92,9 +92,10 @@ const crossBar = () => { try { return localStorage.getItem("xBar") || "2H"; } ca
 async function loadCross(inst, bar, fast = false) {
   const rows = await getJSON(`${OKX}/market/candles?instId=${encodeURIComponent(inst)}&bar=${bar}&limit=300`);
   if (!rows.length) throw new Error("沒有資料");
-  const all = rows.reverse().map(r => ({ ts: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], confirm: r[8] === "1" }));
+  const all = rows.reverse().map(r => ({ ts: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5], confirm: r[8] === "1" }));
   const closed = all.filter(c => c.confirm);
   const res = { inst, bar, price: all.at(-1).c, pairs: crossCompute(closed), lastClosedTs: closed.at(-1)?.ts, candles: all };
+  try { res.daily = await getDaily(inst); computeA(res); } catch { res.A = null; }
   if (fast) res.pending = computeRounds(res).length > 0;
   else for (let n = 0; n < 6 && (n === 0 || res.pending); n++) await refineRounds(res);
   return res;
@@ -360,11 +361,83 @@ function roundStats(rounds) {
            rate: done.length ? Math.round(tp / done.length * 100) : null };
 }
 
+// ================= 策略 A：突破＋放量＋日線趨勢 =================
+// 訊號在 K 棒收盤時成立（只用已收盤的資料）；日線用「已收盤」的那一根（日線收盤時間 ≤ 這根 K 棒收盤時間）
+function breakoutSignals(c, daily, bar) {
+  const N = 55, V = 20, VK = 1.5, ms = FBAR_MS[bar], D = 864e5, out = [];
+  const dc = daily.map(d => d.c), dma = sma(dc, 50);
+  let k = -1;
+  const hi = i => { let m = -Infinity; for (let j = i - N; j < i; j++) m = Math.max(m, c[j].h); return m; };
+  const lo = i => { let m = Infinity; for (let j = i - N; j < i; j++) m = Math.min(m, c[j].l); return m; };
+  for (let i = N + 1; i < c.length; i++) {
+    const close = c[i].ts + ms;
+    while (k + 1 < daily.length && daily[k + 1].ts + D <= close) k++;
+    if (k < 0 || dma[k] == null || !(c[i].v > 0)) continue;
+    let va = 0; for (let j = i - V; j < i; j++) va += c[j].v; va /= V;
+    if (!(c[i].v > VK * va)) continue;
+    const up = dc[k] > dma[k];
+    if (up && c[i].c > hi(i) && c[i - 1].c <= hi(i - 1)) out.push({ i, long: true });
+    else if (!up && c[i].c < lo(i) && c[i - 1].c >= lo(i - 1)) out.push({ i, long: false });
+  }
+  return out;
+}
+// 下一根 K 棒開盤市價進場 → 碰到止盈或止損結束；同一根兩邊都碰到看小週期 K 棒，讀不到算止損；持倉中的訊號略過
+function trackBreakout(all, sigs, plan, price, fine) {
+  const out = []; let freeFrom = -1, holding = false;
+  for (const { i, long } of sigs) {
+    const e = { ts: all[i].ts, golden: long, rule: long ? 1 : 2, value: all[i + 1]?.o ?? all[i].c };
+    const L = planLevels(e, plan), base = { e, b: "A", ...L, voidAt: null, need: [] };
+    if (holding || i < freeFrom) { out.push({ ...base, entryAt: null, result: null, status: "skipped", pnl: null }); continue; }
+    if (i + 1 >= all.length) { out.push({ ...base, entryAt: null, result: null, status: "wait", pnl: null }); continue; }
+    let result = null, endI = null;
+    for (let j = i + 1; j < all.length && !result; j++) {
+      const c = all[j], hitSL = L.long ? c.l <= L.sl : c.h >= L.sl, hitTP = L.long ? c.h >= L.tp : c.l <= L.tp;
+      if (hitSL && hitTP) {
+        const f = fine ? fine(c.ts) : null;
+        if (f === undefined && fine) base.need.push(c.ts);
+        const r = f ? fineSim(f, L, true).result : null;
+        result = r ? { ...r, ts: c.ts, fine: true } : { type: "sl", ts: c.ts, same: true };
+      } else if (hitSL) result = { type: "sl", ts: c.ts };
+      else if (hitTP) result = { type: "tp", ts: c.ts };
+      if (result) endI = j;
+    }
+    const entryAt = { ts: all[i + 1].ts };
+    if (result) { freeFrom = endI; out.push({ ...base, entryAt, result, status: result.type, pnl: null }); continue; }
+    holding = true;
+    const pnl = (L.long ? price - L.entry : L.entry - price) / L.entry * 100;
+    out.push({ ...base, entryAt, result: null, status: pnl >= 0 ? "profit" : "loss", pnl });
+  }
+  return out;
+}
+const A_PLAN = { tp: 1.5, sl: 2, unit: "%" };   // 研究報告的策略 A：止盈 1.5%、止損 2%
+// 日線（策略 A 的趨勢濾網）：只用已收盤的，30 分鐘內重複使用
+const dailyMem = new Map();
+async function getDaily(inst) {
+  const m = dailyMem.get(inst); if (m && m.exp > Date.now()) return m.rows;
+  const rows = (await getJSON(`${OKX}/market/candles?instId=${encodeURIComponent(inst)}&bar=1D&limit=120`)).reverse()
+    .filter(r => r[8] === "1").map(r => ({ ts: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4] }));
+  dailyMem.set(inst, { rows, exp: Date.now() + 18e5 }); return rows;
+}
+// 取值總覽用：最近的策略 A 訊號與追蹤結果，以及下一根要突破的價位
+function computeA(res) {
+  const all = res.candles, closed = all.filter(c => c.confirm), daily = res.daily;
+  if (!daily?.length || closed.length < 80 || closed.some(c => c.v == null)) { res.A = null; return; }
+  const sigs = breakoutSignals(closed, daily, res.bar);
+  const rounds = trackBreakout(all, sigs, { ...A_PLAN, dec: tickMap?.m?.[res.inst] }, res.price, null);
+  const n = closed.length, dma = sma(daily.map(d => d.c), 50), last = daily.length - 1;
+  const up = dma[last] != null ? daily[last].c > dma[last] : null;
+  let hh = -Infinity, ll = Infinity, va = 0;
+  for (let j = n - 55; j < n; j++) { hh = Math.max(hh, closed[j].h); ll = Math.min(ll, closed[j].l); }
+  for (let j = n - 20; j < n; j++) va += closed[j].v;
+  res.A = { rounds, round: rounds.filter(r => r.status !== "skipped").at(-1) || null, up, hh, ll, vol: 1.5 * va / 20 };
+}
+
 // ================= 網頁開著時的提醒：狀態變化時震動、通知 =================
 const ALERT_WORD = { new: "出現新取值", wait: "出現新取值", profit: "已進場", loss: "已進場", tp: "已止盈 🎯", sl: "已止損 ⛔", void: "K 線越過 MA90，取值作廢", expired: "未進場，改追蹤新取值" };
 // 記錄分週期（幣種|週期|線）。還在細算時先不判斷，免得先跳保守結果再改口。
 // res.silent：只記錄不提醒（切換週期後的第一次結果）
 function checkAlerts(res) {
+  checkAlertsA(res);
   if (res.pending || !res.pairs) return;
   const seen = lsJSON("planSeen", {}), msgs = [], silent = res.silent;
   res.silent = false;
@@ -384,6 +457,16 @@ function checkAlerts(res) {
   });
   lsSet("planSeen", seen);
   if (msgs.length) notify(msgs);
+}
+// 策略 A：新訊號、止盈、止損時提醒（取值總覽的「📈 策略A」關掉時不提醒）；不用等細算
+function checkAlertsA(res) {
+  const r = res.A?.round; if (!r || !lsJSON("showA", true)) return;
+  const seen = lsJSON("planSeen", {}), key = `${res.inst}|${res.bar}|A`, now = `${r.e.ts}:${r.status}`, prev = seen[key];
+  seen[key] = now; lsSet("planSeen", seen);
+  if (res.silent || !prev || prev === now) return;
+  const [pts, pst] = prev.split(":"), name = res.inst.replace("-USDT", ""), d = pxd(res.inst, r.entry), side = r.long ? "做多" : "做空";
+  if (+pts !== r.e.ts) notify([`${name} 策略A 新訊號（${res.bar}）：${side}，進場約 ${fmt(r.entry, d)}，止盈 ${fmt(r.tp, d)}、止損 ${fmt(r.sl, d)}`]);
+  else if ((r.status === "tp" || r.status === "sl") && pst !== r.status) notify([`${name} 策略A ${ALERT_WORD[r.status]}：${side}，進場 ${fmt(r.entry, d)}`]);
 }
 // ---- 收盤前預告：把還沒收盤的 K 棒用現價算進 MA，交叉且符合取值條件，持續 20 秒以上就先預告 ----
 // 記錄（preSeen）：幣種|週期|線 → { ts: 哪根 K 棒, since: 第一次看到, done: 已預告 }
