@@ -110,7 +110,7 @@
       <label>結束日期<input type="date" id="to"></label>
     </div>
     <div class="row">
-      <label>止盈止損<select id="planMode"><option value="each">用各幣種在這個週期的設定（取值總覽）</option><option value="custom">這次回測自訂（百分比）</option></select></label>
+      <label>止盈止損<select id="planMode"><option value="each">用各幣種在這個週期、每條線的設定（取值總覽）</option><option value="custom">這次回測自訂（百分比）</option></select></label>
     </div>
     <div class="row" id="customPlan" hidden>
       <label>止盈 %<input id="cTp" inputmode="decimal" value="2"></label>
@@ -175,11 +175,11 @@
     只計算期間內出現的取值、而且已經止盈或止損結束的單；期間結束時還在持倉的另外列出。
     進場單位預設以「一輪」計算：每輪從 1 單位開始，第 1 單賺就整輪照「賺了之後」、第 1 單虧就整輪照「虧了之後」；連賺到上限那一單也賺＝全勝；中途虧了，就要累計單位超過之前連賺的合計才結束（可選一輪虧到多少就認賠）。也可以改成「不分輪」比較。
     每單盈虧可選三種算法：固定盈虧（賺虧都是進場金額）、依止盈止損比例（止損虧進場金額，止盈依比例）、保證金 × 槓桿 × 價格變動 − 手續費（虧損達到保證金視為爆倉）。
-    選「策略 A」時：進場點改用研究報告的突破規則（收盤突破前 55 根高點＋成交量 1.5 倍＋日線 SMA50 趨勢，下一根開盤市價進場），止盈止損預設 1.5%／2%；資金、一輪與各分頁的算法都一樣。研究用的是 2 小時週期，2025-07～2026-12 保留期勝率 60.4%，扣成本後約打平，請用小部位觀察。
+    選「策略 A」時：進場點改用研究報告的突破規則（收盤突破前 55 根高點＋成交量 1.5 倍＋日線 SMA50 趨勢，下一根開盤市價進場），止盈止損預設 1.5%／2%，可在取值總覽各幣種、週期自訂；資金、一輪與各分頁的算法都一樣。研究用的是 2 小時週期，2025-07～2026-12 保留期勝率 60.4%，扣成本後約打平，請用小部位觀察。
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </div>
 </main>
-<script src="common.js?v=42"></script>
+<script src="common.js?v=44"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -298,7 +298,7 @@ function renderForm() {
   for (const k of ["strat", "bar", "from", "to", "planMode", "cTp", "cSl", "mode", "pnlMode", "cap", "unit", "lev", "feeIn", "feeTp", "feeSl", "lossAct", "lossN", "winAct", "winN", "lossMax", "winMax", "roundMode", "stopLoss"]) if ($(k).value !== cfg[k]) $(k).value = cfg[k];
   $("customPlan").hidden = cfg.planMode !== "custom";
   $("linesBox").hidden = isA();
-  $("planMode").options[0].text = isA() ? "用策略 A 的設定（止盈 1.5%、止損 2%）" : "用各幣種在這個週期的設定（取值總覽）";
+  $("planMode").options[0].text = isA() ? "用各幣種在這個週期的策略 A 設定（取值總覽，沒設定＝1.5%／2%）" : "用各幣種在這個週期、每條線的設定（取值總覽）";
   $("stratHint").innerHTML = isA()
     ? `K 棒收盤價突破前 55 根最高點、成交量大於前 20 根平均的 1.5 倍、日線收盤在 SMA50 之上 → 下一根 K 棒開盤市價做多；反過來（跌破前 55 根最低點、日線在 SMA50 之下）做空。同時只持有一筆。研究用的是 <b>2 小時</b>週期。進場是市價單，「進場手續費」建議改成 0.05%。`
     : "";
@@ -419,7 +419,7 @@ async function runInst(inst, bar, s, e, mode, prog) {
   if (candles.length < 100) return { inst, error: "資料不足（可能是新上市的交易對）", rounds: [] };
   const strat = cfg.strat, pairs = strat === "A" ? [] : crossCompute(candles).filter(p => cfg.lines.includes(p.b));
   const sigs = strat === "A" ? breakoutSignals(candles, await getBars(inst, "1D", s, e, () => {}), bar) : null;
-  const plan = cfg.planMode === "custom" ? { tp: +cfg.cTp, sl: +cfg.cSl, unit: "%" } : strat === "A" ? A_PLAN : planFor(inst, bar);
+  const plan = cfg.planMode === "custom" ? { tp: +cfg.cTp, sl: +cfg.cSl, unit: "%" } : strat === "A" ? planFor(inst, bar, "A") : { byLine: Object.fromEntries(PLAN_LINES.map(b => [b, planFor(inst, bar, b)])) };
   const fineMap = new Map();
   const ctx = { inst, bar, s, e, candles, pairs, strat, sigs, price: candles.at(-1).c, fineMap, fineFn: mode === "fine" && fineBarOf(bar) ? ts => (fineMap.has(ts) ? fineMap.get(ts) : undefined) : null };
   const rounds = await trackAll(ctx, plan, (p, what) => prog(0.35 + 0.65 * p, what));
@@ -427,11 +427,11 @@ async function runInst(inst, bar, s, e, mode, prog) {
 }
 // 依止盈止損算出每一輪（精確模式會讀需要的小週期 K 棒）；止盈止損掃描也用這個
 async function trackAll(ctx, plan0, prog) {
-  const { inst, bar, candles, pairs, price, fineMap, fineFn } = ctx, plan = { ...plan0, dec: tickMap?.m?.[inst] }, fk = ts => `${inst}|${bar}|${ts}`;
+  const { inst, bar, candles, pairs, price, fineMap, fineFn } = ctx, dec = tickMap?.m?.[inst], plan = { ...plan0, dec }, fk = ts => `${inst}|${bar}|${ts}`;
   let rounds, asked = 0, got = 0;
   for (let iter = 0; iter < 400; iter++) {
     rounds = ctx.strat === "A" ? trackBreakout(candles, ctx.sigs, plan, price, fineFn)
-      : pairs.flatMap(p => trackRounds(candles, p, plan, price, fineFn).map(r => ({ ...r, b: p.b })));
+      : pairs.flatMap(p => trackRounds(candles, p, plan0.byLine ? { ...plan0.byLine[p.b], dec } : plan, price, fineFn).map(r => ({ ...r, b: p.b })));
     if (!fineFn) break;
     const needs = [...new Set(rounds.flatMap(r => r.need))].filter(ts => !fineMap.has(ts));
     if (!needs.length) break;
