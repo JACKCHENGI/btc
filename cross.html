@@ -197,7 +197,7 @@
     <button type="button" class="btn" id="bkBtn">💾 備份／同步</button>
     <button type="button" class="btn" id="wakeBtn" aria-pressed="false">🔆 螢幕常亮</button>
     <button type="button" class="btn" id="sndBtn" aria-pressed="true">🔊 提示音：開</button>
-    <button type="button" class="btn" id="aBtn" aria-pressed="true">📈 策略A：顯示</button>
+    <button type="button" class="btn" id="aBtn" aria-pressed="false">📈 策略A：隱藏</button>
     <button type="button" class="btn" id="riskSndBtn">⚠ 高風險提醒：低音</button>
   </div>
   <div class="defaults" id="defaults"></div>
@@ -223,7 +223,7 @@
   </div>
 </main>
 
-<script src="common.js?v=48"></script>
+<script src="common.js?v=51"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -594,7 +594,7 @@ function render() {
 }
 let renderLater = false;
 // ---- 策略 A（研究報告）：突破＋放量＋日線趨勢 ----
-const showA = () => lsJSON("showA", true);
+const showA = () => lsJSON("showA", false);
 // ---- 高風險訊號（弱進場、逆勢太強）：卡片標籤、展開說明、提示音設定 ----
 const riskChip = R => { const k = R.e.risk; if (!k) return "";
   return k.tags.map(t => `<span class="risk hi">⚠ ${t}</span>`).join("") + (k.against ? '<span class="risk lo">日線逆向</span>' : ""); };
