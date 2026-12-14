@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>BTC 行情</title>
-<link rel="stylesheet" href="common.css?v=45">
+<link rel="stylesheet" href="common.css?v=47">
 <style>
   /* 行情頁：交易對與價格 → 週期 → 圖表 → 交叉取值 → 設定（共用樣式在 common.css） */
   main { gap:10px; }
@@ -152,7 +152,7 @@
   </details>
 </main>
 
-<script src="common.js?v=46"></script>
+<script src="common.js?v=48"></script>
 <script>
 const API = `${OKX}/market`;
 const BAR_MS = { "1m":6e4, "3m":18e4, "5m":3e5, "15m":9e5, "30m":18e5, "1H":36e5, "2H":72e5, "4H":144e5, "6H":216e5, "12H":432e5, "1D":864e5, "1W":6048e5 };
@@ -164,7 +164,9 @@ const CALC_HINT = {
 };
 const TZ = 8 * 3600e3; // 台灣時間
 const PALETTE = ["#f2cc60", "#58a6ff", "#d2a8ff", "#ff9bce", "#56d4dd", "#7ee787", "#ffa657", "#a5d6ff"];
-const DEFAULT_MAS = [7, 15, 30, 60, 90].map((p, i) => ({ on: true, period: p, type: "SMA", color: PALETTE[i] }));
+// 預設 5 條：MA7 洋紅、MA15 黃、MA30 青、MA60 紅、MA90 綠
+const MA_COLORS = { 7: "#e040fb", 15: "#ffeb3b", 30: "#18ffff", 60: "#ff1744", 90: "#00e676" };
+const DEFAULT_MAS = [7, 15, 30, 60, 90].map(p => ({ on: true, period: p, type: "SMA", color: MA_COLORS[p] }));
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -172,7 +174,7 @@ const store = {
 };
 
 let S = Object.assign({
-  inst: "BTC-USDT", bar: "15m", source: "last", timeMode: "live", at: null, calc: "chart",
+  inst: "BTC-USDT-SWAP", bar: "2H", source: "last", timeMode: "live", at: null, calc: "chart",
   mas: DEFAULT_MAS,
 }, store.get("maTool", {}));
 // K 線與交易對：與即時行情頁共用
