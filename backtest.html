@@ -194,7 +194,7 @@
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </div>
 </main>
-<script src="common.js?v=48"></script>
+<script src="common.js?v=51"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -212,7 +212,7 @@ const saveCfg = () => lsSet(CFG_KEY, cfg);
 if (cfg.winAct === "sub") cfg.winAct = "reset";   // 已取消「單位 －」
 if ("maxU" in cfg) { if (cfg.maxU !== "none") cfg.lossMax = cfg.maxU; delete cfg.maxU; delete cfg.atCap; }   // 舊設定：一個上限 → 虧了之後的上限
 const list = PP.getList();   // 沒設定過＝預設清單（跟取值總覽一樣）
-if (!cfg.coins) cfg.coins = list.slice(0, 3);
+if (!cfg.coins) cfg.coins = list.includes("BTC-USDT-SWAP") ? ["BTC-USDT-SWAP"] : list.slice(0, 1);   // 預設只選 BTC
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 // 日期快捷按鈕：使用者可以自訂，格式 數字＋單位（d 天、w 週、m 月、y 年）
 const PRESET_DEF = ["3m", "6m", "1y", "3y"];
