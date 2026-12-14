@@ -163,6 +163,14 @@ const planOwn = (inst, bar, b) => lsJSON("plans", {})[planKey(inst, bar, b)] || 
 const planFor = (inst, bar, b) => ({ ...(b === "A" ? A_PLAN : planDefault()), ...(planOwn(inst, bar, b) || {}) });
 const PLAN_TABS = [...PLAN_LINES, "A"];
 const lnOf = v => v === "A" ? "A" : +v;
+// 第一次使用（還沒有任何止盈止損設定）時，2H 預設清單各幣種先填入回測挑出的組合：
+// 2026-12 精確模式、近 1 年（SPCX 從 2026-05 上市起），用回測頁「多期間建議」（3 個月、6 個月、1 年）挑分數最高的一組 [止盈 %, 止損 %]
+const PLAN_SEED = { 15: { BTC: [2.5, 1.8], ETH: [2, 2.5], SOL: [2.5, 2], XRP: [2.5, 2.5], BNB: [3, 2.5], OKB: [3, 1.5], LTC: [1, 1.8], SPCX: [1.5, 2.5] },
+  A: { BTC: [2.5, 1.8], ETH: [1, 1.5], SOL: [2.5, 1.5], XRP: [1.5, 1], BNB: [2.5, 1], OKB: [3, 2.5], LTC: [2, 1.5], SPCX: [2, 2.5] } };
+(() => { try { if (localStorage.getItem("plans") !== null) return;
+  const all = {};
+  for (const [b, m] of Object.entries(PLAN_SEED)) for (const [c, [tp, sl]] of Object.entries(m)) all[`${c}-USDT-SWAP|2H|${b}`] = { tp, sl, unit: "%" };
+  lsSet("plans", all); } catch {} })();
 // 舊格式（一個幣種全部週期共用）→ 複製到每個週期，效果不變
 (() => { const all = lsJSON("plans", {}); let changed = false;
   for (const k of Object.keys(all)) if (!k.includes("|")) { for (const b of PLAN_BARS) all[`${k}|${b}`] ??= all[k]; delete all[k]; changed = true; }
@@ -514,7 +522,7 @@ function checkAlerts(res) {
 }
 // 策略 A：新訊號、止盈、止損時提醒（取值總覽的「📈 策略A」關掉時不提醒）；不用等細算
 function checkAlertsA(res) {
-  const r = res.A?.round; if (!r || !lsJSON("showA", true)) return;
+  const r = res.A?.round; if (!r || !lsJSON("showA", false)) return;
   const seen = lsJSON("planSeen", {}), key = `${res.inst}|${res.bar}|A`, now = `${r.e.ts}:${r.status}`, prev = seen[key];
   seen[key] = now; lsSet("planSeen", seen);
   if (res.silent || !prev || prev === now) return;
@@ -726,7 +734,7 @@ const XC = (() => {
 
 // ================= 共用：交易對清單（兩個頁面同一份） =================
 const PP = (() => {
-  const KEY = "xList", DEF = ["BTC", "ETH", "SOL", "XRP", "BNB", "OKB", "LTC"].map(c => `${c}-USDT-SWAP`), MAX = 30, API5 = "https://www.okx.com/api/v5";
+  const KEY = "xList", DEF = ["BTC", "ETH", "SOL", "XRP", "BNB", "OKB", "LTC", "SPCX"].map(c => `${c}-USDT-SWAP`), MAX = 30, API5 = "https://www.okx.com/api/v5";
   const POPULAR = ["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "ADA", "LTC", "TRX", "AVAX", "LINK", "TON"];
   const listeners = [];
   let instruments = null, market = "SWAP", sheet = null;
