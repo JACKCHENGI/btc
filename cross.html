@@ -64,12 +64,14 @@
 
   .rule { font-size:12px; color:var(--muted); line-height:1.6; }
   /* 每條線：取值、方向、狀態、止盈止損 */
-  .pl { display:grid; grid-template-columns: auto 1fr auto; gap:4px 10px; align-items:center; font-size:13px; padding:6px 0; }
+  .pl { display:grid; grid-template-columns: auto auto minmax(0, 1fr); gap:4px 10px; align-items:center; font-size:13px; padding:6px 0; }
   .pl + .pl { border-top:1px dashed var(--line); }
   .mtag.atag { background:#f0b429; }
   .mtag { font-size:12px; font-weight:700; color:#0d1117; border-radius:6px; padding:2px 8px; min-width:52px; text-align:center; }
   .pl .v { font: 700 17px var(--mono); font-variant-numeric: tabular-nums; }
-  .pl .s { display:flex; gap:5px; align-items:center; justify-content:flex-end; }
+  .pl .s { display:flex; flex-wrap:wrap; gap:5px; align-items:center; justify-content:flex-end; min-width:0; }   /* 標籤太多就換行，不擠出框外 */
+  .pl .v.done { color:var(--muted); }   /* 已止盈／止損：取值價變灰 */
+  .pl .next { font-size:12px; color:var(--muted); white-space:nowrap; }
   .pl .m { grid-column: 2 / 4; color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
   .pl .m b { font-weight:600; font-family:var(--mono); }
   .dir { font-size:11px; font-weight:700; border-radius:6px; padding:1px 7px; color:#0d1117; white-space:nowrap; }
@@ -223,7 +225,7 @@
   </div>
 </main>
 
-<script src="common.js?v=51"></script>
+<script src="common.js?v=53"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -532,12 +534,12 @@ function render() {
         return `<div class="pl">${mtag(p)}<span class="none">近期沒有符合規則的交叉</span>${os ? `<button class="ord ${os.cls}" data-ord="ask" data-id="${esc(id)}" data-b="${p.b}">${os.text}</button>` : ""}${preLine(id, p, r.preview?.[p.b], d)}</div>`; }
       R.inst = id;
       const os = orderState(id, p), pre = preLine(id, p, r.preview?.[p.b], d);
-      return `<div class="pl">${mtag(p)}<span class="v">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}${riskChip(R)}</span>
+      return `<div class="pl">${mtag(p)}<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}${isDone(id, R) ? NEXT : ""}${riskChip(R)}</span>
         <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span>${os ? `<button class="ord ${os.cls}" data-ord="ask" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${os.text}</button>` : ""}${(!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 點一下標示已掛單</em></button>` : ""}${pre}</div>`;
     }).join("");
     const A = showA() ? r.A : null, aTag = `<span class="mtag atag">策略A</span>`;
     const aLine = !showA() ? "" : !A ? `<div class="pl">${aTag}<span class="none">讀不到日線或成交量</span></div>`
-      : A.round ? `<div class="pl">${aTag}<span class="v">${fmt(A.round.entry, d)}</span><span class="s">${dir(A.round)}${statusChip(id, A.round)}</span>
+      : A.round ? `<div class="pl">${aTag}<span class="v${isDone(id, A.round) ? " done" : ""}">${fmt(A.round.entry, d)}</span><span class="s">${dir(A.round)}${statusChip(id, A.round)}${isDone(id, A.round) ? NEXT : ""}</span>
         <span class="m">${A.round.long ? "突破" : "跌破"} ${tw(A.round.e.ts)} · 盈 <b class="up">${fmt(A.round.tp, d)}</b> · 損 <b class="down">${fmt(A.round.sl, d)}</b></span></div>`
       : `<div class="pl">${aTag}<span class="none">近期沒有突破訊號</span><span class="m">${aWatch(A, d)}</span></div>`;
     const note = notes[id] ? `<div class="note-sum">📝 ${esc(notes[id].split("\n")[0])}</div>` : "";
@@ -595,6 +597,9 @@ function render() {
 let renderLater = false;
 // ---- 策略 A（研究報告）：突破＋放量＋日線趨勢 ----
 const showA = () => lsJSON("showA", false);
+// 這一單已結束（止盈、止損、手動已出場、作廢、未進場）：取值價變灰，後面標「等待新單…」
+const isDone = (id, R) => ["tp", "sl", "exit", "void", "expired"].includes(shownStatus(id, R)?.key);
+const NEXT = '<span class="next">等待新單…</span>';
 // ---- 高風險訊號（弱進場、逆勢太強）：卡片標籤、展開說明、提示音設定 ----
 const riskChip = R => { const k = R.e.risk; if (!k) return "";
   return k.tags.map(t => `<span class="risk hi">⚠ ${t}</span>`).join("") + (k.against ? '<span class="risk lo">日線逆向</span>' : ""); };
