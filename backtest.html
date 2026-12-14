@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1117">
 <title>策略回測</title>
-<link rel="stylesheet" href="common.css?v=45">
+<link rel="stylesheet" href="common.css?v=47">
 <style>
   /* 策略回測：用跟「交叉取值總覽」同一套取值與止盈止損規則，回頭跑過去的 K 棒，再依押注規則算盈虧 */
   .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
@@ -67,6 +67,15 @@
   tr.cur td { background:rgba(88,166,255,.10); } tr.cur td:first-child { box-shadow:inset 3px 0 var(--accent); }
   tr.crow-r { cursor:pointer; } th.sortable { cursor:pointer; color:var(--accent); }
   .tag { font-size:11px; color:var(--warn); border:1px solid var(--warn); border-radius:6px; padding:0 5px; }
+  .advice { border:1px solid var(--line); border-left:4px solid var(--up); border-radius:10px; padding:10px 12px; margin:10px 0; }
+  .advice.bad { border-left-color:var(--warn); }
+  .advice .adv-h { font-size:16px; font-weight:700; margin-bottom:4px; }
+  .advice .adv-h b { font-family:var(--mono); font-size:18px; }
+  .advice ul { margin:4px 0 6px; padding-left:1.2em; font-size:13px; line-height:1.6; }
+  .hint.warn { color:var(--warn); }
+  .mtab { font-size:12px; } .mtab td small { display:block; color:var(--muted); font-size:10px; } .mtab .muted { opacity:.55; }
+  .scroll { overflow-x:auto; }
+  .linkbtn { background:none; border:0; color:var(--accent); padding:0 4px; font-size:12px; cursor:pointer; }
   .heat { display:grid; gap:3px; font:11px var(--mono); text-align:center; } .heat .h { color:var(--muted); align-self:center; white-space:nowrap; }
   .hc { border:0; border-radius:6px; padding:7px 1px; line-height:1.3; color:var(--fg); font:12px var(--mono); cursor:pointer; }
   .hc small { display:block; opacity:.8; font-size:10px; } .hc.cur { outline:2px solid var(--accent); } .hc.pk { outline:2px solid var(--fg); }
@@ -115,6 +124,12 @@
     <div class="row" id="customPlan" hidden>
       <label>止盈 %<input id="cTp" inputmode="decimal" value="2"></label>
       <label>止損 %<input id="cSl" inputmode="decimal" value="1.8"></label>
+    </div>
+    <div class="row">
+      <label>方向<select id="side"><option value="both">多空都做</option><option value="long">只做多</option><option value="short">只做空</option><option value="trend">空單只在日線向下時做</option></select></label>
+    </div>
+    <div class="row" id="riskRow">
+      <label>高風險訊號<select id="risk"><option value="all">照做</option><option value="skip">略過（弱進場、逆勢太強）</option></select></label>
     </div>
     <div class="row">
       <label>模式<select id="mode">
@@ -179,20 +194,24 @@
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </div>
 </main>
-<script src="common.js?v=46"></script>
+<script src="common.js?v=48"></script>
 <script>
 "use strict";
 // ================= 設定 =================
 const CFG_KEY = "btCfg";
-const cfg = Object.assign({ coins: null, bar: localStorage.getItem("xBar") || "2H", lines: [15, 30], months: 12, from: "", to: "", planMode: "each", cTp: "2", cSl: "1.8", mode: "fine",
-  pnlMode: "bet", cap: "1000", unit: "10", lev: "10", feeIn: "0.02", feeTp: "0.02", feeSl: "0.05", lossAct: "mul", lossN: "2", winAct: "mul", winN: "2", lossMax: "8", winMax: "8", roundMode: "cycle", stopLoss: "0" }, lsJSON(CFG_KEY, {}));
+const cfg = Object.assign({ coins: null, bar: "2H", lines: [15], months: 12, from: "", to: "", planMode: "each", cTp: "2", cSl: "1.8", mode: "fine",
+  pnlMode: "risk", cap: "1000", unit: "10", lev: "10", feeIn: "0.02", feeTp: "0.02", feeSl: "0.05", lossAct: "keep", lossN: "2", winAct: "keep", winN: "2", lossMax: "8", winMax: "8", roundMode: "cycle", stopLoss: "0" }, lsJSON(CFG_KEY, {}));
 if (!cfg.strat) cfg.strat = "ma";
+if (!["both", "long", "short", "trend"].includes(cfg.side)) cfg.side = "both";
+if (!["all", "skip"].includes(cfg.risk)) cfg.risk = "all";
+const SIDE_TXT = { both: "", long: "・只做多", short: "・只做空", trend: "・空單只在日線向下" };
+const riskTxt = (r, strat) => r === "skip" && strat !== "A" ? "・略過高風險" : "";
 const isA = () => cfg.strat === "A";
 const lineLab = b => b === "A" ? "策略A" : `MA${b}`;
 const saveCfg = () => lsSet(CFG_KEY, cfg);
 if (cfg.winAct === "sub") cfg.winAct = "reset";   // 已取消「單位 －」
 if ("maxU" in cfg) { if (cfg.maxU !== "none") cfg.lossMax = cfg.maxU; delete cfg.maxU; delete cfg.atCap; }   // 舊設定：一個上限 → 虧了之後的上限
-const list = (() => { try { return JSON.parse(localStorage.getItem("xList") || "[]"); } catch { return []; } })();
+const list = PP.getList();   // 沒設定過＝預設清單（跟取值總覽一樣）
 if (!cfg.coins) cfg.coins = list.slice(0, 3);
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 // 日期快捷按鈕：使用者可以自訂，格式 數字＋單位（d 天、w 週、m 月、y 年）
@@ -200,8 +219,8 @@ const PRESET_DEF = ["3m", "6m", "1y", "3y"];
 const presetParse = sp => { const m = /^(\d+)\s*([dwmy])$/i.exec(String(sp).trim()); if (!m) return null; const n = +m[1], u = m[2].toLowerCase();
   const days = n * { d: 1, w: 7, m: 30.4, y: 365 }[u]; return n > 0 && days <= 3660 ? { n, u } : null; };
 const presetLabel = sp => { const p = presetParse(sp); return p ? `${p.n} ${{ d: "天", w: "週", m: "個月", y: "年" }[p.u]}` : sp; };
-function presetRange(sp) {
-  const p = typeof sp === "number" ? { n: sp, u: "m" } : presetParse(sp) || { n: 12, u: "m" }, to = new Date(), from = new Date();
+function presetRange(sp, end) {
+  const p = typeof sp === "number" ? { n: sp, u: "m" } : presetParse(sp) || { n: 12, u: "m" }, to = end ? new Date(end) : new Date(), from = new Date(to);
   if (p.u === "d") from.setDate(from.getDate() - p.n); else if (p.u === "w") from.setDate(from.getDate() - 7 * p.n);
   else if (p.u === "m") from.setMonth(from.getMonth() - p.n); else from.setFullYear(from.getFullYear() - p.n);
   return [ymd(from), ymd(to)];
@@ -295,9 +314,9 @@ function renderForm() {
   $("presets").innerHTML = cfg.presets.map(sp => { const [f, t] = presetRange(sp);
     return `<button class="chip" data-m="${esc(sp)}" aria-pressed="${f === cfg.from && t === cfg.to}">${esc(presetLabel(sp))}</button>`; }).join("")
     + `<button class="chip" data-pedit aria-pressed="${!$("presetEdit").hidden}">✎ 自訂</button>`;
-  for (const k of ["strat", "bar", "from", "to", "planMode", "cTp", "cSl", "mode", "pnlMode", "cap", "unit", "lev", "feeIn", "feeTp", "feeSl", "lossAct", "lossN", "winAct", "winN", "lossMax", "winMax", "roundMode", "stopLoss"]) if ($(k).value !== cfg[k]) $(k).value = cfg[k];
+  for (const k of ["strat", "side", "risk", "bar", "from", "to", "planMode", "cTp", "cSl", "mode", "pnlMode", "cap", "unit", "lev", "feeIn", "feeTp", "feeSl", "lossAct", "lossN", "winAct", "winN", "lossMax", "winMax", "roundMode", "stopLoss"]) if ($(k).value !== cfg[k]) $(k).value = cfg[k];
   $("customPlan").hidden = cfg.planMode !== "custom";
-  $("linesBox").hidden = isA();
+  $("linesBox").hidden = isA(); $("riskRow").hidden = isA();
   $("planMode").options[0].text = isA() ? "用各幣種在這個週期的策略 A 設定（取值總覽，沒設定＝1.5%／2%）" : "用各幣種在這個週期、每條線的設定（取值總覽）";
   $("stratHint").innerHTML = isA()
     ? `K 棒收盤價突破前 55 根最高點、成交量大於前 20 根平均的 1.5 倍、日線收盤在 SMA50 之上 → 下一根 K 棒開盤市價做多；反過來（跌破前 55 根最低點、日線在 SMA50 之下）做空。同時只持有一筆。研究用的是 <b>2 小時</b>週期。進場是市價單，「進場手續費」建議改成 0.05%。`
@@ -421,7 +440,7 @@ async function runInst(inst, bar, s, e, mode, prog) {
   const sigs = strat === "A" ? breakoutSignals(candles, await getBars(inst, "1D", s, e, () => {}), bar) : null;
   const plan = cfg.planMode === "custom" ? { tp: +cfg.cTp, sl: +cfg.cSl, unit: "%" } : strat === "A" ? planFor(inst, bar, "A") : { byLine: Object.fromEntries(PLAN_LINES.map(b => [b, planFor(inst, bar, b)])) };
   const fineMap = new Map();
-  const ctx = { inst, bar, s, e, candles, pairs, strat, sigs, price: candles.at(-1).c, fineMap, fineFn: mode === "fine" && fineBarOf(bar) ? ts => (fineMap.has(ts) ? fineMap.get(ts) : undefined) : null };
+  const ctx = { inst, bar, s, e, candles, pairs, strat, sigs, side: cfg.side, risk: cfg.risk, price: candles.at(-1).c, fineMap, fineFn: mode === "fine" && fineBarOf(bar) ? ts => (fineMap.has(ts) ? fineMap.get(ts) : undefined) : null };
   const rounds = await trackAll(ctx, plan, (p, what) => prog(0.35 + 0.65 * p, what));
   return { inst, rounds, first: candles[0].ts, plan, ctx };
 }
@@ -429,9 +448,18 @@ async function runInst(inst, bar, s, e, mode, prog) {
 async function trackAll(ctx, plan0, prog) {
   const { inst, bar, candles, pairs, price, fineMap, fineFn } = ctx, dec = tickMap?.m?.[inst], plan = { ...plan0, dec }, fk = ts => `${inst}|${bar}|${ts}`;
   let rounds, asked = 0, got = 0;
+  // 日線（空單濾網、高風險的「日線逆向」）與高風險標記：需要時才讀、算一次
+  const needD = ctx.side === "trend" || (ctx.risk === "skip" && ctx.strat !== "A");
+  if (needD && !ctx.daily) ctx.daily = await getBars(inst, "1D", ctx.s, ctx.e, () => {});
+  if (ctx.side === "trend" && !ctx.down) { const t = dailyTrendFn(ctx.daily, bar); ctx.down = ts => t(ts) === -1; }
+  if (ctx.risk === "skip" && ctx.strat !== "A" && !ctx.riskDone) { addRisk(candles, pairs, ctx.daily, bar); ctx.riskDone = true; }
+  const riskOk = ev => !(ctx.risk === "skip" && ev.risk?.high);
   for (let iter = 0; iter < 400; iter++) {
-    rounds = ctx.strat === "A" ? trackBreakout(candles, ctx.sigs, plan, price, fineFn)
-      : pairs.flatMap(p => trackRounds(candles, p, plan0.byLine ? { ...plan0.byLine[p.b], dec } : plan, price, fineFn).map(r => ({ ...r, b: p.b })));
+    // 只做多／只做空：另一個方向的訊號當作沒出現（不會讓掛單變「未進場」，也不會佔住持倉）
+    // 空單只在日線向下時做：日線不在 SMA50 之下的空單訊號當作沒出現（多單照做）
+    const keep = (x, ts) => ctx.side === "long" ? x : ctx.side === "short" ? !x : ctx.side === "trend" ? x || ctx.down(ts) : true;
+    rounds = ctx.strat === "A" ? trackBreakout(candles, ctx.sigs.filter(g => keep(g.long, candles[g.i].ts)), plan, price, fineFn)
+      : pairs.map(p => ({ ...p, events: p.events.filter(ev => !ev.rule || (keep(ev.rule === 1, ev.ts) && riskOk(ev))) })).flatMap(p => trackRounds(candles, p, plan0.byLine ? { ...plan0.byLine[p.b], dec } : plan, price, fineFn).map(r => ({ ...r, b: p.b })));
     if (!fineFn) break;
     const needs = [...new Set(rounds.flatMap(r => r.need))].filter(ts => !fineMap.has(ts));
     if (!needs.length) break;
@@ -579,7 +607,7 @@ function showResult() {
   const errs = last.runs.filter(r => r.error).map(r => `${coin(r.inst)}：${r.error}`);
   const late = last.runs.filter(r => !r.error && r.first > last.s - 100 * FBAR_MS[last.bar] + FBAR_MS[last.bar] * 2).map(r => `${coin(r.inst)} 資料從 ${twd(r.first)} 起（上市較晚）`);
   const rate = R.n ? R.wins / R.n * 100 : 0, cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
-  const head = `<section class="box"><h2>結果 <small>${last.bar}・${last.from} ～ ${last.to}・${last.mode === "fine" ? "精確" : "快速"}模式</small></h2>
+  const head = `<section class="box"><h2>結果 <small>${last.bar}・${last.from} ～ ${last.to}・${last.mode === "fine" ? "精確" : "快速"}模式${SIDE_TXT[last.side] || ""}${riskTxt(last.risk, last.strat)}</small></h2>
     ${errs.length || late.length ? `<div class="warnc">${[...errs, ...late].map(esc).join("<br>")}</div>` : ""}
     <div class="rtabs">${RTABS.map(([k, t]) => `<button data-rtab="${k}" class="${resTab === k ? "on" : ""}">${t}</button>`).join("")}</div></section>`;
   if (resTab !== "sum") { out.innerHTML = head + TAB_HTML[resTab](R, cls); return; }
@@ -786,7 +814,7 @@ function scanHtml(R, cls) {
     <div class="run"><button id="scanGo">${fresh ? "重新掃描" : "開始掃描"} ${tps.length * sls.length} 組</button><button class="sec" id="scanStop" hidden>停止</button></div>
     <div class="hint" id="scanProg"></div>
     ${grid ? grid + `<div class="hint">格子：總盈虧（U），下面小字是賺的比例。綠＝賺、紅＝虧，顏色越深數字越大；${curPlan ? "藍框＝目前的設定；" : ""}點格子看那一組。</div>` : S && !fresh ? `<div class="hint">比例改了，請重新掃描。</div>` : ""}
-  </section>`;
+  </section>${multiHtml(cls, tps, sls, curPlan)}`;
 }
 async function runScan() {
   const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.5");
@@ -808,9 +836,106 @@ async function runScan() {
   } catch (err) { prog(stopFlag ? "已停止。" : `掃描失敗：${err.message}`); }
   finally { const g = $("scanGo"); if (g) { g.disabled = false; $("scanStop").hidden = true; } }
 }
+// ---- 多期間建議：同一組止盈止損在好幾個日期範圍都跑一次，挑出最穩的 ----
+// 以結束日期往前算每個範圍；資料只讀一次（最長的範圍），各範圍從裡面切出來
+const MIN_N = 30;
+let multiAll = false;
+const multiSel = () => { const v = Array.isArray(cfg.multiR) ? cfg.multiR.filter(x => cfg.presets.includes(x)) : null; return v && v.length ? v : cfg.presets.slice(); };
+const pctS = v => v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
+function multiStats(trades) {   // trades：[{ win, net, t }]
+  const n = trades.length; if (!n) return { n: 0 };
+  const w = trades.filter(x => x.win).length, sum = trades.reduce((a, x) => a + x.net, 0), exp = sum / n;
+  const sd = Math.sqrt(trades.reduce((a, x) => a + (x.net - exp) ** 2, 0) / Math.max(1, n - 1));
+  let mx = 0, cur = 0; for (const x of trades.slice().sort((a, b) => a.t - b.t)) { cur = x.win ? 0 : cur + 1; mx = Math.max(mx, cur); }
+  return { n, w, win: w / n, exp, sum, t: sd ? exp / (sd / Math.sqrt(n)) : 0, maxL: mx };
+}
+function multiAdvice(M, tps, sls, curPlan) {
+  const R = M.ranges, qual = R.filter(r => M.cells.every(c => (c.st[r.sp].n || 0) >= MIN_N) || M.cells.some(c => (c.st[r.sp].n || 0) >= MIN_N));
+  const Q = qual.length ? qual : R, longest = Q.reduce((a, r) => r.s < a.s ? r : a, Q[0]);
+  const at = (tp, sl) => M.cells.find(c => c.tp === tp && c.sl === sl);
+  const rows = M.cells.map(c => {
+    const ex = Q.map(r => c.st[r.sp]).filter(x => x.n >= (qual.length ? MIN_N : 1)).map(x => x.exp);
+    const mean = ex.length ? ex.reduce((a, b) => a + b, 0) / ex.length : 0, pos = ex.filter(v => v > 0).length;
+    const L = c.st[longest.sp], i = tps.indexOf(c.tp), j = sls.indexOf(c.sl);
+    const nb = [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1]].map(([a, b]) => tps[a] != null && sls[b] != null ? at(tps[a], sls[b])?.st[longest.sp] : null).filter(x => x?.n).map(x => x.exp);
+    const nbAvg = nb.length ? nb.reduce((a, b) => a + b, 0) / nb.length : 0;
+    const score = 0.4 * (L.exp || 0) + 0.4 * mean + 0.2 * nbAvg;
+    return { c, mean, pos, cnt: ex.length, L, nbAvg, score, be: (c.sl + M.fee.in + M.fee.sl) / (c.tp + c.sl + M.fee.tp - M.fee.sl) };
+  }).sort((a, b) => b.score - a.score);
+  return { rows, Q, longest, best: rows[0], cur: curPlan && rows.find(r => r.c.tp === curPlan.tp && r.c.sl === curPlan.sl) };
+}
+function multiHtml(cls, tps, sls, curPlan) {
+  const sel = multiSel(), M = last.multi, fresh = M && M.key === `${tps}|${sls}|${sel}|${last.to}`;
+  const chips = cfg.presets.map(sp => `<button class="chip" data-mr="${esc(sp)}" aria-pressed="${sel.includes(sp)}">${esc(presetLabel(sp))}</button>`).join("");
+  let body = "";
+  if (fresh) {
+    const A = multiAdvice(M, tps, sls, curPlan), b = A.best, L = b.L, good = b.score > 0 && b.pos >= Math.ceil(b.cnt / 2) && (L.exp || 0) > 0;
+    const conf = L.t >= 2 ? "優勢比較明顯（t≈" + L.t.toFixed(1) + "）" : L.t >= 1 ? "有一點優勢，但仍可能是運氣（t≈" + L.t.toFixed(1) + "）" : "優勢很小，跟運氣差不多（t≈" + (L.t || 0).toFixed(1) + "）";
+    const topWin = A.rows.slice().sort((x, y) => (y.L.win || 0) - (x.L.win || 0))[0];
+    const reasons = [
+      `最長的 ${presetLabel(A.longest.sp)}：${L.n} 單，每單 <b class="${cls(L.exp)}">${pctS(L.exp)}</b>（賺的比例 ${(L.win * 100).toFixed(0)}%，打平要 ${(b.be * 100).toFixed(0)}%）`,
+      `${b.cnt} 個可信的期間（至少 ${MIN_N} 單）中有 <b>${b.pos}</b> 個賺，平均每單 ${pctS(b.mean)}`,
+      `周圍的組合平均每單 ${pctS(b.nbAvg)}${b.nbAvg > 0 ? "：這一區整體都不錯，不是剛好一個幸運的數字" : "：周圍的組合不好，這組可能只是運氣"}`,
+      `最多連虧 ${L.maxL} 單${L.maxL >= 8 ? "：連虧會很久，加碼的上限要設低" : ""}`,
+      conf,
+    ];
+    const warn = [];
+    if (!good) warn.push("沒有組合在多數期間都賺錢：這個週期／線的取值本身可能沒有優勢，換止盈止損救不了，建議先別實單或用很小的部位。");
+    const short = A.Q.length < M.ranges.length ? M.ranges.filter(r => !A.Q.includes(r)).map(r => presetLabel(r.sp)) : [];
+    if (short.length) warn.push(`${short.join("、")} 的單數太少（不到 ${MIN_N} 單），只列出來參考，不列入評分。`);
+    if (topWin && topWin !== b && (topWin.L.exp || 0) <= 0) warn.push(`勝率最高的是 ${topWin.c.tp}%／${topWin.c.sl}%（${(topWin.L.win * 100).toFixed(0)}%），但扣成本後每單 ${pctS(topWin.L.exp)}：勝率高不代表賺。`);
+    warn.push("期間是重疊的（長的包含短的），而且這是用過去資料挑的，實單通常會比回測差一點；手續費照上面的設定、沒算滑價。");
+    const curTxt = A.cur ? (A.cur === b ? "你目前的設定就是這一組。" : `你目前的 ${A.cur.c.tp}%／${A.cur.c.sl}%：最長期間每單 ${pctS(A.cur.L.exp)}、${A.cur.cnt} 個期間中 ${A.cur.pos} 個賺，排第 ${A.rows.indexOf(A.cur) + 1}／${A.rows.length}。`) : "";
+    const one = last.runs.filter(r => r.ctx).length === 1 ? last.runs.find(r => r.ctx) : null, lines = last.runs[0]?.ctx?.strat === "A" ? ["A"] : (cfg.lines || []);
+    const canSave = one && lines.length === 1;
+    const list = multiAll ? A.rows : A.rows.slice(0, 5);
+    const th = M.ranges.map(r => `<th class="n${A.Q.includes(r) ? "" : " muted"}">${esc(presetLabel(r.sp))}</th>`).join("");
+    const tr = list.map((r, k) => `<tr class="${r === b ? "cur" : ""}"><td>${r.c.tp}／${r.c.sl}${A.cur === r ? "<small> 目前</small>" : ""}</td>${M.ranges.map(g => { const x = r.c.st[g.sp];
+      return `<td class="n ${x.n ? cls(x.exp) : ""}${A.Q.includes(g) ? "" : " muted"}">${x.n ? pctS(x.exp).replace("%", "") : "—"}<small>${x.n || 0}</small></td>`; }).join("")}<td class="n">${r.pos}/${r.cnt}</td></tr>`).join("");
+    body = `<div class="advice ${good ? "ok" : "bad"}">
+        <div class="adv-h">${good ? "建議" : "勉強要選的話"}：止盈 <b>${b.c.tp}%</b>／止損 <b>${b.c.sl}%</b></div>
+        <ul>${reasons.map(x => `<li>${x}</li>`).join("")}</ul>
+        ${curTxt ? `<div class="hint">${curTxt}</div>` : ""}
+        <div class="run"><button data-mapply="bt" data-atp="${b.c.tp}" data-asl="${b.c.sl}">套用到這次回測</button>${canSave ? `<button class="sec" data-mapply="save" data-atp="${b.c.tp}" data-asl="${b.c.sl}">存成取值總覽的設定</button>` : ""}</div>
+        ${warn.map(x => `<div class="hint warn">⚠ ${x}</div>`).join("")}
+      </div>
+      <div class="scroll"><table class="mtab"><tr><th>盈／損</th>${th}<th class="n">賺／期</th></tr>${tr}</table></div>
+      <div class="hint">數字：每單平均淨賺（%，已扣手續費，不管加碼方式），小字是單數。依「最長期間 40%＋各期間平均 40%＋周圍組合 20%」排序。${A.rows.length > 5 ? `<button class="linkbtn" data-mall>${multiAll ? "只看前 5 名" : `看全部 ${A.rows.length} 組`}</button>` : ""}</div>`;
+  } else if (M) body = `<div class="hint">期間或比例改了，請重新跑。</div>`;
+  return `<section class="box"><h2>多期間建議 <small>挑出在各期間都穩的組合</small></h2>
+    <div class="hint">選要比較的日期範圍（從結束日期 ${esc(last.to)} 往前算；按鈕可在上方日期的「✎ 自訂」修改）：</div>
+    <div class="seg">${chips}</div>
+    <div class="run"><button id="multiGo">跑 ${sel.length} 個期間 × ${tps.length * sls.length} 組</button><button class="sec" id="multiStop" hidden>停止</button></div>
+    <div class="hint" id="multiProg"></div>${body}</section>`;
+}
+async function runMulti() {
+  const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.5"), sel = multiSel();
+  if (!tps.length || !sls.length) return alert("請輸入止盈、止損的百分比");
+  const e = last.e, endDay = new Date(last.to + "T00:00:00");
+  const ranges = sel.map(sp => ({ sp, s: new Date(presetRange(sp, endDay)[0] + "T00:00:00").getTime() })).sort((a, b) => b.s - a.s);
+  const sMin = Math.min(...ranges.map(r => r.s)), insts = last.runs.filter(r => r.ctx).map(r => r.inst);
+  const fee = { in: num0(cfg.feeIn), tp: num0(cfg.feeTp), sl: num0(cfg.feeSl) };
+  stopFlag = false; $("multiGo").disabled = true; $("multiStop").hidden = false;
+  const prog = t => { const el = $("multiProg"); if (el) el.textContent = t; };
+  try {
+    const ctxs = [];
+    for (const [k, id] of insts.entries()) { const r = await runInst(id, last.bar, sMin, e, last.mode, (p, w) => prog(`讀取 ${coin(id)}（${k + 1}／${insts.length}）：${w}`)); if (r.ctx) { r.ctx.side = last.side; r.ctx.risk = last.risk; ctxs.push(r.ctx); } }
+    const cells = [], total = tps.length * sls.length; let k = 0;
+    for (const tp of tps) for (const sl of sls) {
+      k++; const trades = [];
+      for (const ctx of ctxs) for (const r of await trackAll(ctx, { tp, sl, unit: "%" }, (p, w) => prog(`${k}／${total}　止盈 ${tp}%・止損 ${sl}%　${coin(ctx.inst)}：${w}`)))
+        if (r.status === "tp" || r.status === "sl") trades.push({ e: r.e.ts, t: r.result.ts, win: r.status === "tp", net: r.status === "tp" ? tp - fee.in - fee.tp : -sl - fee.in - fee.sl });
+      cells.push({ tp, sl, st: Object.fromEntries(ranges.map(g => [g.sp, multiStats(trades.filter(x => x.e >= g.s))])) });
+      prog(`${k}／${total}`); await sleep(0);
+    }
+    last.multi = { key: `${tps}|${sls}|${sel}|${last.to}`, ranges, cells, fee }; multiAll = false; showResult();
+  } catch (err) { prog(stopFlag ? "已停止。" : `失敗：${err.message}`); }
+  finally { const g = $("multiGo"); if (g) { g.disabled = false; $("multiStop").hidden = true; } }
+}
+const num0 = v => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
 const TAB_HTML = { streak: streakHtml, round: roundTabHtml, dir: dirHtml, cmp: cmpHtml, scan: scanHtml };
 $("out").addEventListener("click", e => {
-  const t = e.target.closest("[data-rtab],[data-sl],[data-sk],[data-cc],[data-cm],[data-cst],[data-cs],[data-cr],[data-hc],#scanGo,#scanStop"); if (!t) return;
+  const t = e.target.closest("[data-rtab],[data-sl],[data-sk],[data-cc],[data-cm],[data-cst],[data-cs],[data-cr],[data-hc],#scanGo,#scanStop,[data-mr],[data-mall],[data-mapply],#multiGo,#multiStop"); if (!t) return;
   const d = t.dataset;
   if (d.rtab) { resTab = d.rtab; localStorage.setItem("btTab", resTab); showResult(); return; }
   if (d.sl) { stLine = d.sl; stPick = null; }
@@ -828,6 +953,16 @@ $("out").addEventListener("click", e => {
     saveCfg(); renderForm(); }
   else if (d.hc) { const [tp, sl] = d.hc.split("|").map(Number); scanPick = scanPick && scanPick.tp === tp && scanPick.sl === sl ? null : { tp, sl }; }
   else if (t.id === "scanGo") { runScan(); return; }
+  else if (t.id === "multiGo") { runMulti(); return; }
+  else if (t.id === "multiStop") { stopFlag = true; return; }
+  else if (d.mr) { const s0 = new Set(multiSel()); s0.has(d.mr) ? s0.delete(d.mr) : s0.add(d.mr); if (!s0.size) return; cfg.multiR = cfg.presets.filter(x => s0.has(x)); saveCfg(); }
+  else if (d.mall !== undefined) multiAll = !multiAll;
+  else if (d.mapply) { const tp = +d.atp, sl = +d.asl;
+    if (d.mapply === "bt") { if (!confirm(`把上面的「止盈止損」改成「這次回測自訂」：止盈 ${tp}%、止損 ${sl}%？\n改完要再按「開始回測」才會用新設定重跑。`)) return;
+      Object.assign(cfg, { planMode: "custom", cTp: String(tp), cSl: String(sl) }); saveCfg(); renderForm(); return; }
+    const run = last.runs.find(r => r.ctx), ln = run.ctx.strat === "A" ? "A" : cfg.lines[0], name = `${coin(run.inst)} ${last.bar} ${lineLab(ln)}`;
+    if (!confirm(`把「${name}」在取值總覽的止盈止損存成：止盈 ${tp}%、止損 ${sl}%？\n（會取代原本的設定，取值總覽的止盈止損價和提醒都會改用這組）`)) return;
+    const plans = lsJSON("plans", {}); plans[planKey(run.inst, last.bar, ln)] = { tp, sl, unit: "%" }; lsSet("plans", plans); alert(`已存成 ${name} 的止盈止損。`); return; }
   else if (t.id === "scanStop") { stopFlag = true; return; }
   showResult();
 });
@@ -879,7 +1014,7 @@ $("go").addEventListener("click", async () => {
       try { runs.push(await runInst(id, cfg.bar, s, e, cfg.mode, prog)); }
       catch (err) { if (stopFlag) throw err; runs.push({ inst: id, error: err instanceof TypeError ? "無法連線" : err.message, rounds: [] }); }
     }
-    last = { runs, s, e, bar: cfg.bar, from: cfg.from, to: cfg.to, mode: cfg.mode }; stPick = null; scanPick = null;
+    last = { runs, s, e, bar: cfg.bar, from: cfg.from, to: cfg.to, mode: cfg.mode, side: cfg.side, risk: cfg.risk, strat: cfg.strat }; stPick = null; scanPick = null;
     showResult();
     $("progText").textContent = `完成，用了 ${Math.round((Date.now() - t0) / 1000)} 秒。`;
   } catch (err) {
