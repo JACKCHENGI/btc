@@ -76,10 +76,55 @@ function crossCompute(candles) {
     return { a, b, events, lines, latest: events.filter(e => e.rule).at(-1) || null, lastEvent: events.at(-1) || null };
   });
 }
-// 取值線的顏色跟著K 線設定（MA15 藍、MA30 紫）
+// ================= 高風險訊號（研究：BTC 2H 近 5 年 859 單，前後兩段都成立） =================
+// 弱進場：交叉那根收盤已在取值價的錯邊，或 RSI(14) 做多 < 45／做空 > 55（這類單 5 年每單 −0.20%）
+// 逆勢太強：ADX(14) > 35，或價格離 MA90 超過 3.5%（做多在下方、做空在上方）（每單 −0.14%）
+// 有其中一項＝高風險；避開後剩下的單每單 +0.18%（全部照做 +0.03%）。日線逆向只提示、不算高風險
+const RISK = { rsi: 45, adx: 35, far: 3.5 };
+function riskInd(c) {
+  const n = c.length, rsi = Array(n).fill(null), adx = Array(n).fill(null), m90 = sma(c.map(x => x.c), 90), a = 1 / 14;
+  let ag = null, al = null, tr = null, pdm = null, mdm = null, dx = null;
+  for (let i = 1; i < n; i++) {
+    const ch = c[i].c - c[i - 1].c, g = Math.max(ch, 0), l = Math.max(-ch, 0);
+    ag = ag == null ? g : ag + a * (g - ag); al = al == null ? l : al + a * (l - al);
+    if (i >= 14) rsi[i] = al === 0 ? 100 : 100 - 100 / (1 + ag / al);
+    const t = Math.max(c[i].h - c[i].l, Math.abs(c[i].h - c[i - 1].c), Math.abs(c[i].l - c[i - 1].c));
+    const up = c[i].h - c[i - 1].h, dn = c[i - 1].l - c[i].l, p = up > dn && up > 0 ? up : 0, m = dn > up && dn > 0 ? dn : 0;
+    tr = tr == null ? t : tr + a * (t - tr); pdm = pdm == null ? p : pdm + a * (p - pdm); mdm = mdm == null ? m : mdm + a * (m - mdm);
+    const pi = tr ? 100 * pdm / tr : 0, mi = tr ? 100 * mdm / tr : 0, x = pi + mi ? 100 * Math.abs(pi - mi) / (pi + mi) : 0;
+    dx = dx == null ? x : dx + a * (x - dx);
+    if (i >= 28) adx[i] = dx;
+  }
+  return { rsi, adx, m90 };
+}
+// 日線趨勢：訊號 K 棒收盤前最後一根已收完的日線，收盤在 SMA50 之上＝1、之下＝-1、資料不足＝0
+function dailyTrendFn(daily, bar) {
+  const ms = FBAR_MS[bar], D = 864e5, dc = daily.map(d => d.c), dma = sma(dc, 50);
+  return ts => { const close = ts + ms; let lo = 0, hi = daily.length - 1, k = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (daily[m].ts + D <= close) { k = m; lo = m + 1; } else hi = m - 1; }
+    return k < 0 || dma[k] == null ? 0 : dc[k] > dma[k] ? 1 : dc[k] < dma[k] ? -1 : 0; };
+}
+function riskOf(c, ind, i, long, entry, trend) {
+  const L = long ? 1 : -1, close = c[i].c, rsi = ind.rsi[i], adx = ind.adx[i], m = ind.m90[i];
+  const wrong = L * (close - entry) < 0, rsiW = rsi != null && (long ? rsi < RISK.rsi : rsi > 100 - RISK.rsi);
+  const dist = m ? L * (close / m - 1) * 100 : null, hot = adx != null && adx > RISK.adx, far = dist != null && dist < -RISK.far;
+  const against = !!trend && trend(c[i].ts) === -L;
+  const weakWhy = [wrong && (long ? "收盤已跌回取值價下方" : "收盤已漲回取值價上方"), rsiW && `RSI ${rsi.toFixed(0)}`].filter(Boolean);
+  const strongWhy = [hot && `ADX ${adx.toFixed(0)}`, far && `離 MA90 ${Math.abs(dist).toFixed(1)}%`].filter(Boolean);
+  const weak = wrong || rsiW, strong = hot || far;
+  return { weak, strong, against, high: weak || strong, weakWhy, strongWhy, rsi, adx, dist,
+    tags: [weak && "弱進場", strong && "逆勢太強"].filter(Boolean) };
+}
+// 每個取值事件加上 e.risk（daily 可以沒有：只是少了「日線逆向」）
+function addRisk(c, pairs, daily, bar) {
+  const ind = riskInd(c), idx = new Map(c.map((x, i) => [x.ts, i])), trend = daily?.length ? dailyTrendFn(daily, bar) : null;
+  for (const p of pairs) for (const e of p.events) if (e.rule && idx.has(e.ts)) e.risk = riskOf(c, ind, idx.get(e.ts), e.rule === 1, e.value, trend);
+}
+const riskText = k => !k?.high ? "" : "⚠ 高風險：" + [k.weak && `弱進場（${k.weakWhy.join("、")}）`, k.strong && `逆勢太強（${k.strongWhy.join("、")}）`].filter(Boolean).join("、");
+// 取值線的顏色跟著K 線設定（沒設定時：MA15 黃、MA30 青，跟行情頁預設一樣）
 function colorOf(p) {
   try { const l = JSON.parse(localStorage.getItem("maLines") || "[]").find(m => m.period === p && m.type !== "EMA"); if (l) return l.color; } catch {}
-  return { 15: "#58a6ff", 30: "#d2a8ff" }[p];
+  return { 15: "#ffeb3b", 30: "#18ffff" }[p];
 }
 // 標籤上的字色：底色亮用黑字、底色暗用白字
 function textOn(hex) {
@@ -96,6 +141,7 @@ async function loadCross(inst, bar, fast = false) {
   const closed = all.filter(c => c.confirm);
   const res = { inst, bar, price: all.at(-1).c, pairs: crossCompute(closed), lastClosedTs: closed.at(-1)?.ts, candles: all };
   try { res.daily = await getDaily(inst); computeA(res); } catch { res.A = null; }
+  try { addRisk(closed, res.pairs, res.daily, bar); } catch {}
   if (fast) res.pending = computeRounds(res).length > 0;
   else for (let n = 0; n < 6 && (n === 0 || res.pending); n++) await refineRounds(res);
   return res;
@@ -445,7 +491,7 @@ const ALERT_WORD = { new: "出現新取值", wait: "出現新取值", profit: "�
 function checkAlerts(res) {
   checkAlertsA(res);
   if (res.pending || !res.pairs) return;
-  const seen = lsJSON("planSeen", {}), msgs = [], silent = res.silent;
+  const seen = lsJSON("planSeen", {}), msgs = [], silent = res.silent; let risky = 0;
   res.silent = false;
   for (const k of Object.keys(seen)) if (k.split("|").length < 3) delete seen[k];   // 舊格式（沒分週期）
   res.pairs.forEach(p => {
@@ -458,11 +504,13 @@ function checkAlerts(res) {
     const entered = (r.status === "profit" || r.status === "loss") && (newRound || pst === "wait");
     if (newRound || entered || ((r.status === "tp" || r.status === "sl" || r.status === "void") && pst !== r.status)) {
       const word = newRound && r.status === "wait" ? ALERT_WORD.new : ALERT_WORD[r.status];
-      msgs.push(`${res.inst.replace("-USDT", "")} MA${p.b} ${word}：取值 ${fmt(r.entry, pxd(res.inst, r.entry))}（${r.long ? "做多" : "做空"}）`);
+      const rk = (newRound || entered) && r.e.risk?.high ? `　${riskText(r.e.risk)}，建議略過` : "";
+      if (rk) risky++;
+      msgs.push(`${res.inst.replace("-USDT", "")} MA${p.b} ${word}：取值 ${fmt(r.entry, pxd(res.inst, r.entry))}（${r.long ? "做多" : "做空"}）${rk}`);
     }
   });
   lsSet("planSeen", seen);
-  if (msgs.length) notify(msgs);
+  if (msgs.length) notify(msgs, { risk: risky === msgs.length });
 }
 // 策略 A：新訊號、止盈、止損時提醒（取值總覽的「📈 策略A」關掉時不提醒）；不用等細算
 function checkAlertsA(res) {
@@ -555,25 +603,32 @@ const SND = (() => {
     try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === "suspended") ac.resume(); } catch {}
   }
   ["pointerdown", "keydown", "touchstart"].forEach(ev => document.addEventListener(ev, unlock, { passive: true }));
-  function play() {
+  // low：高風險訊號用的低沉兩聲
+  function play(low) {
     if (off() || Date.now() - last < 3000) return;   // 3 秒內只響一次
     unlock(); if (!ac || ac.state !== "running") return;
     last = Date.now();
     const t0 = ac.currentTime;
-    [[880, 0], [1320, 0.18], [880, 0.5], [1320, 0.68]].forEach(([f, dt]) => {
+    (low ? [[392, 0], [262, 0.3]] : [[880, 0], [1320, 0.18], [880, 0.5], [1320, 0.68]]).forEach(([f, dt]) => {
       const o = ac.createOscillator(), g = ac.createGain();
-      o.type = "sine"; o.frequency.value = f; o.connect(g); g.connect(ac.destination);
+      o.type = low ? "triangle" : "sine"; o.frequency.value = f; o.connect(g); g.connect(ac.destination);
       g.gain.setValueAtTime(0.0001, t0 + dt); g.gain.exponentialRampToValueAtTime(0.35, t0 + dt + 0.02);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.3);
       o.start(t0 + dt); o.stop(t0 + dt + 0.32);
     });
   }
   return { play, off, ready: () => ac?.state === "running",
-    set(v) { try { localStorage.setItem("sndOff", v ? "0" : "1"); } catch {} unlock(); if (v) { last = 0; play(); } } };
+    set(v) { try { localStorage.setItem("sndOff", v ? "0" : "1"); } catch {} unlock(); if (v) { last = 0; play(); } },
+    test(low) { unlock(); last = 0; play(low); } };
 })();
-function notify(msgs) {
-  try { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([200, 100, 200]); } catch {}
-  SND.play();
+// 高風險訊號的提示音：low＝低沉兩聲（預設）、mute＝不響不震動（畫面上的提醒照常）、same＝跟一般一樣
+const riskSnd = () => lsJSON("riskSnd", "low");
+function notify(msgs, opt = {}) {
+  const rs = opt.risk ? riskSnd() : "same";
+  if (rs !== "mute") {
+    try { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(rs === "low" ? [400] : [200, 100, 200]); } catch {}
+    SND.play(rs === "low");
+  }
   try {
     if (window.Notification && Notification.permission === "granted")
       new Notification(msgs.length > 1 ? `交叉取值提醒（${msgs.length} 則）` : "交叉取值提醒", { body: msgs.join("\n"), tag: "xalert" });
@@ -588,7 +643,7 @@ function notify(msgs) {
   const add = (el, ms) => { box.appendChild(el); el._t = setTimeout(() => el.remove(), ms); };
   if (list.length <= 3) {
     list.forEach(m => {
-      const t = document.createElement("div"); t.className = "toast"; t.dataset.m = m; t.textContent = "🔔 " + m;
+      const t = document.createElement("div"); t.className = "toast"; t.dataset.m = m; t.textContent = (/⚠ 高風險/.test(m) ? "⚠️ " : "🔔 ") + m; if (/⚠ 高風險/.test(m)) t.classList.add("trisk");
       t.onclick = () => t.remove(); add(t, 15000);
     });
     return;
@@ -671,10 +726,10 @@ const XC = (() => {
 
 // ================= 共用：交易對清單（兩個頁面同一份） =================
 const PP = (() => {
-  const KEY = "xList", DEF = ["BTC-USDT", "ETH-USDT", "SOL-USDT"], MAX = 30, API5 = "https://www.okx.com/api/v5";
+  const KEY = "xList", DEF = ["BTC", "ETH", "SOL", "XRP", "BNB", "OKB", "LTC"].map(c => `${c}-USDT-SWAP`), MAX = 30, API5 = "https://www.okx.com/api/v5";
   const POPULAR = ["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "ADA", "LTC", "TRX", "AVAX", "LINK", "TON"];
   const listeners = [];
-  let instruments = null, market = "SPOT", sheet = null;
+  let instruments = null, market = "SWAP", sheet = null;
   const esc = s => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const isSwap = id => /-SWAP$/.test(id);
   const coin = id => id.split("-")[0];
@@ -714,7 +769,7 @@ const PP = (() => {
     sheet.className = "pp-mask"; sheet.hidden = true;
     sheet.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="管理交易對">
       <div class="pp-head"><h2>管理交易對</h2><button class="pp-btn primary" data-pp="close">完成</button></div>
-      <div class="pp-seg" role="group" aria-label="市場"><button data-mkt="SPOT" aria-pressed="true">現貨</button><button data-mkt="SWAP" aria-pressed="false">永續合約</button></div>
+      <div class="pp-seg" role="group" aria-label="市場"><button data-mkt="SPOT" aria-pressed="false">現貨</button><button data-mkt="SWAP" aria-pressed="true">永續合約</button></div>
       <input type="search" id="ppQ" placeholder="輸入幣種英文代號，例如 ADA、PEPE" autocapitalize="characters" spellcheck="false" aria-label="搜尋交易對">
       <div class="pp-results" id="ppResults"><span class="pp-note">讀取 OKX 交易對清單中…</span></div>
       <h3>我的交易對 <span id="ppCount"></span></h3>
@@ -808,7 +863,7 @@ const PP = (() => {
 const BT = (() => {
   const ALL = [["1m", "1分"], ["3m", "3分"], ["5m", "5分"], ["15m", "15分"], ["30m", "30分"], ["1H", "1時"], ["2H", "2時"],
                ["4H", "4時"], ["6H", "6時"], ["12H", "12時"], ["1D", "日"], ["1W", "週"]];
-  const KEY = "barTabs", DEF = ["5m", "15m", "1H", "4H", "1D"];
+  const KEY = "barTabs", DEF = ["1m", "3m", "5m", "15m", "1H", "2H", "1D"];
   const order = b => ALL.findIndex(x => x[0] === b);
   function get() {
     try { const v = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(v) && v.length) return v.filter(b => order(b) >= 0).sort((a, b) => order(a) - order(b)); } catch {}
