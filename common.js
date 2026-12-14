@@ -97,9 +97,10 @@ function riskInd(c) {
   }
   return { rsi, adx, m90 };
 }
-// 日線趨勢：訊號 K 棒收盤前最後一根已收完的日線，收盤在 SMA50 之上＝1、之下＝-1、資料不足＝0
-function dailyTrendFn(daily, bar) {
-  const ms = FBAR_MS[bar], D = 864e5, dc = daily.map(d => d.c), dma = sma(dc, 50);
+// 日線趨勢：訊號 K 棒收盤前最後一根已收完的日線，收盤在 SMA(n) 之上＝1、之下＝-1、資料不足＝0
+// n 預設 50（策略 A、回測「空單只在日線向下時做」）；「日線逆向」提示用 30
+function dailyTrendFn(daily, bar, n = 50) {
+  const ms = FBAR_MS[bar], D = 864e5, dc = daily.map(d => d.c), dma = sma(dc, n);
   return ts => { const close = ts + ms; let lo = 0, hi = daily.length - 1, k = -1;
     while (lo <= hi) { const m = (lo + hi) >> 1; if (daily[m].ts + D <= close) { k = m; lo = m + 1; } else hi = m - 1; }
     return k < 0 || dma[k] == null ? 0 : dc[k] > dma[k] ? 1 : dc[k] < dma[k] ? -1 : 0; };
@@ -116,8 +117,10 @@ function riskOf(c, ind, i, long, entry, trend) {
     tags: [weak && "弱進場", strong && "逆勢太強"].filter(Boolean) };
 }
 // 每個取值事件加上 e.risk（daily 可以沒有：只是少了「日線逆向」）
+// 日線逆向用 SMA30：比較過 20／30／50／100／200 天，30 在 BTC 5 年與 8 個合約 1 年都最穩（只提示，不算高風險）
+const RISK_DAILY_N = 30;
 function addRisk(c, pairs, daily, bar) {
-  const ind = riskInd(c), idx = new Map(c.map((x, i) => [x.ts, i])), trend = daily?.length ? dailyTrendFn(daily, bar) : null;
+  const ind = riskInd(c), idx = new Map(c.map((x, i) => [x.ts, i])), trend = daily?.length ? dailyTrendFn(daily, bar, RISK_DAILY_N) : null;
   for (const p of pairs) for (const e of p.events) if (e.rule && idx.has(e.ts)) e.risk = riskOf(c, ind, idx.get(e.ts), e.rule === 1, e.value, trend);
 }
 const riskText = k => !k?.high ? "" : "⚠ 高風險：" + [k.weak && `弱進場（${k.weakWhy.join("、")}）`, k.strong && `逆勢太強（${k.strongWhy.join("、")}）`].filter(Boolean).join("、");
