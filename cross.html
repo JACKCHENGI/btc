@@ -225,7 +225,7 @@
   </div>
 </main>
 
-<script src="common.js?v=55"></script>
+<script src="common.js?v=56"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -607,9 +607,9 @@ const n0 = (v, f = 0) => v == null ? "–" : v.toFixed(f);
 // done：這單已結束，卡片上的標籤收掉，這裡改成「進場時」的紀錄（灰色，不再建議）
 function riskBox(R, done) {
   const k = R.e.risk; if (!k) return "";
-  if (done) return `<div class="riskbox ok">這單進場時：${k.high ? esc(riskText(k)) : `沒有弱進場、逆勢太強（RSI ${n0(k.rsi)}・ADX ${n0(k.adx)}・離 MA90 ${k.dist == null ? "–" : Math.abs(k.dist).toFixed(1) + "%"}）`}${k.against ? "；日線逆向" : ""}</div>`;
+  if (done) return `<div class="riskbox ok">這單進場時：${k.high ? esc(riskText(k)) : `沒有弱進場、逆勢太強（RSI ${n0(k.rsi)}・ADX ${n0(k.adx)}・離 MA90 ${k.dist == null ? "–" : Math.abs(k.dist).toFixed(1) + "%"}）`}${k.against ? "；日線逆向（SMA30）" : ""}</div>`;
   const nums = `RSI ${n0(k.rsi)}・ADX ${n0(k.adx)}・離 MA90 ${k.dist == null ? "–" : Math.abs(k.dist).toFixed(1) + "%"}`;
-  const daily = k.against ? `<br>另外：日線趨勢跟這單方向相反（只提示，不算高風險）。` : "";
+  const daily = k.against ? `<br>另外：日線收盤在 SMA30 的另一邊，趨勢跟這單方向相反（只提示，不算高風險）。` : "";
   return k.high
     ? `<div class="riskbox hi"><b>${esc(riskText(k))}</b><br>過去 5 年 BTC 2H 的回測，這類訊號平均每單是虧的（弱進場 −0.20%、逆勢太強 −0.14%；其他訊號 +0.18%），建議略過或減碼。${daily}</div>`
     : `<div class="riskbox ok">✓ 風險檢查：沒有弱進場、逆勢太強（${nums}）${daily}</div>`;
