@@ -76,11 +76,16 @@ function crossCompute(candles) {
     return { a, b, events, lines, latest: events.filter(e => e.rule).at(-1) || null, lastEvent: events.at(-1) || null };
   });
 }
-// ================= 高風險訊號（研究：BTC 2H 近 5 年 859 單，前後兩段都成立） =================
-// 弱進場：交叉那根收盤已在取值價的錯邊，或 RSI(14) 做多 < 45／做空 > 55（這類單 5 年每單 −0.20%）
-// 逆勢太強：ADX(14) > 35，或價格離 MA90 超過 3.5%（做多在下方、做空在上方）（每單 −0.14%）
-// 有其中一項＝高風險；避開後剩下的單每單 +0.18%（全部照做 +0.03%）。日線逆向只提示、不算高風險
+// ================= 高風險訊號 =================
+// 弱進場：交叉那根收盤已在取值價的錯邊，或 RSI(14) 做多 < 45／做空 > 55
+// 逆勢太強：ADX(14) > 35，或價格離 MA90 超過 3.5%（做多在下方、做空在上方）
+// 日線逆向：日線收盤在 SMA30 的另一邊（只提示，不算高風險）
+// 依合約顯示（2026-12 驗證：8 個合約、2H、近 3 年、MA15＋MA30，前後兩段都要有效才算）：
+//   弱進場 7 個合約都有效（SPCX 資料不足，沿用）→ 全部合約都看，之後新加的合約也看
+//   逆勢太強只在 BTC、ETH、SOL 有效；日線逆向只在 ETH 有效 → 其他合約不判斷
 const RISK = { rsi: 45, adx: 35, far: 3.5 };
+const RISK_COINS = { strong: ["BTC", "ETH", "SOL"], daily: ["ETH"] };
+const riskChecks = inst => { const c = String(inst || "").split("-")[0]; return { strong: RISK_COINS.strong.includes(c), daily: RISK_COINS.daily.includes(c) }; };
 function riskInd(c) {
   const n = c.length, rsi = Array(n).fill(null), adx = Array(n).fill(null), m90 = sma(c.map(x => x.c), 90), a = 1 / 14;
   let ag = null, al = null, tr = null, pdm = null, mdm = null, dx = null;
@@ -105,23 +110,23 @@ function dailyTrendFn(daily, bar, n = 50) {
     while (lo <= hi) { const m = (lo + hi) >> 1; if (daily[m].ts + D <= close) { k = m; lo = m + 1; } else hi = m - 1; }
     return k < 0 || dma[k] == null ? 0 : dc[k] > dma[k] ? 1 : dc[k] < dma[k] ? -1 : 0; };
 }
-function riskOf(c, ind, i, long, entry, trend) {
+function riskOf(c, ind, i, long, entry, trend, chk = { strong: true, daily: true }) {
   const L = long ? 1 : -1, close = c[i].c, rsi = ind.rsi[i], adx = ind.adx[i], m = ind.m90[i];
   const wrong = L * (close - entry) < 0, rsiW = rsi != null && (long ? rsi < RISK.rsi : rsi > 100 - RISK.rsi);
-  const dist = m ? L * (close / m - 1) * 100 : null, hot = adx != null && adx > RISK.adx, far = dist != null && dist < -RISK.far;
-  const against = !!trend && trend(c[i].ts) === -L;
+  const dist = m ? L * (close / m - 1) * 100 : null, hot = chk.strong && adx != null && adx > RISK.adx, far = chk.strong && dist != null && dist < -RISK.far;
+  const against = chk.daily && !!trend && trend(c[i].ts) === -L;
   const weakWhy = [wrong && (long ? "收盤已跌回取值價下方" : "收盤已漲回取值價上方"), rsiW && `RSI ${rsi.toFixed(0)}`].filter(Boolean);
   const strongWhy = [hot && `ADX ${adx.toFixed(0)}`, far && `離 MA90 ${Math.abs(dist).toFixed(1)}%`].filter(Boolean);
   const weak = wrong || rsiW, strong = hot || far;
-  return { weak, strong, against, high: weak || strong, weakWhy, strongWhy, rsi, adx, dist,
+  return { weak, strong, against, high: weak || strong, weakWhy, strongWhy, rsi, adx, dist, chk,
     tags: [weak && "弱進場", strong && "逆勢太強"].filter(Boolean) };
 }
 // 每個取值事件加上 e.risk（daily 可以沒有：只是少了「日線逆向」）
-// 日線逆向用 SMA30：比較過 20／30／50／100／200 天，30 在 BTC 5 年與 8 個合約 1 年都最穩（只提示，不算高風險）
+// 日線逆向用 SMA30（比較過 20／30／50／100／200 天）
 const RISK_DAILY_N = 30;
-function addRisk(c, pairs, daily, bar) {
-  const ind = riskInd(c), idx = new Map(c.map((x, i) => [x.ts, i])), trend = daily?.length ? dailyTrendFn(daily, bar, RISK_DAILY_N) : null;
-  for (const p of pairs) for (const e of p.events) if (e.rule && idx.has(e.ts)) e.risk = riskOf(c, ind, idx.get(e.ts), e.rule === 1, e.value, trend);
+function addRisk(c, pairs, daily, bar, inst) {
+  const ind = riskInd(c), idx = new Map(c.map((x, i) => [x.ts, i])), trend = daily?.length ? dailyTrendFn(daily, bar, RISK_DAILY_N) : null, chk = riskChecks(inst);
+  for (const p of pairs) for (const e of p.events) if (e.rule && idx.has(e.ts)) e.risk = riskOf(c, ind, idx.get(e.ts), e.rule === 1, e.value, trend, chk);
 }
 const riskText = k => !k?.high ? "" : "⚠ 高風險：" + [k.weak && `弱進場（${k.weakWhy.join("、")}）`, k.strong && `逆勢太強（${k.strongWhy.join("、")}）`].filter(Boolean).join("、");
 // 取值線的顏色跟著K 線設定（沒設定時：MA15 黃、MA30 青，跟行情頁預設一樣）
@@ -144,7 +149,7 @@ async function loadCross(inst, bar, fast = false) {
   const closed = all.filter(c => c.confirm);
   const res = { inst, bar, price: all.at(-1).c, pairs: crossCompute(closed), lastClosedTs: closed.at(-1)?.ts, candles: all };
   try { res.daily = await getDaily(inst); computeA(res); } catch { res.A = null; }
-  try { addRisk(closed, res.pairs, res.daily, bar); } catch {}
+  try { addRisk(closed, res.pairs, res.daily, bar, inst); } catch {}
   if (fast) res.pending = computeRounds(res).length > 0;
   else for (let n = 0; n < 6 && (n === 0 || res.pending); n++) await refineRounds(res);
   return res;
