@@ -194,7 +194,7 @@
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </div>
 </main>
-<script src="common.js?v=56"></script>
+<script src="common.js?v=57"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -452,7 +452,7 @@ async function trackAll(ctx, plan0, prog) {
   const needD = ctx.side === "trend" || (ctx.risk === "skip" && ctx.strat !== "A");
   if (needD && !ctx.daily) ctx.daily = await getBars(inst, "1D", ctx.s, ctx.e, () => {});
   if (ctx.side === "trend" && !ctx.down) { const t = dailyTrendFn(ctx.daily, bar); ctx.down = ts => t(ts) === -1; }
-  if (ctx.risk === "skip" && ctx.strat !== "A" && !ctx.riskDone) { addRisk(candles, pairs, ctx.daily, bar); ctx.riskDone = true; }
+  if (ctx.risk === "skip" && ctx.strat !== "A" && !ctx.riskDone) { addRisk(candles, pairs, ctx.daily, bar, inst); ctx.riskDone = true; }
   const riskOk = ev => !(ctx.risk === "skip" && ev.risk?.high);
   for (let iter = 0; iter < 400; iter++) {
     // 只做多／只做空：另一個方向的訊號當作沒出現（不會讓掛單變「未進場」，也不會佔住持倉）
