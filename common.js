@@ -403,8 +403,9 @@ function computeRounds(res) {
       const all = lsJSON("orders", {}); delete all[`${res.inst}|${p.b}`];
       const { legacy, ...rest } = o; o = { ...rest, bar: res.bar }; all[orderKey(res.inst, res.bar, p.b)] = o; lsSet("orders", all);
     }
-    p.order = R ? { ...o, R, ...simOrder(res.candles, R, o.at, FBAR_MS[res.bar], fine, needs) } : o ? { ...o, R: null } : null;
-    if (p.order?.fill && !p.order.result) p.order.pnl = (R.long ? res.price - R.entry : R.entry - res.price) / R.entry * 100;
+    // 手動出場：只追蹤到出場那一刻；之前沒碰到止盈止損就是「已手動出場」
+    p.order = R ? { ...o, R, ...simOrder(o.exit ? res.candles.filter(c => c.ts < o.exit) : res.candles, R, o.at, FBAR_MS[res.bar], fine, needs) } : o ? { ...o, R: null } : null;
+    if (p.order?.fill && !p.order.result && !p.order.exit) p.order.pnl = (R.long ? res.price - R.entry : R.entry - res.price) / R.entry * 100;
   });
   return [...new Set(needs)];
 }
@@ -424,12 +425,10 @@ const STATUS = {
   tp: { name: "已止盈", cls: "st-tp" }, sl: { name: "已止損", cls: "st-sl" }, expired: { name: "未進場", cls: "st-out" },
   void: { name: "作廢", cls: "st-out" }, skipped: { name: "略過", cls: "st-out" }, watch: { name: "觀察中", cls: "st-out" }, exit: { name: "已出場", cls: "st-out" },
 };
-// 手動狀態（觀察中／已出場）只對同一輪有效，出現新取值就回到自動
-const manualKey = (inst, b) => `${inst}|${b}`;
+// 卡片上顯示的狀態（舊的「觀察中／已出場」手動狀態已取消，改用掛單標示的「我已手動出場」）
 function shownStatus(inst, round) {
   if (!round) return null;
-  const m = lsJSON("planManual", {})[manualKey(inst, round.b)];
-  return m && m.ts === round.e.ts ? { ...STATUS[m.status], key: m.status, manual: true } : { ...STATUS[round.status], key: round.status };
+  return { ...STATUS[round.status], key: round.status };
 }
 function statusChip(inst, round) {
   const st = shownStatus(inst, round); if (!st) return "";
