@@ -225,7 +225,7 @@
   </div>
 </main>
 
-<script src="common.js?v=56"></script>
+<script src="common.js?v=57"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -605,14 +605,18 @@ const riskChip = R => { const k = R.e.risk; if (!k) return "";
   return k.tags.map(t => `<span class="risk hi">⚠ ${t}</span>`).join("") + (k.against ? '<span class="risk lo">日線逆向</span>' : ""); };
 const n0 = (v, f = 0) => v == null ? "–" : v.toFixed(f);
 // done：這單已結束，卡片上的標籤收掉，這裡改成「進場時」的紀錄（灰色，不再建議）
+// 依合約只檢查驗證有效的項目（common.js 的 RISK_COINS）；沒檢查的項目在說明裡註明
 function riskBox(R, done) {
   const k = R.e.risk; if (!k) return "";
-  if (done) return `<div class="riskbox ok">這單進場時：${k.high ? esc(riskText(k)) : `沒有弱進場、逆勢太強（RSI ${n0(k.rsi)}・ADX ${n0(k.adx)}・離 MA90 ${k.dist == null ? "–" : Math.abs(k.dist).toFixed(1) + "%"}）`}${k.against ? "；日線逆向（SMA30）" : ""}</div>`;
-  const nums = `RSI ${n0(k.rsi)}・ADX ${n0(k.adx)}・離 MA90 ${k.dist == null ? "–" : Math.abs(k.dist).toFixed(1) + "%"}`;
+  const strongOn = k.chk?.strong !== false, dailyOn = k.chk?.daily !== false;
+  const items = strongOn ? "弱進場、逆勢太強" : "弱進場";
+  const nums = [`RSI ${n0(k.rsi)}`, strongOn && `ADX ${n0(k.adx)}`, strongOn && `離 MA90 ${k.dist == null ? "–" : Math.abs(k.dist).toFixed(1) + "%"}`].filter(Boolean).join("・");
+  const skip = !strongOn ? "<br><small>這個合約不看「逆勢太強」：回測（近 3 年）沒有效果。</small>" : "";
+  if (done) return `<div class="riskbox ok">這單進場時：${k.high ? esc(riskText(k)) : `沒有${items}（${nums}）`}${k.against ? "；日線逆向（SMA30）" : ""}</div>`;
   const daily = k.against ? `<br>另外：日線收盤在 SMA30 的另一邊，趨勢跟這單方向相反（只提示，不算高風險）。` : "";
   return k.high
-    ? `<div class="riskbox hi"><b>${esc(riskText(k))}</b><br>過去 5 年 BTC 2H 的回測，這類訊號平均每單是虧的（弱進場 −0.20%、逆勢太強 −0.14%；其他訊號 +0.18%），建議略過或減碼。${daily}</div>`
-    : `<div class="riskbox ok">✓ 風險檢查：沒有弱進場、逆勢太強（${nums}）${daily}</div>`;
+    ? `<div class="riskbox hi"><b>${esc(riskText(k))}</b><br>8 個合約近 3 年的回測，有這類警告的單平均每單比其他單差（弱進場約差 0.3～0.9 個百分點${strongOn ? "；逆勢太強在 BTC、ETH、SOL 約差 0.1～0.6" : ""}），建議略過或減碼。${daily}${skip}</div>`
+    : `<div class="riskbox ok">✓ 風險檢查：沒有${items}（${nums}）${daily}${skip}</div>`;
 }
 const RISK_SND = { low: "低音", mute: "靜音", same: "一般" };
 function syncRiskSnd() { $("riskSndBtn").textContent = `⚠ 高風險提醒：${RISK_SND[riskSnd()] || "低音"}`; }
