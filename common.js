@@ -156,8 +156,10 @@ async function loadCross(inst, bar, fast = false) {
 }
 
 // ================= 止盈止損：每個取值自動追蹤一輪 =================
-// 設定（存在這支手機）：每個交易對可以自訂，沒設定就用預設（止盈 2%、止損 1.8%）
-const PLAN_DEFAULT = { tp: 2, sl: 1.8, unit: "%" };
+// 設定（存在這支手機）：每個交易對可以自訂，沒設定就用預設（止盈 2.5%、止損 2.4%）
+// 2026-12-15 依 5 年滾動驗證統一（知識庫 R-012～R-014）：各幣個別挑的止盈止損在沒看過的年份沒有比較好；
+// 同一組套用全部幣時 2.5%／2.4%～2.5% 是最穩的平台（6 幣 2023～2026 每單約 +0.21%、四年都正）
+const PLAN_DEFAULT = { tp: 2.5, sl: 2.4, unit: "%" };
 const lsJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const planDefault = () => ({ ...PLAN_DEFAULT, ...lsJSON("planDefault", {}) });
@@ -171,9 +173,9 @@ const planOwn = (inst, bar, b) => lsJSON("plans", {})[planKey(inst, bar, b)] || 
 const planFor = (inst, bar, b) => ({ ...(b === "A" ? A_PLAN : planDefault()), ...(planOwn(inst, bar, b) || {}) });
 const PLAN_TABS = [...PLAN_LINES, "A"];
 const lnOf = v => v === "A" ? "A" : +v;
-// 第一次使用（還沒有任何止盈止損設定）時，2H 預設清單各幣種先填入回測挑出的組合：
+// 第一次使用（還沒有任何止盈止損設定）時，2H 預設清單各幣種先填入回測挑出的組合（只剩策略 A；MA15／MA30 一律用上面的預設）：
 // 2026-12 精確模式、近 1 年（SPCX 從 2026-05 上市起），用回測頁「多期間建議」（3 個月、6 個月、1 年）挑分數最高的一組 [止盈 %, 止損 %]
-const PLAN_SEED = { 15: { BTC: [2.5, 1.8], ETH: [2, 2.5], SOL: [2.5, 2], XRP: [2.5, 2.5], BNB: [3, 2.5], OKB: [3, 1.5], LTC: [1, 1.8], SPCX: [1.5, 2.5] },
+const PLAN_SEED = {
   A: { BTC: [2.5, 1.8], ETH: [1, 1.5], SOL: [2.5, 1.5], XRP: [1.5, 1], BNB: [2.5, 1], OKB: [3, 2.5], LTC: [2, 1.5], SPCX: [2, 2.5] } };
 (() => { try { if (localStorage.getItem("plans") !== null) return;
   const all = {};
@@ -184,6 +186,18 @@ const PLAN_SEED = { 15: { BTC: [2.5, 1.8], ETH: [2, 2.5], SOL: [2.5, 2], XRP: [2
   for (const k of Object.keys(all)) if (!k.includes("|")) { for (const b of PLAN_BARS) all[`${k}|${b}`] ??= all[k]; delete all[k]; changed = true; }
   for (const k of Object.keys(all)) if (k.split("|").length === 2) { for (const b of PLAN_LINES) all[`${k}|${b}`] ??= all[k]; delete all[k]; changed = true; }   // 舊格式（兩條線共用）→ 兩條線各一份
   if (changed) lsSet("plans", all); })();
+// 2026-12-15：MA15／MA30 預設改為 2.5%／2.4%。舊的第一次使用預設（2H MA15 各幣）與舊預設 2%／1.8% 視為「沒自訂」，
+// 刪掉改跟新預設；使用者自己改成其他數字的不動。每台裝置只做一次（planV 不同步）
+(() => { try { if (lsJSON("planV", 0) >= 2) return;
+  const OLD15 = { BTC: [2.5, 1.8], ETH: [2, 2.5], SOL: [2.5, 2], XRP: [2.5, 2.5], BNB: [3, 2.5], OKB: [3, 1.5], LTC: [1, 1.8], SPCX: [1.5, 2.5] }, all = lsJSON("plans", {});
+  for (const [k, p] of Object.entries(all)) {
+    const [inst, bar, b] = k.split("|"); if (b === "A" || (p.unit || "%") !== "%") continue;
+    const o = bar === "2H" && b === "15" && /-USDT-SWAP$/.test(inst) ? OLD15[inst.split("-")[0]] : null;
+    if ((+p.tp === 2 && +p.sl === 1.8) || (o && +p.tp === o[0] && +p.sl === o[1])) delete all[k];
+  }
+  lsSet("plans", all);
+  const d = lsJSON("planDefault", null); if (d && +d.tp === 2 && +d.sl === 1.8) localStorage.removeItem("planDefault");
+  lsSet("planV", 2); } catch {} })();
 // 取值價、止盈止損價都四捨五入到 OKX 的價格位數（實際掛單只能用這些價格）；plan.dec 沒有時不處理
 function planLevels(e, plan) {
   const r = x => plan.dec == null ? x : +x.toFixed(plan.dec);
@@ -1095,7 +1109,7 @@ const BK = (() => {
   }
   const every = () => lsJSON("bkEvery", 3);   // 天；0 = 不提醒
   // ---- 同步（QR 碼／連結）：資料壓縮後放在網址 # 後面，不會傳到任何伺服器 ----
-  const LOCAL = new Set(["xBar", "xSort", "xFreq", "xTab", "xOrdView", "inst", "bkEvery", "btTab", "syncParts", "fwdLog", "fwdStart", "fwdStarts", "fwdBars", "xMore", "notifyDismiss"]);   // 前瞻紀錄太大，不放進 QR（備份檔有）   // 每台裝置自己的畫面偏好，不同步
+  const LOCAL = new Set(["xBar", "xSort", "xFreq", "xTab", "xOrdView", "inst", "bkEvery", "btTab", "syncParts", "fwdLog", "fwdStart", "fwdStarts", "fwdBars", "xMore", "notifyDismiss", "planV"]);   // 前瞻紀錄太大，不放進 QR（備份檔有）   // 每台裝置自己的畫面偏好，不同步
   // 止盈止損跟預設一樣的不用帶（沒自訂、只是舊設定複製出來的），可以少很多資料；MA 線比對預設、策略 A 比對 1.5%／2%
   const samePlan = (p, q) => +p.tp === +q.tp && +p.sl === +q.sl && (p.unit || "%") === (q.unit || "%");
   function slimPlans(d) {
