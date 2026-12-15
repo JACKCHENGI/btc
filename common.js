@@ -623,13 +623,35 @@ function scoreGrade(r) {
 }
 // 回傳 null＝這個幣／週期／線沒有成績單；none＝有資料，但這組止盈止損沒算過
 function scoreOf(inst, bar, b, plan) {
-  if (b === "A" || typeof SCORE === "undefined") return null;
-  const S = SCORE.data[`${inst}|${bar}|${b}`]; if (!S) return null;
+  if (b === "A") return null;
+  const S = scoreSrc(inst, bar, b); if (!S) return null;
   const p = plan || planFor(inst, bar, b), k = `${+p.tp}/${+p.sl}`;
   const r = (p.unit || "%") === "%" ? S.c[k] : null;
   if (!r) return { S, k, none: true };
   const [n, m, t, w, y0, ys, mx, dd, l6n, l6m] = r;
   return { S, k, n, m, t, w, y0, ys, mx, dd, l6n, l6m, g: scoreGrade(r) };
+}
+// 一組止盈止損的成績（跟研究程式 gen_score.py 同一套算法）：trades＝[{ ts: 取值時間, end: 結束時間, win }]，依結束時間排序
+const SC_COST = { tp: 0.04, sl: 0.10 };   // 止盈：進場 0.02＋止盈 0.02；止損：進場 0.02＋止損 0.05＋滑價 0.03
+const twYear = ts => new Date(ts + 8 * 3600e3).getUTCFullYear();
+function scoreStats(trades, tp, sl, now) {
+  const x = trades.map(t => t.win ? tp - SC_COST.tp : -sl - SC_COST.sl), n = x.length; if (!n) return null;
+  const m = x.reduce((a, b) => a + b, 0) / n, sd = n > 1 ? Math.sqrt(x.reduce((a, b) => a + (b - m) ** 2, 0) / (n - 1)) : 0;
+  const ys = new Map(); trades.forEach((t, i) => { const y = twYear(t.ts); ys.has(y) || ys.set(y, []); ys.get(y).push(x[i]); });
+  const yy = [...ys.keys()].sort((a, b) => a - b);
+  let run = 0, mx = 0, eq = 0, pk = 0, dd = 0;
+  trades.forEach((t, i) => { run = t.win ? 0 : run + 1; mx = Math.max(mx, run); eq += x[i]; pk = Math.max(pk, eq); dd = Math.max(dd, pk - eq); });
+  const l6 = x.filter((v, i) => trades[i].end > now - 182 * 864e5), r2 = v => Math.round(v * 100) / 100;
+  return [n, Math.round(m * 1000) / 1000, sd ? Math.round(m / sd * Math.sqrt(n) * 10) / 10 : 0, r2(trades.filter(t => t.win).length / n), yy[0],
+    yy.map(y => r2(ys.get(y).reduce((a, b) => a + b, 0) / ys.get(y).length)), mx, Math.round(dd * 10) / 10, l6.length, l6.length ? r2(l6.reduce((a, b) => a + b, 0) / l6.length) : 0];
+}
+// 成績單來源：內建（研究程式、精確模式）或這支手機自己分析的（回測頁「🔍 分析這個幣」）
+// 兩個都有時：手機用精確模式、而且比內建新才換成手機的；快速模式偏保守（XRP 每單 +0.24% vs 精確 +0.42%），不蓋過內建
+const SC_LOCAL = "scoreLocal";
+function scoreSrc(inst, bar, b) {
+  const L = lsJSON(SC_LOCAL, {})[`${inst}|${bar}|${b}`], B = typeof SCORE === "undefined" ? null : SCORE.data[`${inst}|${bar}|${b}`];
+  if (L && (!B || (L.mode === "fine" && L.updated >= SCORE.updated))) return { ...L, local: true };
+  return B ? { ...B, updated: SCORE.updated, since: SCORE.since, mode: "fine" } : null;
 }
 const gradeOk = g => { const f = lsJSON("alertGrade", "all"); return !g || f === "all" || g === "g" || (f === "gy" && g === "y"); };
 const SC = (() => {
@@ -656,7 +678,8 @@ const SC = (() => {
   }
   function detail(inst, bar, b) {
     const R = scoreOf(inst, bar, b), head = `${name(inst)} ${bar} MA${b}`;
-    if (!R) return `<h2>${esc(head)}</h2><div class="pp-note">這個${/-SWAP$/.test(inst) ? "" : "現貨"}幣種或週期還沒有成績單。目前只有 <b>2 小時週期、預設清單 8 個合約</b>的 MA15／MA30。可以到「📊 回測」自己驗證，或之後請 AI 分析後加入。</div>`;
+    const goA = `<a class="pp-btn primary sc-go" href="backtest.html?analyze=${encodeURIComponent(inst)}&bar=${encodeURIComponent(bar)}">🔍 到回測頁分析這個幣（${bar}）</a>`;
+    if (!R) return `<h2>${esc(head)}</h2><div class="pp-note">這個幣種或週期還沒有成績單（內建的只有 2 小時週期、預設清單 8 個合約）。可以在手機上自己分析：用跟內建一樣的方法與判定規則，精確模式第一次約 2～3 分鐘（之後重跑只要幾秒）。</div>${goA}`;
     const p = planFor(inst, bar, b), own = !!planOwn(inst, bar, b), D = scoreOf(inst, bar, b, PLAN_DEFAULT);
     const core = ["1", "1.5", "2", "2.5", "3"].flatMap(tp => ["1", "1.5", "1.8", "2", "2.5"].map(sl => R.S.c[`${tp}/${sl}`])).filter(Boolean);
     const pos = core.filter(r => r[1] > 0).length, F = fwd(inst, bar, b);
@@ -670,17 +693,18 @@ const SC = (() => {
       <div class="pp-note">換其他止盈止損看看：常見的 ${core.length} 組裡有 <b>${pos}</b> 組是賺的${core.length ? (pos >= core.length * 0.8 ? "——大部分組合都賺，代表這條線本身有優勢，不是剛好挑到一組好數字。" : pos <= core.length * 0.4 ? "——大部分組合都虧，換數字救不太回來。" : "——好壞參半。") : ""}</div>
       <div class="pp-note">📒 前瞻紀錄（開始記錄後的真實結果）：${F.n ? `<b class="${cl(F.m)}">${sg(F.m)}</b>／單（${F.n} 單${F.n < 30 ? "，還太少，先別下結論" : ""}）` : "還沒有已結束的單。"}</div>
       <details class="dhelp"><summary>ⓘ 這些數字怎麼來的？</summary><div class="pp-note">
-        ${R.S.from} 起（${SCORE.since} 年以前的不算）到 ${SCORE.updated} 的 2 小時 K 棒，用跟回測頁一樣的規則：精確模式、略過高風險訊號、價格要穿過取值價 0.05% 才算成交；每單扣手續費（進場 0.02%、止盈 0.02%、止損 0.05%）與止損滑價 0.03%。<br>
+        ${R.S.local ? `這支手機在 ${R.S.updated} 自己分析的（${R.S.mode === "fine" ? "精確" : "快速"}模式${R.S.mode === "fine" ? "" : "：交叉當根不算進場、同一根 K 棒分不出先後一律算止損，<b>數字明顯偏保守、燈號可能低一級</b>，要定案請用精確模式重新分析"}）。` : "內建資料（研究程式、精確模式）。"}
+        ${R.S.from} 起（${R.S.since} 年以前的不算）到 ${R.S.updated} 的 ${bar} K 棒，用跟回測頁一樣的規則：略過高風險訊號、價格要穿過取值價 0.05% 才算成交；每單扣手續費（進場 0.02%、止盈 0.02%、止損 0.05%）與止損滑價 0.03%。<br>
         判定：⚪ 少於 100 單；🔴 每單 ≤ 0；🟢 每單 ≥ +0.10%、t ≥ 2、至少 3/4 的年份賺、近 6 個月沒有轉虧；其餘 🟡。規則固定，不會為了某個幣調整。<br>
-        預設 2.5%／2.4% 是用這批資料替全部幣統一選的，數字可能略為樂觀；真正的檢驗看前瞻紀錄。<b>過去的表現不代表未來。</b>每 3 個月更新一次（資料更新：${SCORE.updated}）。</div></details>`;
+        預設 2.5%／2.4% 是用這批資料替全部幣統一選的，數字可能略為樂觀；真正的檢驗看前瞻紀錄。<b>過去的表現不代表未來。</b>每 3 個月更新一次（資料更新：${R.S.updated}）。</div></details>${goA.replace("分析這個幣", "重新分析這個幣")}`;
   }
   function overview(bar, ids) {
     const f = lsJSON("alertGrade", "all");
     const rows = ids.flatMap(id => PLAN_LINES.map(b => ({ id, b, R: scoreOf(id, bar, b) })));
     return `<h2>📋 策略成績單 <small>${bar}</small></h2>
-      <div class="pp-note">每個幣、每條線，依你目前的止盈止損，過去有沒有優勢。點一列看詳細。資料更新：${typeof SCORE === "undefined" ? "—" : SCORE.updated}。</div>
+      <div class="pp-note">每個幣、每條線，依你目前的止盈止損，過去有沒有優勢。點一列看詳細。內建資料更新：${typeof SCORE === "undefined" ? "—" : SCORE.updated}；「沒有成績單」的可以點進去，到回測頁用手機分析。</div>
       <div class="sc-list">${rows.map(({ id, b, R }) => { const G = R && !R.none ? GRADE[R.g] : null;
-        return `<button class="sc-row" data-scd="${esc(id)}" data-b="${b}"><span>${esc(name(id))} MA${b}</span><span>${G ? `${G.ic} ${G.name}` : R ? "— 這組沒算過" : "— 沒有成績單"}</span><span class="num ${R && !R.none ? cl(R.m) : ""}">${R && !R.none ? sg(R.m) : ""}</span></button>`; }).join("")}</div>
+        return `<button class="sc-row" data-scd="${esc(id)}" data-b="${b}"><span>${esc(name(id))} MA${b}${R?.S.local ? " <small>手機自算</small>" : ""}</span><span>${G ? `${G.ic} ${G.name}` : R ? "— 這組沒算過" : "— 沒有成績單"}</span><span class="num ${R && !R.none ? cl(R.m) : ""}">${R && !R.none ? sg(R.m) : ""}</span></button>`; }).join("")}</div>
       <h3>新取值的提醒要發給哪些？</h3>
       <div class="pp-seg">${[["all", "全部"], ["gy", "🟢＋🟡"], ["g", "只有 🟢"]].map(([k, t]) => `<button data-agf="${k}" aria-pressed="${f === k}">${t}</button>`).join("")}</div>
       <div class="pp-note">沒選到的線照樣顯示取值，只是不跳提醒、不響。沒有成績單的線一律照常提醒；你已標示掛單的那一單照常提醒。</div>`;
@@ -1205,7 +1229,7 @@ const BK = (() => {
   }
   const every = () => lsJSON("bkEvery", 3);   // 天；0 = 不提醒
   // ---- 同步（QR 碼／連結）：資料壓縮後放在網址 # 後面，不會傳到任何伺服器 ----
-  const LOCAL = new Set(["xBar", "xSort", "xFreq", "xTab", "xOrdView", "inst", "bkEvery", "btTab", "syncParts", "fwdLog", "fwdStart", "fwdStarts", "fwdBars", "xMore", "notifyDismiss", "planV", "alertGrade"]);   // 前瞻紀錄太大，不放進 QR（備份檔有）   // 每台裝置自己的畫面偏好，不同步
+  const LOCAL = new Set(["xBar", "xSort", "xFreq", "xTab", "xOrdView", "inst", "bkEvery", "btTab", "syncParts", "fwdLog", "fwdStart", "fwdStarts", "fwdBars", "xMore", "notifyDismiss", "planV", "alertGrade", "scoreLocal"]);   // 前瞻紀錄太大，不放進 QR（備份檔有）   // 每台裝置自己的畫面偏好，不同步
   // 止盈止損跟預設一樣的不用帶（沒自訂、只是舊設定複製出來的），可以少很多資料；MA 線比對預設、策略 A 比對 1.5%／2%
   const samePlan = (p, q) => +p.tp === +q.tp && +p.sl === +q.sl && (p.unit || "%") === (q.unit || "%");
   function slimPlans(d) {
