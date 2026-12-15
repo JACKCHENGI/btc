@@ -238,7 +238,7 @@
   </details>
 </main>
 
-<script src="common.js?v=70"></script>
+<script src="common.js?v=72"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -701,6 +701,7 @@ function onAction(e) {
     } else msg = `${head}\n${os ? os.text : what(+btn.dataset.ts)}\n\n要清除這個標示嗎？\n（只清除網頁上的記號，不會撤掉你在交易所的單）${os?.live ? "\n\n⚠ 你的單還在等待成交或持倉中，清除後網頁就不再追蹤它。" : ""}`;
     if (!confirm(msg)) return;
     if (act === "exit") { if (all[k]) all[k] = { ...asOrder(all[k]), exit: Date.now() }; }
+    if (act === "set" || act === "pre") fwdMarkOrd(id, bar, b, +btn.dataset.ts);   // 前瞻紀錄記下「這一單有下單」
     else if (act === "pre") all[k] = { ts: +btn.dataset.ts, at: Date.now(), pre: true, bar };
     else if (act === "set") all[k] = { ts: +btn.dataset.ts, at: Date.now(), bar };
     else delete all[k];
