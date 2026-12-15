@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=48">
+<link rel="stylesheet" href="common.css?v=49">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -48,6 +48,7 @@
   .chev { color:var(--muted); font-size:12px; transition:transform .2s; }
   details.row[open] .chev { transform:rotate(180deg); }
   details.row.fresh { border-color: var(--warn); }
+  .mtag .grade { background:none; border:0; padding:0 0 0 4px; font-size:11px; cursor:pointer; line-height:1; }
   details.row.focus { border-color: var(--accent); box-shadow:0 0 0 2px var(--accent); }
   details.row summary { list-style:none; cursor:pointer; padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
   details.row summary::-webkit-details-marker { display:none; }
@@ -214,6 +215,7 @@
     <button type="button" class="btn" id="aBtn" aria-pressed="false">📈 策略A：隱藏</button>
     <button type="button" class="btn" id="riskSndBtn">⚠ 高風險提醒：低音</button>
     <button type="button" class="btn" id="fwdBtn">📒 前瞻紀錄</button>
+    <button type="button" class="btn" id="scBtn">📋 策略成績單</button>
   </div>
   <div class="defaults" id="defaults"></div>
   </div>
@@ -241,7 +243,7 @@
   </details>
 </main>
 
-<script src="common.js?v=65"></script>
+<script src="common.js?v=66"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -539,7 +541,8 @@ function render() {
     if (r.error) return `<details class="row"><summary>${head(false, "")}<div class="none err">讀取失敗：${esc(r.error)}</div></summary></details>`;
     const d = pxd(id, r.price), ln = curLine(id), plan = planFor(id, bar, ln), custom = !!plans[planKey(id, bar, ln)];
     const fresh = r.pairs.some(p => p.round && p.round.e.ts === r.lastClosedTs);
-    const mtag = p => { const c = colorOf(p.b); return `<span class="mtag" style="background:${esc(c)};color:${textOn(c)}">MA${p.b}</span>`; };
+    const grade = p => { const R = scoreOf(id, bar, p.b); return R && !R.none ? `<button class="grade" data-sc="${esc(id)}" data-b="${p.b}" title="策略成績單：${GRADE[R.g].name}">${GRADE[R.g].ic}</button>` : ""; };
+    const mtag = p => { const c = colorOf(p.b); return `<span class="mtag" style="background:${esc(c)};color:${textOn(c)}">MA${p.b}${grade(p)}</span>`; };
     const dir = R => `<span class="dir ${R.long ? "long" : "short"}">${R.long ? "做多" : "做空"}</span>`;
     const lines = r.pairs.map(p => {
       const R = p.round;
@@ -762,6 +765,8 @@ function onAction(e) {
 $("list").addEventListener("click", e => {
   if (e.target.closest("[data-live]")) { e.stopPropagation(); return; }   // 點「行情 ›」直接前往，不展開卡片
   if (e.target.closest("summary [data-ord]")) e.preventDefault();         // 卡片收合時也能標示，不展開卡片
+  const sc = e.target.closest("[data-sc]");                                 // 點燈號：打開這條線的成績單，不展開卡片
+  if (sc) { e.preventDefault(); SC.open({ d: true, inst: sc.dataset.sc, bar, b: +sc.dataset.b }); return; }
   const h = e.target.closest("[data-ht]");
   if (h) { histTab.set(h.dataset.id, h.dataset.ht); render(); return; }
   onAction(e);
@@ -795,6 +800,7 @@ $("list").addEventListener("toggle", e => {
 $("editBtn").addEventListener("click", () => PP.open());
 $("bkBtn").addEventListener("click", () => BK.open());
 $("fwdBtn").addEventListener("click", () => FWD.open());
+$("scBtn").addEventListener("click", () => SC.open({ bar, ids: listTab() }));
 fwdStarts();   // 第一次打開取值總覽就開始記錄
 // 前瞻紀錄：選了但不是目前畫面的週期，每 5 分鐘在背景讀一次（只記錄，不顯示、不提醒）
 let fwdBusy = false;
