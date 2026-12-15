@@ -241,7 +241,7 @@
   </details>
 </main>
 
-<script src="common.js?v=63"></script>
+<script src="common.js?v=64"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -795,7 +795,24 @@ $("list").addEventListener("toggle", e => {
 $("editBtn").addEventListener("click", () => PP.open());
 $("bkBtn").addEventListener("click", () => BK.open());
 $("fwdBtn").addEventListener("click", () => FWD.open());
-fwdStartTs();   // 第一次打開取值總覽就開始記錄
+fwdStarts();   // 第一次打開取值總覽就開始記錄
+// 前瞻紀錄：選了但不是目前畫面的週期，每 5 分鐘在背景讀一次（只記錄，不顯示、不提醒）
+let fwdBusy = false;
+async function fwdBackground() {
+  if (fwdBusy || document.hidden) return;
+  fwdBusy = true;
+  try {
+    for (const b of fwdBars()) {
+      if (b === bar) continue;                                       // 畫面上的週期已經即時記錄
+      for (const id of listAll()) {
+        try { const res = await loadCross(id, b, true); for (let n = 0; n < 12 && res.pending; n++) await refineRounds(res, 4); fwdLog(res); } catch {}
+        await sleep(400);
+      }
+    }
+  } finally { fwdBusy = false; }
+}
+setTimeout(fwdBackground, 30e3); setInterval(fwdBackground, 5 * 60e3);
+addEventListener("fwdbars", () => setTimeout(fwdBackground, 1000));   // 剛加了週期：馬上補一次
 function syncWake() {
   const b = $("wakeBtn");
   if (!WAKE.supported()) { b.textContent = "🔆 不支援常亮"; b.disabled = true; return; }
