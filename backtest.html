@@ -127,8 +127,8 @@
       <label>止盈止損<select id="planMode"><option value="each">用各幣種在這個週期、每條線的設定（取值總覽）</option><option value="custom">這次回測自訂（百分比）</option></select></label>
     </div>
     <div class="row" id="customPlan" hidden>
-      <label>止盈 %<input id="cTp" inputmode="decimal" value="2"></label>
-      <label>止損 %<input id="cSl" inputmode="decimal" value="1.8"></label>
+      <label>止盈 %<input id="cTp" inputmode="decimal" value="2.5"></label>
+      <label>止損 %<input id="cSl" inputmode="decimal" value="2.4"></label>
     </div>
     <details class="adv"><summary>進階：<span id="advSum"></span></summary>
     <div class="row">
@@ -210,16 +210,17 @@
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </details>
 </main>
-<script src="common.js?v=64"></script>
+<script src="common.js?v=65"></script>
 <script>
 "use strict";
 // ================= 設定 =================
 const CFG_KEY = "btCfg";
-const cfg = Object.assign({ coins: null, bar: "2H", lines: [15], months: 12, from: "", to: "", planMode: "each", cTp: "2", cSl: "1.8", mode: "fine",
+const cfg = Object.assign({ coins: null, bar: "2H", lines: [15], months: 12, from: "", to: "", planMode: "each", cTp: "2.5", cSl: "2.4", mode: "fine",
   pnlMode: "risk", cap: "1000", unit: "10", lev: "10", feeIn: "0.02", feeTp: "0.02", feeSl: "0.05", slip: "0.03", pen: "0.05", lossAct: "keep", lossN: "2", winAct: "keep", winN: "2", lossMax: "8", winMax: "8", roundMode: "cycle", stopLoss: "0" }, lsJSON(CFG_KEY, {}));
 if (!cfg.strat) cfg.strat = "ma";
 if (!["both", "long", "short", "trend"].includes(cfg.side)) cfg.side = "both";
 if (!["all", "skip"].includes(cfg.risk)) cfg.risk = "skip";   // 預設略過高風險訊號（8 個合約 3 年回測：每單 +0.09% → +0.26%）
+if (cfg.cTp === "2" && cfg.cSl === "1.8") { cfg.cTp = "2.5"; cfg.cSl = "2.4"; }   // 自訂欄位的舊預設跟著新預設
 if (cfg.penV !== 1) { cfg.pen = "0.05"; cfg.penV = 1; }          // 穿價預設 0.05%（8 個合約 3 年：沒成交的多半是賺錢單），已存過的裝置也切換一次
 if (cfg.riskV !== 2) { cfg.risk = "skip"; cfg.riskV = 2; }        // 改預設時，已存過設定的裝置也切換一次（之後改回「照做」會記住）
 const SIDE_TXT = { both: "", long: "・只做多", short: "・只做空", trend: "・空單只在日線向下" };
@@ -818,7 +819,7 @@ function cmpHtml(R, cls) {
 // ---- ⑥ 止盈止損掃描 ----
 const parseList = v => [...new Set(String(v).split(/[,，、\s]+/).map(parseFloat).filter(x => x > 0 && x < 100))].sort((a, b) => a - b).slice(0, 8);
 function scanHtml(R, cls) {
-  const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.5"), S = last.scan;
+  const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.4,2.5"), S = last.scan;
   const fresh = S && S.key === `${tps}|${sls}`;
   const curPlan = (() => { const ps = last.runs.filter(r => r.plan).map(r => r.plan); if (!ps.length || ps.some(p => p.unit !== "%" || p.tp !== ps[0].tp || p.sl !== ps[0].sl)) return null; return ps[0]; })();
   let grid = "";
@@ -836,7 +837,7 @@ function scanHtml(R, cls) {
       <div class="hint">要用這組看完整結果：上面「止盈止損」選「這次回測自訂（百分比）」、填 ${pc.tp}／${pc.sl}，再按「開始回測」。</div>`; }
   }
   return `<section class="box"><h2>止盈止損 <small>同樣的取值，試不同比例</small></h2>
-    <div class="row2"><label>止盈 %<input id="scanTp" value="${esc(cfg.scanTp ?? "1,1.5,2,2.5,3")}"></label><label>止損 %<input id="scanSl" value="${esc(cfg.scanSl ?? "1,1.5,1.8,2,2.5")}"></label></div>
+    <div class="row2"><label>止盈 %<input id="scanTp" value="${esc(cfg.scanTp ?? "1,1.5,2,2.5,3")}"></label><label>止損 %<input id="scanSl" value="${esc(cfg.scanSl ?? "1,1.5,1.8,2,2.4,2.5")}"></label></div>
     <div class="hint">用逗號分開，各最多 8 個。要重算進場和出場，所以要按按鈕才跑（${last.mode === "fine" ? "精確模式：第一次要讀小週期 K 棒，會比較久" : "快速模式：幾秒"}）。金額照目前的「資金與進場策略」，改策略會立刻更新、不用重掃。</div>
     <div class="run"><button id="scanGo">${fresh ? "重新掃描" : "開始掃描"} ${tps.length * sls.length} 組</button><button class="sec" id="scanStop" hidden>停止</button></div>
     <div class="hint" id="scanProg"></div>
@@ -844,7 +845,7 @@ function scanHtml(R, cls) {
   </section>${multiHtml(cls, tps, sls, curPlan)}`;
 }
 async function runScan() {
-  const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.5");
+  const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.4,2.5");
   if (!tps.length || !sls.length) return alert("請輸入止盈、止損的百分比");
   const ok = last.runs.filter(r => r.ctx), total = tps.length * sls.length * ok.length; let k = 0;
   stopFlag = false; $("scanGo").disabled = true; $("scanStop").hidden = false;
@@ -936,7 +937,7 @@ function multiHtml(cls, tps, sls, curPlan) {
     <div class="hint" id="multiProg"></div>${body}</section>`;
 }
 async function runMulti() {
-  const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.5"), sel = multiSel();
+  const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.4,2.5"), sel = multiSel();
   if (!tps.length || !sls.length) return alert("請輸入止盈、止損的百分比");
   const e = last.e, endDay = new Date(last.to + "T00:00:00");
   const ranges = sel.map(sp => ({ sp, s: new Date(presetRange(sp, endDay)[0] + "T00:00:00").getTime() })).sort((a, b) => b.s - a.s);
