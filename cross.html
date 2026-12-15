@@ -241,7 +241,7 @@
   </details>
 </main>
 
-<script src="common.js?v=64"></script>
+<script src="common.js?v=65"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -397,7 +397,7 @@ function editForm(id, isDefault) {
     <div class="ebtns"><button data-act="reset">恢復預設</button><button data-act="cancel">取消</button><button class="ok" data-act="ok">確定</button></div>
   </div>`;
 }
-// 簡短寫法：＋2%／－1.8%、＋1100／－1000
+// 簡短寫法：＋2.5%／－2.4%、＋1100／－1000
 const planShort = p => p.unit === "%" ? `＋${p.tp}%／－${p.sl}%` : `＋${p.tp}／－${p.sl}`;
 const otherPlans = (id, ln) => PLAN_BARS.filter(b => b !== bar).map(b => [b, planOwn(id, b, ln)]).filter(x => x[1]);
 // 每張卡片目前在看哪條線的止盈止損
@@ -447,7 +447,7 @@ function editInput(e) {
 let helpOpen = false;
 $("defaults").addEventListener("toggle", e => { if (e.target.classList?.contains("dhelp")) helpOpen = e.target.open; }, true);
 const DEF_HELP = `<div class="dtext">
-  <p><b>止盈止損</b>：從取值價往上、往下算出止盈價和止損價。做多時止盈在上、止損在下；做空相反。<br>例：取值 100 做多、預設 ＋2%／－1.8% → 止盈 102、止損 98.2。</p>
+  <p><b>止盈止損</b>：從取值價往上、往下算出止盈價和止損價。做多時止盈在上、止損在下；做空相反。<br>例：取值 100 做多、預設 ＋2.5%／－2.4% → 止盈 102.5、止損 97.6。</p>
   <p><b>預設</b>：作用在所有週期，沒有自訂止盈止損的交易對上（以 % 計算）。</p>
   <p><b>自訂</b>：每個週期、交易對、每條線（MA15／MA30），可以各自設定 → 點幣種卡片展開 →「止盈止損」選 MA15 或 MA30 →按「調整」。可以設定用 % 或價差計算。</p></div>`;
 function renderDefaults() {
