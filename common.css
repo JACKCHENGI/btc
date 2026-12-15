@@ -144,3 +144,13 @@ select option:disabled { color:var(--muted); }
 .fwd-i { border:1px solid var(--line); border-radius:10px; padding:8px 10px; font-size:13px; display:flex; flex-direction:column; gap:4px; }
 .fwd-i small { color:var(--muted); margin-left:4px; }
 .fwd-m button { font-size:12px; padding:5px 2px; }
+
+/* 策略成績單 */
+.sc-big { font-size:20px; font-weight:700; border-radius:10px; padding:10px 12px; border:1px solid var(--line); display:flex; flex-direction:column; gap:2px; }
+.sc-big small { font-size:12px; font-weight:400; color:var(--muted); }
+.sc-big.g-g { border-color:var(--up); } .sc-big.g-r { border-color:var(--down); } .sc-big.g-y { border-color:var(--warn); }
+.sc-t td:last-child { text-align:right; }
+.sc-list { display:flex; flex-direction:column; gap:4px; }
+.sc-row { display:grid; grid-template-columns: 1fr auto 64px; gap:8px; align-items:center; text-align:left; background:var(--panel2, #1c232c); border:1px solid var(--line); border-radius:8px; padding:8px 10px; color:var(--fg); font:inherit; font-size:13px; cursor:pointer; }
+.sc-row .num { text-align:right; font-variant-numeric:tabular-nums; }
+#scBody h2 { font-size:17px; margin:0; } #scBody h2 small { color:var(--muted); font-weight:400; font-size:13px; }
