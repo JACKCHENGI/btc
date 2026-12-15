@@ -7,11 +7,18 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>交叉取值總覽</title>
-<link rel="stylesheet" href="common.css?v=47">
+<link rel="stylesheet" href="common.css?v=48">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
-  .controls { display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; align-items:end; }
+  .controls { display:grid; grid-template-columns: 1fr 1fr auto; gap:8px; align-items:end; }
+  .controls2 { display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; }
+  .controls2 label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); min-width:0; }
+  #moreBtn { padding:7px 10px; }
+  #moreBtn[aria-expanded="true"] { border-color:var(--accent); color:var(--accent); }
+  .more { display:flex; flex-direction:column; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px; }
+  .more[hidden] { display:none; }
+  details.rule summary { color:var(--accent); cursor:pointer; font-size:13px; padding:4px 0; }
   .hlinks { display:flex; gap:14px; }
   .tools { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
   #sndBtn[aria-pressed="false"] { color:var(--muted); }
@@ -41,6 +48,7 @@
   .chev { color:var(--muted); font-size:12px; transition:transform .2s; }
   details.row[open] .chev { transform:rotate(180deg); }
   details.row.fresh { border-color: var(--warn); }
+  details.row.focus { border-color: var(--accent); box-shadow:0 0 0 2px var(--accent); }
   details.row summary { list-style:none; cursor:pointer; padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
   details.row summary::-webkit-details-marker { display:none; }
   .rhead { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
@@ -187,6 +195,11 @@
         <option value="recent">最近交叉</option><option value="near">離現價最近</option><option value="custom">自訂順序</option>
       </select>
     </label>
+    <button type="button" class="btn" id="moreBtn" aria-expanded="false">⚙ 設定 ▾</button>
+  </div>
+  <button type="button" class="btn primary" id="notifyBtn" hidden>🔔 開啟通知（新取值、止盈止損時提醒）</button>
+  <div class="more" id="more" hidden>
+  <div class="controls2">
     <label>更新
       <select id="freq">
         <option value="5">每 5 秒</option><option value="10">每 10 秒</option><option value="30">每 30 秒</option><option value="60">每 60 秒</option>
@@ -195,14 +208,15 @@
   </div>
   <div class="tools">
     <button type="button" class="btn" id="editBtn">✎ 編輯清單</button>
-    <button type="button" class="btn" id="notifyBtn">🔔 開啟通知</button>
     <button type="button" class="btn" id="bkBtn">💾 備份／同步</button>
     <button type="button" class="btn" id="wakeBtn" aria-pressed="false">🔆 螢幕常亮</button>
     <button type="button" class="btn" id="sndBtn" aria-pressed="true">🔊 提示音：開</button>
     <button type="button" class="btn" id="aBtn" aria-pressed="false">📈 策略A：隱藏</button>
     <button type="button" class="btn" id="riskSndBtn">⚠ 高風險提醒：低音</button>
+    <button type="button" class="btn" id="fwdBtn">📒 前瞻紀錄</button>
   </div>
   <div class="defaults" id="defaults"></div>
+  </div>
 
   <div class="mtabs" role="tablist" aria-label="市場">
     <button role="tab" data-tab="spot" id="tabSpot">現貨</button>
@@ -210,10 +224,11 @@
   </div>
 
   <div class="ordbar" id="ordBar" hidden></div>
+  <div class="status" id="focusMiss" hidden></div>
   <div class="status" id="status">讀取中…</div>
   <div class="list" id="list"></div>
 
-  <div class="rule">
+  <details class="rule"><summary>📖 取值規則與狀態說明</summary>
     取值規則（最新價、已收盤 K 棒）：① MA90 在兩條線之上且黃金交叉，或 ② MA90 在兩條線之下且死亡交叉 →
     取交叉後第一根 K 棒的長 K 線值。MA7×MA15 取 MA15，且做多時 MA7、MA15 都要小於 MA30、做空時都要大於 MA30；MA15×MA30 取 MA30，且做多時 MA15、MA30 都要小於 MA60、做空時都要大於 MA60。<br>
     狀態自動判斷：價格碰到取值價＝進場（黃金交叉做多、死亡交叉做空）。交叉那根 K 棒用 1 分鐘 K 棒找出交叉的時間，交叉之後碰到才算；
@@ -221,11 +236,12 @@
     進場後一直追蹤到碰到止盈或止損才結束，持倉期間出現的取值「略過」；同一根 K 棒裡分不出先後時改看 1 分鐘 K 棒，仍分不出才保守算止損。
     還沒進場時：出現新的取值＝未進場；已收盤 K 棒的兩條 K 線都越過 MA90（做多在上、做空在下）＝作廢。<br>
     收盤前預告：還沒收盤的 K 棒用現價算 MA，交叉且符合條件持續 20 秒就預告（約略取值價），交叉消失或收盤沒有取值會跳「預告取消」；這條線的系統這一輪已進場持倉中時不預告。可按「我已預先掛單」，收盤確認後自動變成一般的已掛單。<br>
-    止盈止損、筆記存在這支手機。網頁開著時狀態變化會震動提醒。
-  </div>
+    止盈止損、筆記存在這支手機。網頁開著時狀態變化會震動提醒。<br>
+    「📌 我已掛這一單」只是網頁上的記號，用來追蹤你自己的單；網頁不會、也不能替你下單或撤單。顯示「請撤單」時，請到交易所撤單後再清除標示。
+  </details>
 </main>
 
-<script src="common.js?v=57"></script>
+<script src="common.js?v=63"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -447,7 +463,7 @@ let ordView = lsJSON("xOrdView", "all");   // all＝全部、todo＝已取值未
 // 已取值（等待進場，或系統判斷已觸價），但還沒標示已掛單
 const isTodo = (id, p) => { const o = getOrder(id, p.b, bar);
   return ["wait", "profit", "loss"].includes(p.round?.status) && o?.ts !== p.round.e.ts && !(o?.pre && o.ts > p.round.e.ts); };   // 已預先掛新的一筆就不算
-const todoText = p => p.round.status === "wait" ? "○ 已取值・未掛單" : "○ 已觸價・未掛單";
+const todoText = p => p.round.status === "wait" ? "○ 等待進場・你還沒標示掛單" : "○ 價格已碰過取值價・你還沒標示掛單";
 // 我的掛單狀態：只看標示之後的價格（系統的盈利中／虧損中不代表我的單已成交）
 function orderState(id, p) {
   const o = p.order; if (!o) return null;
@@ -455,26 +471,27 @@ function orderState(id, p) {
   if (!R && o.pre) {   // 預先掛單：還沒收盤確認
     const r = results.get(id), live = r?.candles?.at(-1), pv = r?.preview?.[p.b];
     if (live && !live.confirm && live.ts === o.ts)
-      return pv ? { cls: "on", text: `📌 已預先掛單・等待 ${pv.close} 收盤確認` } : { cls: "warn", text: "⚠ 已預先掛單，但交叉已消失，請考慮撤單", need: true };
-    return { cls: "warn", text: "⚠ 預告取消（收盤沒有取值），請撤單", need: true };
+      return pv ? { cls: "on", text: `📌 我的單：已預先掛單，等 ${pv.close} 收盤確認` } : { cls: "warn", text: "⚠ 我的單：交叉已消失，請考慮撤單", need: true };
+    return { cls: "warn", text: "⚠ 我的單：預告取消（收盤沒有取值），請撤單後清除標示", need: true };
   }
-  if (!R) return { cls: "warn", text: "⚠ 掛單需確認（取值已超出資料範圍）", need: true };
+  if (!R) return { cls: "warn", text: "⚠ 我的單：取值已超出資料範圍，請自行確認後清除標示", need: true };
   // 標記的是舊的一次取值：寫清楚是哪一筆，免得跟目前這一輪混在一起
-  const old = p.round && p.round.e.ts !== o.ts ? `舊掛單 ${tw(R.e.ts)} ${R.long ? "做多" : "做空"} ${fmt(R.entry, pxd(id, R.entry))}：` : "";
-  if (o.result) return { cls: "done", text: `✔ ${old}我的單${o.result.type === "tp" ? "已止盈" : "已止損"}，可清除標記`, old: !!old };
-  if (o.fill) return { cls: "on", text: `📌 ${old}已成交 ${tw(o.fill)}・持倉中 ${o.pnl >= 0 ? "+" : ""}${o.pnl.toFixed(1)}%`, old: !!old };
-  if (R.status === "void") return { cls: "warn", text: `⚠ ${old}未成交，取值已作廢，請撤單`, need: true, old: !!old };
-  if (R.status === "expired") return { cls: "warn", text: `⚠ ${old}未成交，已有新取值，請撤單`, need: true, old: !!old };
-  if (R.status === "tp" || R.status === "sl") return { cls: "warn", text: `⚠ ${old}未成交，那一輪已${R.status === "tp" ? "止盈" : "止損"}結束，請考慮撤單`, need: true, old: !!old };
-  return { cls: "on", text: `📌 ${old}${o.pre ? "已預先掛單" : "已掛單"}・等待成交（${tw(o.at)} 起）`, old: !!old };
+  const who = p.round && p.round.e.ts !== o.ts ? `我的舊單（${tw(R.e.ts)} ${R.long ? "做多" : "做空"} ${fmt(R.entry, pxd(id, R.entry))}）` : "我的單";
+  const old = who !== "我的單";
+  if (o.result) return { cls: "done", text: `✔ ${who}：${o.result.type === "tp" ? "已止盈" : "已止損"}，可清除標示`, old, end: true };
+  if (o.fill) return { cls: "on", text: `📌 ${who}：${tw(o.fill)} 已成交，持倉中 ${o.pnl >= 0 ? "+" : ""}${o.pnl.toFixed(1)}%`, old, live: true };
+  if (R.status === "void") return { cls: "warn", text: `⚠ ${who}：沒成交，取值已作廢，請撤單後清除標示`, need: true, old };
+  if (R.status === "expired") return { cls: "warn", text: `⚠ ${who}：沒成交，已有新取值，請撤單後清除標示`, need: true, old };
+  if (R.status === "tp" || R.status === "sl") return { cls: "warn", text: `⚠ ${who}：沒成交，這一輪價格已到${R.status === "tp" ? "止盈" : "止損"}價，請考慮撤單`, need: true, old };
+  return { cls: "on", text: `📌 ${who}：${o.pre ? "已預先掛單" : "已掛單"}，等待成交（${tw(o.at)} 標示）`, old, live: true };
 }
 function ordControl(id, p) {
   const R = p.round, ts = getOrder(id, p.b, bar)?.ts, os = orderState(id, p);
   const attrs = `data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}"`;
-  if (ts && ts === R.e.ts) return `<div class="ordrow"><button class="ordbtn on" data-ord="clear" ${attrs}>📌 已掛單（點一下取消）</button>${os ? `<span class="ord ${os.cls}">${os.text}</span>` : ""}</div>`;
+  if (ts && ts === R.e.ts) return `<div class="ordrow">${os ? `<span class="ord ${os.cls}">${os.text}</span>` : ""}<button class="ordbtn" data-ord="clear" ${attrs}>清除標示</button></div>`;
   const canSet = R.status === "wait" || R.status === "profit" || R.status === "loss";
   return `<div class="ordrow">${os ? `<span class="ord ${os.cls}">${os.text}</span><button class="ordbtn" data-ord="clear" ${attrs}>清除舊標記</button>` : ""}
-    ${canSet ? `<button class="ordbtn" data-ord="set" ${attrs}>📌 標示已掛單</button>` : ""}</div>`;
+    ${canSet ? `<button class="ordbtn" data-ord="set" ${attrs}>📌 我已掛這一單</button>` : ""}</div>`;
 }
 // 預告列：卡片收合也看得到；可直接標示「我已預先掛單」
 function preLine(id, p, pv, d) {
@@ -485,10 +502,6 @@ function preLine(id, p, pv, d) {
 }
 const hasPre = r => r?.preview && Object.values(r.preview).some(v => v.ready);
 const histTab = new Map();   // 每張卡片的取值清單要看全部、MA15 或 MA30
-// 卡片收合時就看得到：止盈止損用百分比還是價差、數值、是不是自訂
-// 卡片收合時的一行摘要：每條線的止盈止損
-const planSum = id => `<div class="plsum">${tabsOf().map(x => { const p = planFor(id, bar, x), u = p.unit === "%" ? "%" : "";
-  return `<span>${lineName2(x)} <b class="up">＋${p.tp}${u}</b> <b class="down">－${p.sl}${u}</b>${planOwn(id, bar, x) ? "" : "<em>預設</em>"}</span>`; }).join("")}</div>`;
 function renderOrdBar() {
   let n = 0, need = 0, t = 0; const marked = new Set(), todo = new Set(), pres = new Set();
   for (const id of listTab()) { const r = results.get(id); if (!r?.pairs || r.bar !== bar) continue;
@@ -522,7 +535,7 @@ function render() {
     const live = `<a class="golive" href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}" data-live>行情 ›</a>`;
     const head = (fresh, price) => `<div class="rhead"><span class="rname">${esc(n.coin)}<small>${n.kind}</small>${fresh ? '<span class="badge">新</span>' : ""}${hasPre(r) && r.bar === bar ? '<span class="badge pre">⏳ 預告</span>' : ""}</span>
       ${r?.pending && r.bar === bar ? '<span class="refine">細算中</span>' : ""}<span class="rright"><span class="rprice">${price}</span>${live}<span class="chev">▾</span></span></div>`;
-    if (!r || r.bar !== bar) return `<details class="row"><summary>${head(false, "讀取中…")}</summary></details>`;
+    if (!r || r.bar !== bar) return `<details class="row" data-id="${esc(id)}"><summary>${head(false, "讀取中…")}</summary></details>`;
     if (r.error) return `<details class="row"><summary>${head(false, "")}<div class="none err">讀取失敗：${esc(r.error)}</div></summary></details>`;
     const d = pxd(id, r.price), ln = curLine(id), plan = planFor(id, bar, ln), custom = !!plans[planKey(id, bar, ln)];
     const fresh = r.pairs.some(p => p.round && p.round.e.ts === r.lastClosedTs);
@@ -534,8 +547,8 @@ function render() {
         return `<div class="pl">${mtag(p)}<span class="none">近期沒有符合規則的交叉</span>${os ? `<button class="ord ${os.cls}" data-ord="ask" data-id="${esc(id)}" data-b="${p.b}">${os.text}</button>` : ""}${preLine(id, p, r.preview?.[p.b], d)}</div>`; }
       R.inst = id;
       const os = orderState(id, p), pre = preLine(id, p, r.preview?.[p.b], d);
-      return `<div class="pl">${mtag(p)}<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}${isDone(id, R) ? NEXT : riskChip(R)}</span>
-        <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span>${os ? `<button class="ord ${os.cls}" data-ord="ask" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${os.text}</button>` : ""}${(!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 點一下標示已掛單</em></button>` : ""}${pre}</div>`;
+      return `<div class="pl">${mtag(p)}<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}${isDone(id, R) ? (os?.live || os?.need ? "" : NEXT) : riskChip(R)}</span>
+        <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span>${os ? `<button class="ord ${os.cls}" data-ord="ask" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${os.text}</button>` : ""}${(!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 我已掛這一單</em></button>` : ""}${pre}</div>`;
     }).join("");
     const A = showA() ? r.A : null, aTag = `<span class="mtag atag">策略A</span>`;
     const aLine = !showA() ? "" : !A ? `<div class="pl">${aTag}<span class="none">讀不到日線或成交量</span></div>`
@@ -576,8 +589,8 @@ function render() {
     const hist = r.pairs.filter(p => ht === "all" || p.b === +ht).flatMap(p => p.rounds.map(R => ({ ...R, pair: `${p.a}×${p.b}` }))).sort((x, y) => y.e.ts - x.e.ts).slice(0, ht === "all" ? 10 : 20);
     const htabs = `<div class="htabs">${[["all", "全部"], ...r.pairs.map(p => [String(p.b), `MA${p.b}`])].map(([v, t]) =>
       `<button data-ht="${v}" data-id="${esc(id)}" class="${ht === v ? "on" : ""}">${t}</button>`).join("")}</div>`;
-    return `<details class="row${fresh ? " fresh" : ""}" data-id="${esc(id)}"${openRows.has(id) ? " open" : ""}>
-      <summary>${head(fresh, fmt(r.price, d))}${planSum(id)}${lines}${aLine}${note}</summary>
+    return `<details class="row${fresh ? " fresh" : ""}${id === flashId && Date.now() < flashUntil ? " focus" : ""}" data-id="${esc(id)}"${openRows.has(id) ? " open" : ""}>
+      <summary>${head(fresh, fmt(r.price, d))}${lines}${aLine}${note}</summary>
       <div class="rbody">
         <div class="mine" data-id="${esc(id)}">
           ${planBox}${detail}${A ? aDetail(id, A, r.price, d) : ""}
@@ -592,7 +605,12 @@ function render() {
         <div class="rfoot"><a href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}">即時行情 ›</a><button data-act="collapse">收合 ▲</button></div>
       </div>
     </details>`;
-  }).join("") || `<div class="status">${ordView === "todo" ? "沒有已取值、還沒掛單的交易對。" : ordView === "ord" ? "還沒有標示已掛單的交易對。" : `「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「編輯清單」加入。`}</div>`;
+  }).join("") || `<div class="status">${ordView === "todo" ? "沒有已取值、還沒掛單的交易對。" : ordView === "ord" ? "還沒有標示已掛單的交易對。" : `「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「⚙ 設定 → ✎ 編輯清單」加入。`}</div>`;
+  if (focusId) {                                                    // 從行情頁回來：捲到那張卡片（讀完資料前排序可能還會變，讀完才停）
+    const el = $("list").querySelector(`details.row[data-id="${CSS.escape(focusId)}"]`);
+    if (el) el.scrollIntoView({ block: "start" });
+    if (ids.every(x => results.get(x)?.bar === bar && !results.get(x).pending) || Date.now() > flashUntil + 15000) focusId = null;
+  }
 }
 let renderLater = false;
 // ---- 策略 A（研究報告）：突破＋放量＋日線趨勢 ----
@@ -693,9 +711,9 @@ function onAction(e) {
       return ""; };
     let msg;
     if (act === "set" || act === "pre") {
-      msg = `${head}\n${what(+btn.dataset.ts)}\n\n確定${act === "pre" ? "已預先掛單" : "已掛單"}，要標示嗎？`;
+      msg = `${head}\n${what(+btn.dataset.ts)}\n\n你已經在交易所${act === "pre" ? "預先掛了" : "掛了"}這一單，要在網頁上標示嗎？\n（標示只是記號，網頁會用標示之後的價格追蹤你的單有沒有成交、止盈或止損）`;
       if (os && os.cls !== "done") msg += `\n\n⚠ 原本的標示會被取代：\n${os.text}${os.need ? "\n（請確認舊單已經撤掉）" : ""}`;
-    } else msg = `${head}\n${os ? os.text : what(+btn.dataset.ts)}\n\n確定要取消（清除）這筆掛單標示嗎？`;
+    } else msg = `${head}\n${os ? os.text : what(+btn.dataset.ts)}\n\n要清除這個標示嗎？\n（只清除網頁上的記號，不會撤掉你在交易所的單）${os?.live ? "\n\n⚠ 你的單還在等待成交或持倉中，清除後網頁就不再追蹤它。" : ""}`;
     if (!confirm(msg)) return;
     if (act === "pre") all[k] = { ts: +btn.dataset.ts, at: Date.now(), pre: true, bar };
     else if (act === "set") all[k] = { ts: +btn.dataset.ts, at: Date.now(), bar };
@@ -755,13 +773,16 @@ loadTicks().then(changed => { if (changed) { recomputeAll(); render(); } });
 // 瀏覽器通知（網頁開著或在背景時）
 function syncNotifyBtn() {
   const ok = window.Notification && Notification.permission === "granted";
-  $("notifyBtn").textContent = ok ? "🔔 通知已開啟" : "🔔 開啟通知";
-  $("notifyBtn").disabled = !!ok;
+  $("notifyBtn").hidden = !!ok || lsJSON("notifyDismiss", false);   // 已開啟就不佔畫面
 }
 $("notifyBtn").addEventListener("click", async () => {
   if (!window.Notification) { notify(["這個瀏覽器不支援通知，網頁開著時仍會震動並在下方顯示提醒。"]); return; }
-  await Notification.requestPermission(); syncNotifyBtn();
+  const r = await Notification.requestPermission();
+  if (r === "denied") { lsSet("notifyDismiss", true); notify(["通知被瀏覽器封鎖，網頁開著時仍會震動並在下方顯示提醒。可到瀏覽器的網站設定重新允許。"]); }
+  syncNotifyBtn();
 });
+$("moreBtn").addEventListener("click", () => { const m = $("more"), open = m.hidden; m.hidden = !open; $("moreBtn").setAttribute("aria-expanded", open); $("moreBtn").textContent = open ? "⚙ 設定 ▴" : "⚙ 設定 ▾"; lsSet("xMore", open); });
+if (lsJSON("xMore", false)) $("moreBtn").click();
 syncNotifyBtn();
 $("list").addEventListener("toggle", e => {
   const id = e.target.dataset?.id; if (!id) return;
@@ -773,6 +794,8 @@ $("list").addEventListener("toggle", e => {
 // ================= 共用：交易對清單 =================
 $("editBtn").addEventListener("click", () => PP.open());
 $("bkBtn").addEventListener("click", () => BK.open());
+$("fwdBtn").addEventListener("click", () => FWD.open());
+fwdStartTs();   // 第一次打開取值總覽就開始記錄
 function syncWake() {
   const b = $("wakeBtn");
   if (!WAKE.supported()) { b.textContent = "🔆 不支援常亮"; b.disabled = true; return; }
@@ -789,6 +812,21 @@ document.querySelector(".mtabs").addEventListener("click", e => {
   const b = e.target.closest("[data-tab]"); if (!b) return;
   tab = b.dataset.tab; store.set("xTab", tab); render();
 });
+
+// 從行情頁回來（cross.html?inst=SOL-USDT-SWAP&bar=2H）：切到同一個週期與分頁，展開並捲到那張卡片
+let focusId = null, flashId = null, flashUntil = 0;
+(() => {
+  const q = new URLSearchParams(location.search), id = q.get("inst")?.toUpperCase(), b = q.get("bar");
+  if (!id && !b) return;
+  history.replaceState(null, "", location.pathname);              // 重新整理時不再跳一次
+  if (b && [...$("bar").options].some(o => o.value === b) && b !== bar) { bar = b; store.set("xBar", bar); results = barMap(bar); }
+  if (!id) return;
+  if (!listAll().includes(id)) { $("focusMiss").hidden = false; $("focusMiss").textContent = `${id.replace("-USDT-SWAP", " 永續").replace("-USDT", " 現貨")} 不在總覽清單裡，可在「⚙ 設定 → ✎ 編輯清單」加入。`; return; }
+  tab = /-SWAP$/.test(id) ? "swap" : "spot"; store.set("xTab", tab);
+  if (ordView !== "all") ordView = "all";                           // 篩選中可能看不到那張卡片（不記住）
+  openRows.add(id); focusId = flashId = id; flashUntil = Date.now() + 3000;
+})();
+["touchstart", "wheel", "keydown"].forEach(ev => addEventListener(ev, () => { focusId = null; }, { once: true, passive: true }));   // 使用者自己捲動了就不再拉回去
 
 // ---------- 控制列 ----------
 $("bar").value = bar; $("sort").value = sort; $("freq").value = freq;
