@@ -534,12 +534,46 @@ function checkAlerts(res) {
 // ---- 訊號前瞻紀錄：開始記錄之後才出現的每一筆取值（含高風險）自動記下，用真實的未來資料檢驗回測 ----
 // 每筆：幣種、週期、線、取值時間、方向、取值／止盈／止損價、當時的警告、狀態（等待→進場→止盈／止損／作廢／未進場）。
 // 只在網頁開著時更新，但每次會重算最近 300 根 K 棒，關掉一段時間再打開也補得回來。止盈止損改了的單不再更新（標「設定已改」）。
-const FWD_KEY = "fwdLog", FWD_MAX = 4000, FWD_DONE = new Set(["tp", "sl", "void", "expired"]);
-const fwdStartTs = () => { let s = lsJSON("fwdStart", 0); if (!s) { s = Date.now(); lsSet("fwdStart", s); } return s; };
+const FWD_KEY = "fwdLog", FWD_MAX = 6000, FWD_DONE = new Set(["tp", "sl", "void", "expired"]);
+// 要記錄哪些週期（可以多個，取值總覽會在背景更新不是目前畫面的週期）；每個週期從加入那一刻開始記
+const FWD_BAR_OK = ["30m", "1H", "2H", "4H", "6H", "12H", "1D"];
+function fwdBars() {
+  let b = lsJSON("fwdBars", null);
+  if (!Array.isArray(b)) { b = [FWD_BAR_OK.includes(crossBar()) ? crossBar() : "2H"]; lsSet("fwdBars", b); }
+  return b.filter(x => FWD_BAR_OK.includes(x));
+}
+function fwdStarts() {
+  let s = lsJSON("fwdStarts", null), ch = false;
+  if (!s || typeof s !== "object") {                                // 舊版只有一個開始時間：套用到已有紀錄的週期
+    s = {}; ch = true; const old = lsJSON("fwdStart", 0);
+    if (old) new Set([...lsJSON(FWD_KEY, []).map(x => x.bar), ...fwdBars()]).forEach(b => { s[b] = old; });
+  }
+  for (const b of fwdBars()) if (!s[b]) { s[b] = Date.now(); ch = true; }
+  if (ch) lsSet("fwdStarts", s);
+  return s;
+}
+const fwdStartTs = fwdStarts;
+function fwdSetBars(list) {
+  const s = fwdStarts();
+  for (const b of Object.keys(s)) if (!list.includes(b)) delete s[b];   // 拿掉的週期：下次加回來重新開始算（中間沒記的不補）
+  lsSet("fwdStarts", s); lsSet("fwdBars", list); fwdStarts();
+}
+// 合併兩份紀錄（匯入備份時用）：同一筆取進度比較後面的狀態；手動標記以目前手機的為主，沒有才用另一份的
+const FWD_RANK = { wait: 0, open: 1, expired: 2, void: 2, tp: 2, sl: 2 };
+function fwdMerge(cur, other) {
+  const m = new Map(cur.map(x => [x.k, x]));
+  for (const y of other || []) {
+    const x = m.get(y.k); if (!x) { m.set(y.k, y); continue; }
+    const z = (FWD_RANK[y.st] ?? 0) > (FWD_RANK[x.st] ?? 0) ? { ...x, ...y } : { ...y, ...x };
+    z.m = x.m || y.m; if (x.chg || y.chg) z.chg = 1; z.seen = Math.min(x.seen || Infinity, y.seen || Infinity);
+    m.set(y.k, z);
+  }
+  return [...m.values()].sort((a, b) => a.ts - b.ts).slice(-FWD_MAX);
+}
 const fwdStat = r => r.status === "profit" || r.status === "loss" ? "open" : r.status;
 function fwdLog(res) {
-  if (res.pending || !res.pairs) return;
-  const start = fwdStartTs(), ms = FBAR_MS[res.bar] || 0, log = lsJSON(FWD_KEY, []), idx = new Map(log.map((x, i) => [x.k, i]));
+  if (res.pending || !res.pairs || !fwdBars().includes(res.bar)) return;
+  const start = fwdStarts()[res.bar], ms = FBAR_MS[res.bar] || 0, log = lsJSON(FWD_KEY, []), idx = new Map(log.map((x, i) => [x.k, i]));
   let ch = false;
   for (const p of res.pairs) for (const r of p.rounds || []) {
     if (r.status === "skipped" || r.e.ts + ms < start) continue;      // 開始記錄前就收盤的取值不算（那是過去的資料）
@@ -565,7 +599,7 @@ const FWD = (() => {
   const COST = { in: 0.02, tp: 0.02, sl: 0.05, slip: 0.03 };   // 跟回測預設一樣
   const ST = { wait: "等待進場", open: "持倉中", tp: "止盈", sl: "止損", void: "作廢", expired: "未進場" };
   const MK = [["fill", "有成交"], ["miss", "碰到沒成交"], ["none", "沒下單"]];
-  let sheet = null, filter = "all";
+  let sheet = null, filter = "all", fbar = "all";
   const pct = (a, b) => Math.abs(a - b) / b * 100;
   const net = x => x.st === "tp" ? pct(x.tp, x.en) - COST.in - COST.tp : -pct(x.sl, x.en) - COST.in - COST.sl - COST.slip;
   const sgn = v => (v > 0 ? "+" : "") + v.toFixed(2) + "%";
@@ -579,16 +613,23 @@ const FWD = (() => {
   const row = (name, s) => `<tr><td>${name}</td><td class="num">${s.n}</td><td class="num">${s.n ? (s.w / s.n * 100).toFixed(0) + "%" : "—"}</td><td class="num">${s.n ? (s.be * 100).toFixed(0) + "%" : "—"}</td><td class="num ${cls(s.m)}">${s.n ? sgn(s.m) : "—"}</td></tr>`;
   function render() {
     if (!sheet || sheet.hidden) return;
-    const all = lsJSON(FWD_KEY, []), start = lsJSON("fwdStart", 0), log = all.filter(x => !x.chg);
+    const bars = fwdBars(), starts = fwdStarts(), inLog = [...new Set(lsJSON(FWD_KEY, []).map(x => x.bar))];
+    if (fbar !== "all" && !inLog.includes(fbar)) fbar = "all";
+    const all = lsJSON(FWD_KEY, []).filter(x => fbar === "all" || x.bar === fbar), log = all.filter(x => !x.chg);
+    const start = Math.min(...(fbar === "all" ? Object.values(starts) : [starts[fbar] || Infinity]), ...log.map(x => x.ts));
     const sc = [sheet.querySelector(".pp-sheet"), sheet.querySelector("#fwdBody")], keep = sc.map(el => el.scrollTop);
     requestAnimationFrame(() => sc.forEach((el, i) => { el.scrollTop = keep[i]; }));
-    const body = sheet.querySelector("#fwdBody"), days = start ? Math.max(0, (Date.now() - start) / 864e5) : 0;
+    const body = sheet.querySelector("#fwdBody"), days = isFinite(start) ? Math.max(0, (Date.now() - start) / 864e5) : 0;
     const groups = new Map(); for (const x of log) { const g = `${x.inst.replace("-USDT-SWAP", "").replace("-USDT", "（現貨）")} ${x.bar} MA${x.b}`; groups.has(g) || groups.set(g, []); groups.get(g).push(x); }
     const cnt = k => log.filter(x => x.st === k).length;
     const ent = log.filter(x => x.at != null), mk = k => ent.filter(x => x.m === k).length, mf = mk("fill"), mm = mk("miss");
     const shown = (filter === "high" ? log.filter(x => x.high) : filter === "mark" ? ent.filter(x => !x.m && x.st !== "void" && x.st !== "expired") : log).slice(-40).reverse();
     body.innerHTML = `
-      <div class="pp-note">從 <b>${start ? tw(start) : "—"}</b> 開始記錄（${days.toFixed(1)} 天），共 ${log.length} 筆取值：止盈 ${cnt("tp")}、止損 ${cnt("sl")}、持倉中 ${cnt("open")}、等待 ${cnt("wait")}、作廢 ${cnt("void")}、未進場 ${cnt("expired")}${all.length - log.length ? `；另有 ${all.length - log.length} 筆止盈止損中途改過、不列入統計` : ""}。</div>
+      <h3>要記錄的週期</h3>
+      <div class="pp-seg fwd-bars">${FWD_BAR_OK.map(b => `<button data-fwdb="${b}" aria-pressed="${bars.includes(b)}">${b}</button>`).join("")}</div>
+      <div class="pp-note">可以選多個。取值總覽開著時，畫面上看的週期即時記錄，其他選了的週期每 5 分鐘在背景更新一次（不跳提醒）；切換畫面週期不影響記錄。每個週期從選取那一刻開始記：${bars.map(b => `${b} ${starts[b] ? tw(starts[b]) : ""} 起`).join("、") || "（沒有選）"}。選越多，背景要讀的資料越多。</div>
+      ${inLog.length > 1 ? `<h3>統計範圍</h3><div class="pp-seg">${["all", ...FWD_BAR_OK.filter(b => inLog.includes(b))].map(b => `<button data-fwdsb="${b}" aria-pressed="${fbar === b}">${b === "all" ? "全部週期" : b}</button>`).join("")}</div>` : ""}
+      <div class="pp-note">${fbar === "all" ? "" : `${fbar}：`}從 <b>${isFinite(start) ? tw(start) : "—"}</b> 開始記錄（${days.toFixed(1)} 天），共 ${log.length} 筆取值：止盈 ${cnt("tp")}、止損 ${cnt("sl")}、持倉中 ${cnt("open")}、等待 ${cnt("wait")}、作廢 ${cnt("void")}、未進場 ${cnt("expired")}${all.length - log.length ? `；另有 ${all.length - log.length} 筆止盈止損中途改過、不列入統計` : ""}。</div>
       <div class="pp-note">只記開始之後才出現的取值，是真正的「未來資料」。每單已扣手續費 0.02%／0.02%／0.05% 與止損滑價 0.03%（跟回測預設一樣）。至少要累積約 100 單已結束的單，數字才有參考價值${log.length ? "" : "；網頁開著時會自動記錄"}。</div>
       <h3>統計（已結束的單）</h3>
       <table class="fwd-t"><tr><th></th><th>單數</th><th>賺</th><th>打平要</th><th>每單</th></tr>
@@ -630,6 +671,12 @@ const FWD = (() => {
         if (e.target === sheet || e.target.closest('[data-fwd="close"]')) { sheet.hidden = true; document.documentElement.classList.remove("pp-lock"); return; }
         if (e.target.closest('[data-fwd="csv"]')) return csv();
         const f = e.target.closest("[data-fwdf]"); if (f) { filter = f.dataset.fwdf; return render(); }
+        const sb = e.target.closest("[data-fwdsb]"); if (sb) { fbar = sb.dataset.fwdsb; return render(); }
+        const fb = e.target.closest("[data-fwdb]");
+        if (fb) { const b = fb.dataset.fwdb, cur = fwdBars(), on = cur.includes(b);
+          if (on && cur.length === 1) { alert("至少要記錄 1 個週期。"); return; }
+          if (on && !confirm(`停止記錄 ${b}？\n已記下的 ${b} 紀錄會保留；之後再加回來，會從那時候重新開始記（中間的不補）。`)) return;
+          fwdSetBars(on ? cur.filter(x => x !== b) : FWD_BAR_OK.filter(x => x === b || cur.includes(x))); window.dispatchEvent(new Event("fwdbars")); return render(); }
         const m = e.target.closest("[data-fwdm]");
         if (m) { const log = lsJSON(FWD_KEY, []), x = log.find(y => y.k === m.dataset.fwdm); if (x) { x.m = x.m === m.dataset.v ? undefined : m.dataset.v; lsSet(FWD_KEY, log); } render(); }
       });
@@ -1048,7 +1095,7 @@ const BK = (() => {
   }
   const every = () => lsJSON("bkEvery", 3);   // 天；0 = 不提醒
   // ---- 同步（QR 碼／連結）：資料壓縮後放在網址 # 後面，不會傳到任何伺服器 ----
-  const LOCAL = new Set(["xBar", "xSort", "xFreq", "xTab", "xOrdView", "inst", "bkEvery", "btTab", "syncParts", "fwdLog", "fwdStart", "xMore", "notifyDismiss"]);   // 前瞻紀錄太大，不放進 QR（備份檔有）   // 每台裝置自己的畫面偏好，不同步
+  const LOCAL = new Set(["xBar", "xSort", "xFreq", "xTab", "xOrdView", "inst", "bkEvery", "btTab", "syncParts", "fwdLog", "fwdStart", "fwdStarts", "fwdBars", "xMore", "notifyDismiss"]);   // 前瞻紀錄太大，不放進 QR（備份檔有）   // 每台裝置自己的畫面偏好，不同步
   // 止盈止損跟預設一樣的不用帶（沒自訂、只是舊設定複製出來的），可以少很多資料；MA 線比對預設、策略 A 比對 1.5%／2%
   const samePlan = (p, q) => +p.tp === +q.tp && +p.sl === +q.sl && (p.unit || "%") === (q.unit || "%");
   function slimPlans(d) {
@@ -1265,9 +1312,16 @@ const BK = (() => {
       if (i < 0) throw new Error("不是這個網站的備份檔");
       const obj = JSON.parse(text.slice(i + MARK.length).trim());
       if (!obj?.data || typeof obj.data !== "object") throw new Error("備份檔內容不完整");
-      if (!confirm(`要用這個備份檔還原嗎？\n目前手機上的筆記與設定會被覆蓋。`)) return;
+      if (!confirm(`要用這個備份檔還原嗎？\n目前手機上的筆記與設定會被覆蓋。\n（前瞻紀錄會合併，兩邊的都保留，不會變少）`)) return;
+      const curLog = lsJSON(FWD_KEY, []), curStarts = lsJSON("fwdStarts", null), curBars = lsJSON("fwdBars", null);
       for (const k of Object.keys(collect())) localStorage.removeItem(k);
       for (const [k, v] of Object.entries(obj.data)) if (typeof v === "string" && !SKIP.has(k)) localStorage.setItem(k, v);
+      // 前瞻紀錄：合併而不是取代；記錄的週期取兩邊的聯集，開始時間取比較早的
+      const bkLog = lsJSON(FWD_KEY, []), bkStarts = lsJSON("fwdStarts", null) || {}, bkBars = lsJSON("fwdBars", null) || [];
+      lsSet(FWD_KEY, fwdMerge(curLog, bkLog));
+      const st = { ...bkStarts }; for (const [b, t] of Object.entries(curStarts || {})) st[b] = st[b] ? Math.min(st[b], t) : t;
+      if (curStarts || Object.keys(bkStarts).length) lsSet("fwdStarts", st);
+      if (curBars || bkBars.length) lsSet("fwdBars", [...new Set([...(curBars || []), ...bkBars])]);
       lsSet("bkHash", hash(collect())); lsSet("bkLast", Date.now());
       alert("已還原，頁面將重新載入。"); location.reload();
     } catch (e) { alert(`還原失敗：${e.message}`); }
