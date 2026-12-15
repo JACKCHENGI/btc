@@ -112,9 +112,6 @@
   .pc small { display:block; font:400 10px var(--sans, system-ui); color:var(--accent); }
   .pfoot { display:flex; align-items:center; gap:8px; }
   .ebtns { display:flex; gap:8px; }
-  .cprow { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:12px; }
-  .cprow .cpk { color:var(--muted); min-width:44px; }
-  .cp { background:var(--panel2); border:1px solid var(--line); border-radius:999px; padding:3px 9px; font-size:12px; font-family:var(--mono); cursor:pointer; color:var(--fg); }
   .dhelp { flex-basis:100%; }
   .dhelp summary { color:var(--accent); cursor:pointer; list-style:none; }
   .dhelp summary::-webkit-details-marker { display:none; }
@@ -133,7 +130,6 @@
   .pbar i { position:absolute; top:-5px; width:3px; height:16px; background:var(--fg); border-radius:2px; transform:translateX(-50%); }
   .pbar span { position:absolute; top:-18px; font-size:10px; color:var(--fg); transform:translateX(-50%); white-space:nowrap; }
   .stat { color:var(--muted); font-size:12px; }
-  .mchips { display:flex; gap:6px; flex-wrap:wrap; }
   .ord { grid-column: 2 / 4; justify-self:start; font-size:12px; font-weight:700; border-radius:6px; padding:2px 8px; border:1px solid; }
   .ord.on { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); }
   .ord.warn { color:#0d1117; background:var(--warn); border-color:var(--warn); }
@@ -157,14 +153,13 @@
   .htabs button { font-size:12px; padding:4px 12px; border-radius:999px; border:1px solid var(--line); background:var(--panel2); color:var(--muted); cursor:pointer; }
   .htabs button.on { color:var(--fg); border-color:var(--accent); font-weight:700; }
   .ordrow { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .ordrow.focus { outline:2px solid var(--accent); outline-offset:3px; border-radius:6px; transition:outline-color .3s; }
   .ordbtn { font-size:13px; font-weight:700; padding:7px 12px; border-radius:8px; border:1px dashed var(--accent); background:none; color:var(--accent); cursor:pointer; }
   .ordbtn.on { border-style:solid; background:var(--accent); color:#0d1117; }
   .ordbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:13px; }
   .ordbar button { font-size:13px; padding:6px 12px; border-radius:999px; border:1px solid var(--accent); background:none; color:var(--accent); cursor:pointer; }
   .ordbar button.on { background:var(--accent); color:#0d1117; font-weight:700; }
   .ordbar .warnc { color:var(--warn); font-weight:700; }
-  .mchips button { font-size:11px; padding:3px 9px; border-radius:999px; background:var(--panel2); border:1px solid var(--line); color:var(--muted); cursor:pointer; }
-  .mchips button.on { color:var(--fg); border-color:var(--accent); font-weight:600; }
   textarea { width:100%; min-height:60px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 10px; color:var(--fg); font:inherit; font-size:13px; resize:vertical; }
   .saved { font-size:11px; color:var(--muted); text-align:right; min-height:14px; }
   .rfoot { display:flex; gap:8px; margin-top:12px; }
@@ -239,11 +234,11 @@
     還沒進場時：出現新的取值＝未進場；已收盤 K 棒的兩條 K 線都越過 MA90（做多在上、做空在下）＝作廢。<br>
     收盤前預告：還沒收盤的 K 棒用現價算 MA，交叉且符合條件持續 20 秒就預告（約略取值價），交叉消失或收盤沒有取值會跳「預告取消」；這條線的系統這一輪已進場持倉中時不預告。可按「我已預先掛單」，收盤確認後自動變成一般的已掛單。<br>
     止盈止損、筆記存在這支手機。網頁開著時狀態變化會震動提醒。<br>
-    「📌 我已掛這一單」只是網頁上的記號，用來追蹤你自己的單；網頁不會、也不能替你下單或撤單。顯示「請撤單」時，請到交易所撤單後再清除標示。
+    「📌 我已掛這一單」只是網頁上的記號，用來追蹤你自己的單；網頁不會、也不能替你下單或撤單。顯示「請撤單」時，請到交易所撤單後再清除標示。已成交、持倉中的單如果你在交易所自己平倉了，按「我已手動出場」，網頁就不再追蹤它的止盈止損。
   </details>
 </main>
 
-<script src="common.js?v=67"></script>
+<script src="common.js?v=70"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -394,24 +389,14 @@ function editForm(id, isDefault) {
       <span class="rh up">＋ 止盈</span>${cell("tp", "%")}${cell("tp", "pt")}
       <span class="rh down">－ 止損</span>${cell("sl", "%")}${cell("sl", "pt")}
     </div>
-    ${planTools(id, E.b)}
     <div class="stat">${E.base ? `換算基準：${E.base.label} <b>${fmt(E.base.v, pxd(editing.id, E.base.v))}</b>　·　儲存為「<span data-mainlbl>${E.unit === "%" ? "百分比" : "價差"}</span>」` : "尚無價格，無法換算"}</div>
-    <div class="ebtns"><button data-act="reset">恢復預設</button><button data-act="cancel">取消</button><button class="ok" data-act="ok">確定</button></div>
+    <div class="ebtns">${planOwn(id, bar, E.b) ? `<button data-act="reset">恢復預設</button>` : ""}<button data-act="cancel">取消</button><button class="ok" data-act="ok">確定</button></div>
   </div>`;
 }
 // 簡短寫法：＋2.5%／－2.4%、＋1100／－1000
 const planShort = p => p.unit === "%" ? `＋${p.tp}%／－${p.sl}%` : `＋${p.tp}／－${p.sl}`;
-const otherPlans = (id, ln) => PLAN_BARS.filter(b => b !== bar).map(b => [b, planOwn(id, b, ln)]).filter(x => x[1]);
 // 每張卡片目前在看哪條線的止盈止損
 const planLine = new Map(), curLine = id => { const v = planLine.get(id); return v != null && tabsOf().includes(v) ? v : PLAN_LINES[0]; };
-// 調整畫面：從同週期另一條線、同一條線的其他週期（或預設）帶入
-function planTools(id, ln) {
-  const d = planDefault(), sib = PLAN_TABS.filter(x => x !== ln && (x !== "A" || showA())).map(x => [x, planFor(id, bar, x)]);
-  return `<div class="cprow"><span class="cpk">帶入</span>${sib.map(([x, p]) => `<button class="cp" data-act="copy" data-src="${bar}|${x}">${lineName2(x)} ${planShort(p)}</button>`).join("")}
-      ${ln === "A" ? `<button class="cp" data-act="copy" data-src="__A">研究建議 ${planShort(A_PLAN)}</button>` : ""}
-      ${otherPlans(id, ln).map(([b, p]) => `<button class="cp" data-act="copy" data-src="${b}|${ln}">${b} ${planShort(p)}</button>`).join("")}
-      <button class="cp" data-act="copy" data-src="__default">預設 ${planShort(d)}</button></div>`;
-}
 // 線的切換（MA15／MA30），每條線標示自訂或預設
 const lineName2 = x => x === "A" ? "策略A" : `MA${x}`;
 const tabsOf = () => PLAN_TABS.filter(x => x !== "A" || showA());
@@ -431,8 +416,7 @@ function planView(id, plan, ln) {
       <span class="rh up">＋ 止盈</span>${cell("tp", "%")}${cell("tp", "pt")}
       <span class="rh down">－ 止損</span>${cell("sl", "%")}${cell("sl", "pt")}
     </div>
-    ${(() => { const o = otherPlans(id, ln); return `<div class="stat">${lineName2(ln)} 其他週期：${o.length ? o.map(([b, p]) => `${b} ${planShort(p)}`).join("　") + "　其餘用預設" : "都用預設"}</div>`; })()}
-    <div class="pfoot"><span class="stat">${b ? `依 ${base.label} ${fmt(b, pxd(id, b))} 換算` : "尚無價格，無法換算"}</span><button class="lock" data-act="edit" data-id="${esc(id)}" data-b="${ln}">調整 ${lineName2(ln)}</button></div>`;
+    <div class="pfoot"><span class="stat">${b ? `依 ${base.label} ${fmt(b, pxd(id, b))} 換算` : "尚無價格，無法換算"}</span></div>`;
 }
 function editInput(e) {
   const el = e.target, f = el.dataset.f, u = el.dataset.unit; if (!editing || !f || !u) return;
@@ -481,6 +465,7 @@ function orderState(id, p) {
   const who = p.round && p.round.e.ts !== o.ts ? `我的舊單（${tw(R.e.ts)} ${R.long ? "做多" : "做空"} ${fmt(R.entry, pxd(id, R.entry))}）` : "我的單";
   const old = who !== "我的單";
   if (o.result) return { cls: "done", text: `✔ ${who}：${o.result.type === "tp" ? "已止盈" : "已止損"}，可清除標示`, old, end: true };
+  if (o.exit) return { cls: "done", text: `✔ ${who}：${tw(o.exit)} 已手動出場，可清除標示`, old, end: true };
   if (o.fill) return { cls: "on", text: `📌 ${who}：${tw(o.fill)} 已成交，持倉中 ${o.pnl >= 0 ? "+" : ""}${o.pnl.toFixed(1)}%`, old, live: true };
   if (R.status === "void") return { cls: "warn", text: `⚠ ${who}：沒成交，取值已作廢，請撤單後清除標示`, need: true, old };
   if (R.status === "expired") return { cls: "warn", text: `⚠ ${who}：沒成交，已有新取值，請撤單後清除標示`, need: true, old };
@@ -490,9 +475,10 @@ function orderState(id, p) {
 function ordControl(id, p) {
   const R = p.round, ts = getOrder(id, p.b, bar)?.ts, os = orderState(id, p);
   const attrs = `data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}"`;
-  if (ts && ts === R.e.ts) return `<div class="ordrow">${os ? `<span class="ord ${os.cls}">${os.text}</span>` : ""}<button class="ordbtn" data-ord="clear" ${attrs}>清除標示</button></div>`;
+  const exitBtn = p.order?.fill && os?.live ? `<button class="ordbtn" data-ord="exit" ${attrs}>我已手動出場</button>` : "";   // 已成交、持倉中才能手動出場
+  if (ts && ts === R.e.ts) return `<div class="ordrow">${os ? `<span class="ord ${os.cls}">${os.text}</span>` : ""}${exitBtn}<button class="ordbtn" data-ord="clear" ${attrs}>清除標示</button></div>`;
   const canSet = R.status === "wait" || R.status === "profit" || R.status === "loss";
-  return `<div class="ordrow">${os ? `<span class="ord ${os.cls}">${os.text}</span><button class="ordbtn" data-ord="clear" ${attrs}>清除舊標記</button>` : ""}
+  return `<div class="ordrow">${os ? `<span class="ord ${os.cls}">${os.text}</span>${exitBtn}<button class="ordbtn" data-ord="clear" ${attrs}>清除舊標記</button>` : ""}
     ${canSet ? `<button class="ordbtn" data-ord="set" ${attrs}>📌 我已掛這一單</button>` : ""}</div>`;
 }
 // 預告列：卡片收合也看得到；可直接標示「我已預先掛單」
@@ -547,11 +533,11 @@ function render() {
     const lines = r.pairs.map(p => {
       const R = p.round;
       if (!R) { const os = orderState(id, p);
-        return `<div class="pl">${mtag(p)}<span class="none">近期沒有符合規則的交叉</span>${os ? `<button class="ord ${os.cls}" data-ord="ask" data-id="${esc(id)}" data-b="${p.b}">${os.text}</button>` : ""}${preLine(id, p, r.preview?.[p.b], d)}</div>`; }
+        return `<div class="pl">${mtag(p)}<span class="none">近期沒有符合規則的交叉</span>${os ? `<button class="ord ${os.cls}" data-goord="${p.b}">${os.text}</button>` : ""}${preLine(id, p, r.preview?.[p.b], d)}</div>`; }
       R.inst = id;
       const os = orderState(id, p), pre = preLine(id, p, r.preview?.[p.b], d);
       return `<div class="pl">${mtag(p)}<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}${isDone(id, R) ? (os?.live || os?.need ? "" : NEXT) : riskChip(R)}</span>
-        <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span>${os ? `<button class="ord ${os.cls}" data-ord="ask" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${os.text}</button>` : ""}${(!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 我已掛這一單</em></button>` : ""}${pre}</div>`;
+        <span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)} · 盈 <b class="up">${fmt(R.tp, d)}</b> · 損 <b class="down">${fmt(R.sl, d)}</b></span>${os ? `<button class="ord ${os.cls}" data-goord="${p.b}">${os.text}</button>` : ""}${(!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 我已掛這一單</em></button>` : ""}${pre}</div>`;
     }).join("");
     const A = showA() ? r.A : null, aTag = `<span class="mtag atag">策略A</span>`;
     const aLine = !showA() ? "" : !A ? `<div class="pl">${aTag}<span class="none">讀不到日線或成交量</span></div>`
@@ -561,7 +547,7 @@ function render() {
     const note = notes[id] ? `<div class="note-sum">📝 ${esc(notes[id].split("\n")[0])}</div>` : "";
     // 展開：止盈止損設定、MA15／MA30 各一個區塊、筆記、紀錄
     const ed = editing?.id === id && editing.b === ln;
-    const planBox = `<div class="box"><h3>止盈止損 <small>${bar}・每條線各自設定</small></h3>
+    const planBox = `<div class="box"><h3><span>止盈止損 <small>${bar}・每條線各自設定</small></span>${ed ? "" : `<button class="lock" data-act="edit" data-id="${esc(id)}" data-b="${ln}">✎ 調整 ${lineName2(ln)}</button>`}</h3>
       ${planTabs(id)}
       ${ed ? editForm(id, false) : planView(id, plan, ln)}</div>`;
     const detail = r.pairs.map(p => {
@@ -571,8 +557,6 @@ function render() {
       const lo = Math.min(R.sl, R.tp), hi = Math.max(R.sl, R.tp), pos = Math.max(0, Math.min(100, (r.price - lo) / (hi - lo) * 100));
       const when = R.result ? `${R.result.type === "tp" ? "止盈" : "止損"}於 ${tw(R.result.ts)}${R.result.fine ? "（依小週期 K 棒判斷先後）" : R.result.same ? "（同一根 K 棒裡分不出先後，保守算止損）" : ""}`
                  : R.entryAt ? `${tw(R.entryAt.ts)}${R.entryAt.inN ? "（交叉當根）" : ""} 進場，持倉中（追蹤到止盈或止損為止）` : R.voidAt ? `${tw(R.voidAt)} K 線越過 MA90，作廢` : "還沒碰到取值價";
-      const manual = lsJSON("planManual", {})[manualKey(id, p.b)];
-      const mOn = manual && manual.ts === R.e.ts ? manual.status : "";
       return `<div class="box pbox" style="border-left-color:${esc(colorOf(p.b))}">
         <h3><span style="display:flex;gap:6px;align-items:center">${mtag(p)}${dir(R)}</span>${statusChip(id, R)}</h3>
         <div class="lv3"><div><small>進場（取值）</small><b>${fmt(R.entry, d)}</b><em>${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)}</em></div>
@@ -583,9 +567,6 @@ function render() {
         ${riskBox(R, isDone(id, R))}
         <div class="stat">近 ${stats.n} 次取值：止盈 ${stats.tp}、止損 ${stats.sl}、未進場 ${stats.out}${stats.void ? `、作廢 ${stats.void}` : ""}${stats.skip ? `（持倉中略過 ${stats.skip}）` : ""}${stats.rate == null ? "" : ` · 勝率 ${stats.rate}%`}</div>
         ${ordControl(id, p)}
-        <div class="mchips" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">
-          <button data-m="" class="${mOn ? "" : "on"}">自動</button><button data-m="watch" class="${mOn === "watch" ? "on" : ""}">觀察中</button><button data-m="exit" class="${mOn === "exit" ? "on" : ""}">已出場</button>
-        </div>
       </div>`;
     }).join("");
     const ht = histTab.get(id) || "all";
@@ -618,7 +599,7 @@ function render() {
 let renderLater = false;
 // ---- 策略 A（研究報告）：突破＋放量＋日線趨勢 ----
 const showA = () => lsJSON("showA", false);
-// 這一單已結束（止盈、止損、手動已出場、作廢、未進場）：取值價變灰，後面標「等待新單…」
+// 這一單已結束（止盈、止損、作廢、未進場）：取值價變灰，後面標「等待新單…」
 const isDone = (id, R) => ["tp", "sl", "exit", "void", "expired"].includes(shownStatus(id, R)?.key);
 const NEXT = '<span class="next">等待新單…</span>';
 // ---- 高風險訊號（弱進場、逆勢太強）：卡片標籤、展開說明、提示音設定 ----
@@ -700,7 +681,7 @@ $("defaults").addEventListener("focusout", afterBlur);
 
 // 調整止盈止損：按「調整」才能改，「確定」才儲存
 function onAction(e) {
-  const btn = e.target.closest("[data-act],.mchips [data-m],[data-ord]"); if (!btn) return;
+  const btn = e.target.closest("[data-act],[data-ord]"); if (!btn) return;
   if (btn.dataset.ord !== undefined) {
     const all = lsJSON("orders", {}), k = orderKey(btn.dataset.id, bar, +btn.dataset.b);
     { const lk = `${btn.dataset.id}|${btn.dataset.b}`, lo = asOrder(all[lk]); if (lo && (!lo.bar || lo.bar === bar)) delete all[lk]; }   // 這個週期的舊格式標記一併整理
@@ -713,12 +694,14 @@ function onAction(e) {
       if (pv && pv.ts === ts) return `預告取值 約 ${fmt(pv.value, d)}・${pv.golden ? "做多" : "做空"}（${pv.close} 收盤確認）`;
       return ""; };
     let msg;
-    if (act === "set" || act === "pre") {
+    if (act === "exit") msg = `${head}\n${os ? os.text : ""}\n\n你已經在交易所手動平倉了嗎？\n（標示為「已手動出場」後，網頁就不再追蹤這一單的止盈止損；網頁不會替你平倉）`;
+    else if (act === "set" || act === "pre") {
       msg = `${head}\n${what(+btn.dataset.ts)}\n\n你已經在交易所${act === "pre" ? "預先掛了" : "掛了"}這一單，要在網頁上標示嗎？\n（標示只是記號，網頁會用標示之後的價格追蹤你的單有沒有成交、止盈或止損）`;
       if (os && os.cls !== "done") msg += `\n\n⚠ 原本的標示會被取代：\n${os.text}${os.need ? "\n（請確認舊單已經撤掉）" : ""}`;
     } else msg = `${head}\n${os ? os.text : what(+btn.dataset.ts)}\n\n要清除這個標示嗎？\n（只清除網頁上的記號，不會撤掉你在交易所的單）${os?.live ? "\n\n⚠ 你的單還在等待成交或持倉中，清除後網頁就不再追蹤它。" : ""}`;
     if (!confirm(msg)) return;
-    if (act === "pre") all[k] = { ts: +btn.dataset.ts, at: Date.now(), pre: true, bar };
+    if (act === "exit") { if (all[k]) all[k] = { ...asOrder(all[k]), exit: Date.now() }; }
+    else if (act === "pre") all[k] = { ts: +btn.dataset.ts, at: Date.now(), pre: true, bar };
     else if (act === "set") all[k] = { ts: +btn.dataset.ts, at: Date.now(), bar };
     else delete all[k];
     lsSet("orders", all); recompute(btn.dataset.id); render(); return;
@@ -735,12 +718,6 @@ function onAction(e) {
   const act = btn.dataset.act;
   if (act === "pline") { planLine.set(btn.dataset.id, lnOf(btn.dataset.b)); if (editing?.id === btn.dataset.id) editing = null; render(); return; }
   if (act === "cancel") { editing = null; render(); return; }
-  if (act === "copy" && editing) {          // 帶入同幣種其他週期（或預設）的設定，還要按確定才儲存
-    const src = btn.dataset.src, p = src === "__default" ? planDefault() : src === "__A" ? A_PLAN : planFor(editing.id, ...src.split("|").map((x, k) => k ? lnOf(x) : x)); if (!p) return;
-    const b = editing.base?.v, u = p.unit === "%" ? "%" : "pt";
-    const pair = v => u === "%" ? { "%": String(v), pt: b ? fmtPt(b * v / 100, editing.id) : "" } : { pt: String(v), "%": b ? fmtPct(v / b * 100) : "" };
-    Object.assign(editing, { unit: u, tp: pair(p.tp), sl: pair(p.sl) }); render(); return;
-  }
   if (act === "reset" && editing) {
     const plans = lsJSON("plans", {}); delete plans[planKey(editing.id, bar, editing.b)]; lsSet("plans", plans);
     recompute(editing.id); editing = null; render(); return;
@@ -756,15 +733,17 @@ function onAction(e) {
     const row = btn.closest("details.row"); row.open = false;
     row.scrollIntoView({ behavior: "smooth", block: "nearest" }); return;
   }
-  if (btn.dataset.m !== undefined) {
-    const g = btn.parentElement, all = lsJSON("planManual", {}), k = manualKey(g.dataset.id, +g.dataset.b);
-    if (btn.dataset.m) all[k] = { status: btn.dataset.m, ts: +g.dataset.ts }; else delete all[k];
-    lsSet("planManual", all); render();
-  }
 }
 $("list").addEventListener("click", e => {
   if (e.target.closest("[data-live]")) { e.stopPropagation(); return; }   // 點「行情 ›」直接前往，不展開卡片
   if (e.target.closest("summary [data-ord]")) e.preventDefault();         // 卡片收合時也能標示，不展開卡片
+  const go = e.target.closest("[data-goord]");                              // 點標題的「我的單」狀態：展開卡片、捲到那條線的掛單區
+  if (go) {
+    e.preventDefault(); const row = go.closest("details.row"); row.open = true;
+    const el = row.querySelector(`.ordrow [data-b="${go.dataset.goord}"]`)?.closest(".ordrow");
+    if (el) { setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "center" }), 50); el.classList.add("focus"); setTimeout(() => el.classList.remove("focus"), 2000); }
+    return;
+  }
   const sc = e.target.closest("[data-sc]");                                 // 點燈號：打開這條線的成績單，不展開卡片
   if (sc) { e.preventDefault(); SC.open({ d: true, inst: sc.dataset.sc, bar, b: +sc.dataset.b }); return; }
   const h = e.target.closest("[data-ht]");
