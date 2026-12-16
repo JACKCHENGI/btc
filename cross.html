@@ -455,6 +455,7 @@ const planTag = (id, x) => { const o = planOwn(id, bar, x); return !o ? "預設"
 const lineName2 = x => x === "A" ? "策略A" : `MA${x}`;
 const tabsOf = () => PLAN_TABS.filter(x => x !== "A" || showA());
 function editInput(e) {
+  if (editing) editing.dirty = true;
   if (editing && e.target.dataset.uu !== undefined) { editing.u = e.target.value; return; }
   const el = e.target, f = el.dataset.f, u = el.dataset.unit; if (!editing || !f || !u) return;
   editing[f][u] = el.value; editing.unit = u;
@@ -781,7 +782,7 @@ $("list").addEventListener("click", e => {
   const go = e.target.closest("[data-goord]");                              // 點標題的「我的單」狀態：展開卡片、捲到那條線的掛單區
   if (go) { e.preventDefault(); goOrd(go); return; }
   const sc = e.target.closest("[data-sc]");                                 // 點燈號：打開這條線的成績單，不展開卡片
-  if (sc) { e.preventDefault(); SC.open({ d: true, inst: sc.dataset.sc, bar, b: +sc.dataset.b }); return; }
+  if (sc) { e.preventDefault(); (EMBED && parent.XSC ? parent.XSC : SC).open({ d: true, inst: sc.dataset.sc, bar, b: +sc.dataset.b }); return; }
   const h = e.target.closest("[data-ht]");
   if (h) { histTab.set(h.dataset.id, h.dataset.ht); render(); return; }
   onAction(e);
@@ -820,15 +821,35 @@ $("notifyBtn").addEventListener("click", async () => {
 });
 $("moreBtn").addEventListener("click", () => { const m = $("more"), open = m.hidden; m.hidden = !open; $("moreBtn").setAttribute("aria-expanded", open); $("moreBtn").textContent = open ? "⚙ 設定 ▴" : "⚙ 設定 ▾"; });
 // 設定區每次打開頁面都是收合的；在設定區以外做其他操作（點卡片、切分頁、改週期…）就自動收回
-const closeMore = () => { if (!$("more").hidden) $("moreBtn").click(); };
-document.addEventListener("pointerdown", e => { if (!e.target.closest("#more, #moreBtn, .pp-mask")) closeMore(); });
+const closeMore = () => { if (!$("more").hidden) $("moreBtn").click(); if (editing?.id === "__default" && !editing.dirty) { editing = null; setTimeout(render, 50); } };
+// 等這次點擊做完（按鈕、展開卡片）再收，不會吃掉這一下
+document.addEventListener("click", e => {
+  if (!e.target.closest("#more, #moreBtn, .pp-mask")) closeMore();
+  // 止盈止損設定：點設定框以外的地方就收起來（已經改了數字還沒按確定的話先留著，免得白打）
+  if (editing && editing.id !== "__default" && !editing.dirty && !e.target.closest(".planbox, .pp-mask")) { editing = null; setTimeout(render, 50); }
+});
 ["bar", "sort"].forEach(k => $(k).addEventListener("focus", closeMore));
 syncNotifyBtn();
 $("list").addEventListener("toggle", e => {
-  const id = e.target.dataset?.id; if (!id) return;
-  e.target.open ? openRows.add(id) : openRows.delete(id);
+  const row = e.target, id = row.dataset?.id; if (!id) return;
+  if (row.open) {
+    openRows.add(id);
+    // 一次只展開一張：其他卡片自動收合（畫面維持在剛點開的這張）
+    const others = [...$("list").querySelectorAll("details.row[open]")].filter(r => r !== row);
+    if (others.length) {
+      const before = row.getBoundingClientRect().top;
+      others.forEach(r => { r.dataset.auto = "1"; r.open = false; openRows.delete(r.dataset.id); });
+      scrollBy(0, row.getBoundingClientRect().top - before);
+    }
+    if (editing && editing.id !== id && editing.id !== "__default") { editing = null; render(); }
+    return;
+  }
+  openRows.delete(id);
+  if (editing?.id === id) { editing = null; render(); }               // 收合卡片：止盈止損設定也收起來
+  if (row.dataset.auto) { delete row.dataset.auto; return; }
   // 在黏住的標題列按下收合時，把畫面拉回這張卡片
-  if (!e.target.open && e.target.getBoundingClientRect().top < 0) e.target.scrollIntoView({ block: "start" });
+  const at = EMBED && window.frameElement ? window.frameElement : row;   // 嵌在行情頁：拉回整個卡片框
+  if (at.getBoundingClientRect().top < 0) at.scrollIntoView({ block: "start" });
 }, true);
 
 // ================= 共用：交易對清單 =================
@@ -882,7 +903,7 @@ let focusId = null, flashId = null, flashUntil = 0;
   if (!listAll().includes(id)) { $("focusMiss").hidden = false; $("focusMiss").textContent = `${id.replace("-USDT-SWAP", " 永續").replace("-USDT", " 現貨")} 不在總覽清單裡，可在「⚙ 設定 → ✎ 編輯清單」加入。`; return; }
   tab = /-SWAP$/.test(id) ? "swap" : "spot"; store.set("xTab", tab);
   if (ordView !== "all") ordView = "all";                           // 篩選中可能看不到那張卡片（不記住）
-  openRows.add(id); focusId = flashId = id; flashUntil = Date.now() + 3000;
+  focusId = flashId = id; flashUntil = Date.now() + 3000;   // 捲到那張卡片、亮框，但不展開
 })();
 ["touchstart", "wheel", "keydown"].forEach(ev => addEventListener(ev, () => { focusId = null; }, { once: true, passive: true }));   // 使用者自己捲動了就不再拉回去
 
@@ -899,6 +920,8 @@ $("freq").addEventListener("change", e => { freq = +e.target.value; store.set("x
 // 在行情頁改了K 線顏色後回到這頁：重新套用顏色
 window.addEventListener("storage", e => { if (e.key === "maLines") render(); });
 window.addEventListener("pageshow", e => { if (e.persisted) render(); });
+// 離開這頁（到行情、回測…）：卡片全部收合、設定收起，回來時畫面是乾淨的
+window.addEventListener("pagehide", () => { openRows.clear(); editing = null; $("list").querySelectorAll("details.row[open]").forEach(r => { r.dataset.auto = "1"; r.open = false; }); if (!$("more").hidden) $("moreBtn").click(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
 
 // 嵌在行情頁：連結開在整個頁面、提醒交給行情頁顯示、高度跟著卡片、跳出視窗時蓋滿整個畫面
@@ -910,20 +933,18 @@ if (EMBED) {
   if (fr) {
     const fit = () => { if (!fr.classList.contains("xfull")) fr.style.height = main.offsetHeight + "px"; };
     new ResizeObserver(fit).observe(main);
-    // 跳出視窗（成績單等）開著時 html 有 pp-lock：卡片框暫時蓋滿整個畫面，關掉就恢復
-    new MutationObserver(() => { fr.classList.toggle("xfull", document.documentElement.classList.contains("pp-lock")); fit(); stick(); })
-      .observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    // 卡片展開後往下滑：標題列（幣種那一列）固定在畫面最上方，跟總覽一樣
-    const stick = () => {
-      const top = fr.classList.contains("xfull") ? 0 : fr.getBoundingClientRect().top;
-      document.querySelectorAll("details.row").forEach(r => {
-        const sm = r.querySelector(":scope > summary"); if (!sm) return;
-        const y = r.open && !fr.classList.contains("xfull") ? Math.max(0, Math.min(-(top + r.getBoundingClientRect().top), r.offsetHeight - sm.offsetHeight)) : 0;
-        sm.style.transform = y ? `translateY(${y}px)` : "";
-      });
-    };
-    parent.addEventListener("scroll", stick, { passive: true }); parent.addEventListener("resize", stick);
-    new MutationObserver(stick).observe($("list"), { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
+    // 其他跳出視窗開著時 html 有 pp-lock：卡片框暫時蓋滿整個畫面（原位置留空，關掉後畫面停在原處）
+    new MutationObserver(() => {
+      const on = document.documentElement.classList.contains("pp-lock"); if (on === fr.classList.contains("xfull")) return;
+      const y = -fr.getBoundingClientRect().top;
+      fr.parentElement.style.height = on ? fr.offsetHeight + "px" : "";
+      fr.classList.toggle("xfull", on);
+      if (on) scrollTo(0, Math.max(0, y)); else { scrollTo(0, 0); fit(); }
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    // 卡片展開時，標題列交給行情頁做成固定在畫面上方的那一列（行情頁自己的捲動，不會飄）
+    const head = () => { const r = document.querySelector("details.row[open] .rhead"); try { parent.xStickSet?.(r ? r.innerHTML : null); } catch {} };
+    new MutationObserver(head).observe($("list"), { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
+    window.xCollapse = () => { const r = document.querySelector("details.row[open]"); if (r) r.open = false; };
   }
 }
 render(); refreshAll(true).then(schedule);
