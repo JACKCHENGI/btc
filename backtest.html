@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="交叉取值">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>策略回測</title>
 <link rel="stylesheet" href="common.css?v=50">
 <style>
@@ -219,7 +226,7 @@
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </details>
 </main>
-<script src="common.js?v=77"></script>
+<script src="common.js?v=78"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -1000,7 +1007,8 @@ $("out").addEventListener("click", e => {
       Object.assign(cfg, { planMode: "custom", cTp: String(tp), cSl: String(sl) }); saveCfg(); renderForm(); return; }
     const run = last.runs.find(r => r.ctx), ln = run.ctx.strat === "A" ? "A" : cfg.lines[0], name = `${coin(run.inst)} ${last.bar} ${lineLab(ln)}`;
     if (!confirm(`把「${name}」在取值總覽的止盈止損存成：止盈 ${tp}%、止損 ${sl}%？\n（會取代原本的設定，取值總覽的止盈止損價和提醒都會改用這組）`)) return;
-    const plans = lsJSON("plans", {}), pk = planKey(run.inst, last.bar, ln); plans[pk] = { ...(plans[pk] || {}), tp, sl, unit: "%", src: "bt" }; lsSet("plans", plans);   // src＝回測存過來的（取值總覽標「推薦」），每單盈虧金額保留 alert(`已存成 ${name} 的止盈止損。`); return; }
+    const plans = lsJSON("plans", {}), pk = planKey(run.inst, last.bar, ln); plans[pk] = { ...(plans[pk] || {}), tp, sl, unit: "%", src: "bt" }; lsSet("plans", plans);   // src＝回測存過來的（取值總覽標「推薦」），每單盈虧金額保留
+    alert(`已存成 ${name} 的止盈止損。`); return; }
   else if (t.id === "scanStop") { stopFlag = true; return; }
   showResult();
 });
