@@ -81,6 +81,19 @@
   .xcard details summary { font-size:12px; }
   #xFrame { display:block; width:100%; height:64px; border:0; background:transparent; color-scheme:dark; }
   #xFrame.xfull { position:fixed; inset:0; height:100% !important; z-index:100; }
+  .xcard { background:none; border:0; padding:0; gap:8px; }
+  #xWrap { position:relative; }
+  /* 卡片展開往下滑時固定在上方的標題列（樣式同總覽卡片標題列） */
+  #xStick { position:sticky; top:0; height:0; z-index:20; }
+  #xStick .xsh { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 14px; background:#1e3a5f; border:1px solid var(--accent); border-bottom-width:2px; border-radius:14px 14px 0 0; box-shadow:0 4px 10px rgba(0,0,0,.45); cursor:pointer; }
+  #xStick .rname { display:flex; align-items:center; gap:6px; font-weight:700; font-size:16px; }
+  #xStick .rname small { font-weight:500; color:var(--muted); font-size:12px; margin-left:4px; }
+  #xStick .badge { font-size:11px; font-weight:700; color:#0d1117; background:var(--warn); border-radius:999px; padding:1px 7px; }
+  #xStick .badge.pre { background:transparent; color:var(--warn); border:1px solid var(--warn); }
+  #xStick .rright { display:flex; align-items:center; gap:8px; }
+  #xStick .rprice { font:600 15px var(--mono); font-variant-numeric:tabular-nums; }
+  #xStick .chev { font-size:12px; font-weight:700; color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:2px 9px; white-space:nowrap; }
+  #xStick .chev::before { content:"收合 ▴"; }
 </style>
 </head>
 <body>
@@ -115,7 +128,7 @@
   <section class="xcard" aria-label="交叉取值">
     <div class="xtop"><span class="xtitle">交叉取值</span><span class="xbar" id="xInst">--</span></div>
     <div id="xGrid" hidden></div><table id="xHist" hidden></table>
-    <iframe id="xFrame" title="交叉取值卡片"></iframe>
+    <div id="xWrap"><div id="xStick" hidden><div class="xsh"></div></div><iframe id="xFrame" title="交叉取值卡片"></iframe></div>
     <details>
       <summary>取值規則</summary>
       <div class="xrule">
@@ -679,6 +692,12 @@ renderMaList(); syncUI(); query();
 // 「取值總覽 ›」帶著目前的幣種與週期過去，總覽會捲到那張卡片
 document.querySelector(".golink").addEventListener("click", e => { e.currentTarget.href = `cross.html?inst=${encodeURIComponent(S.inst)}&bar=${encodeURIComponent(S.bar)}`; });
 // 交叉取值卡片：直接嵌入取值總覽的同一張卡片（掛單標示、止盈止損設定都一樣）
+window.XSC = SC;   // 卡片裡點成績單燈號：成績單開在這頁（不被卡片框限制）
+let xHead = null;
+window.xStickSet = html => { xHead = html; if (html) $("xStick").firstChild.innerHTML = html; xStickSync(); };
+function xStickSync() { const r = $("xWrap").getBoundingClientRect(); $("xStick").hidden = !xHead || r.top >= 0 || r.bottom < 120 || $("xFrame").classList.contains("xfull"); }
+addEventListener("scroll", xStickSync, { passive: true }); addEventListener("resize", xStickSync);
+$("xStick").addEventListener("click", () => { try { $("xFrame").contentWindow.xCollapse(); } catch {} xHead = null; xStickSync(); $("xWrap").scrollIntoView({ block: "start" }); });
 function syncXFrame() { const f = $("xFrame"); if (f.dataset.inst === S.inst) return; f.dataset.inst = S.inst; f.src = `cross.html?embed=${encodeURIComponent(S.inst)}`; }
 window.addEventListener("storage", e => { if (e.key === "xBar") { $("xFrame").dataset.inst = ""; syncXFrame(); } });
 syncXFrame();
