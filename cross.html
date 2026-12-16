@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="交叉取值">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>交叉取值總覽</title>
+<script>if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed");</script>
 <link rel="stylesheet" href="common.css?v=50">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
@@ -24,18 +25,21 @@
   .more { display:flex; flex-direction:column; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px; }
   .more[hidden] { display:none; }
   details.rule summary { color:var(--accent); cursor:pointer; font-size:13px; padding:4px 0; }
-  .hlinks { display:flex; gap:14px; }
-  .tools { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  header { align-items:center; }
+  .hlinks { display:flex; gap:8px; flex:none; }
+  .hlinks a.golink { font-size:14px; font-weight:700; white-space:nowrap; color:#0d1117; background:var(--accent); border-radius:999px; padding:6px 14px; text-decoration:none; }
+  .tools { display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:8px; }
   #sndBtn[aria-pressed="false"] { color:var(--muted); }
   #wakeBtn[aria-pressed="true"] { border-color:var(--warn); color:var(--warn); }
   .pl .pre { grid-column:2/4; font-size:12px; color:var(--warn); border:1px dashed var(--warn); border-radius:8px; padding:4px 8px; justify-self:start; }
   .pl .pre .prebtn { margin-left:8px; background:var(--warn); color:#0d1117; border:0; border-radius:6px; padding:2px 8px; font-size:12px; font-weight:700; }
   .badge.pre { background:transparent; color:var(--warn); border:1px solid var(--warn); margin-left:6px; }
   .pl .pre.wait { color:var(--muted); border-color:var(--line); }
-  .tools .btn { flex:1; padding-left:4px; padding-right:4px; white-space:nowrap; font-size:13px; }
+  .tools .btn { min-width:0; padding-left:4px; padding-right:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
   .controls label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); min-width:0; }
   .btn { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 12px; cursor:pointer; white-space:nowrap; }
   .btn.primary { background:var(--accent); border-color:var(--accent); color:#0d1117; font-weight:600; }
+  #notifyBtn { white-space:normal; }
   .status { font-size:12px; color:var(--muted); }
   .status.err { color:var(--down); }
 
@@ -201,13 +205,17 @@
   .mtabs button[aria-selected="true"] { color:var(--fg); border-bottom-color:var(--accent); font-weight:600; }
   .mtabs .n { font-size:12px; color:var(--muted); margin-left:4px; font-weight:400; }
   .mtabs .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--warn); margin-left:4px; vertical-align:2px; }
+  /* 嵌在行情頁裡（cross.html?embed=交易對）：只留那一張卡片 */
+  html.embed, html.embed body { background:transparent; }
+  html.embed main { padding:0; margin:0; max-width:none; gap:0; }
+  html.embed main > :not(.list), html.embed #notifyBtn, html.embed #more { display:none !important; }
 </style>
 </head>
 <body>
 <main>
   <header>
     <h1>交叉取值總覽</h1>
-    <span class="hlinks"><a href="backtest.html">📊 回測</a><a href="index.html">← 行情</a></span>
+    <span class="hlinks"><a class="golink" href="index.html">行情 ›</a><a class="golink" href="backtest.html">回測 ›</a></span>
   </header>
 
   <div class="controls">
@@ -278,8 +286,9 @@ const store = {
 };
 let bar = store.get("xBar", "2H"), sort = store.get("xSort", "recent"), tab = store.get("xTab", "swap");
 let freq = +store.get("xFreq", "10") || 10;
-const listAll = () => PP.getList();
-const listTab = () => listAll().filter(id => /-SWAP$/.test(id) === (tab === "swap"));
+const EMBED = new URLSearchParams(location.search).get("embed")?.toUpperCase() || null;   // 嵌在行情頁：只顯示這一個交易對
+const listAll = () => EMBED ? [EMBED] : PP.getList();
+const listTab = () => EMBED ? [EMBED] : listAll().filter(id => /-SWAP$/.test(id) === (tab === "swap"));
 // 每個週期各自保留結果：切回來時立刻顯示，背景再更新
 const byBar = new Map();
 const barMap = b => { if (!byBar.has(b)) byBar.set(b, new Map()); return byBar.get(b); };
@@ -551,7 +560,7 @@ function render() {
     const r = results.get(id), n = nameOf(id);
     const live = `<a class="golive" href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}" data-live>行情 ›</a>`;
     const head = (fresh, price) => `<div class="rhead"><span class="rname">${esc(n.coin)}<small>${n.kind}</small>${fresh ? '<span class="badge">新</span>' : ""}${hasPre(r) && r.bar === bar ? '<span class="badge pre">⏳ 預告</span>' : ""}</span>
-      ${r?.pending && r.bar === bar ? '<span class="refine">細算中</span>' : ""}<span class="rright"><span class="rprice">${price}</span>${live}<span class="chev" aria-hidden="true"></span></span></div>`;
+      ${r?.pending && r.bar === bar ? '<span class="refine">細算中</span>' : ""}<span class="rright"><span class="rprice">${price}</span>${EMBED ? "" : live}<span class="chev" aria-hidden="true"></span></span></div>`;
     if (!r || r.bar !== bar) return `<details class="row" data-id="${esc(id)}"><summary>${head(false, "讀取中…")}</summary></details>`;
     if (r.error) return `<details class="row"><summary>${head(false, "")}<div class="none err">讀取失敗：${esc(r.error)}</div></summary></details>`;
     const d = pxd(id, r.price), ln = curLine(id), plan = planFor(id, bar, ln), custom = !!plans[planKey(id, bar, ln)];
@@ -614,7 +623,7 @@ function render() {
         <table><tr><th>時間</th><th>線</th><th>取值</th><th style="text-align:right">結果</th></tr>
         ${hist.map(R => `<tr><td>${tw(R.e.ts)}</td><td>${R.pair} <span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span>${R.e.risk?.high ? ' <span class="risk hi" title="高風險訊號">⚠</span>' : ""}</td>
           <td class="num">${fmt(R.entry, d)}</td><td style="text-align:right">${statusChip(id, R)}</td></tr>`).join("")}</table>
-        <div class="rfoot"><a href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}">即時行情 ›</a><button data-act="collapse">收合 ▲</button></div>
+        <div class="rfoot">${EMBED ? "<span></span>" : `<a href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}">即時行情 ›</a>`}<button data-act="collapse">收合 ▲</button></div>
       </div>
     </details>`;
   }).join("") || `<div class="status">${ordView === "todo" ? "沒有已取值、還沒掛單的交易對。" : ordView === "ord" ? "還沒有標示已掛單的交易對。" : `「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「⚙ 設定 → ✎ 編輯清單」加入。`}</div>`;
@@ -828,7 +837,7 @@ fwdStarts();   // 第一次打開取值總覽就開始記錄
 // 前瞻紀錄：選了但不是目前畫面的週期，每 5 分鐘在背景讀一次（只記錄，不顯示、不提醒）
 let fwdBusy = false;
 async function fwdBackground() {
-  if (fwdBusy || document.hidden) return;
+  if (fwdBusy || document.hidden || EMBED) return;
   fwdBusy = true;
   try {
     for (const b of fwdBars()) {
@@ -889,6 +898,18 @@ window.addEventListener("storage", e => { if (e.key === "maLines") render(); });
 window.addEventListener("pageshow", e => { if (e.persisted) render(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
 
+// 嵌在行情頁：連結開在整個頁面、提醒交給行情頁顯示、高度跟著卡片、跳出視窗時蓋滿整個畫面
+if (EMBED) {
+  ordView = "all";
+  const base = document.createElement("base"); base.target = "_top"; document.head.append(base);
+  try { if (parent !== window && typeof parent.notify === "function") notify = (...a) => parent.notify(...a); } catch {}
+  const fr = window.frameElement, main = document.querySelector("main");
+  if (fr) {
+    const fit = () => { if (!fr.classList.contains("xfull")) fr.style.height = main.offsetHeight + "px"; };
+    new ResizeObserver(fit).observe(main);
+    new MutationObserver(() => { const on = !!document.querySelector(".pp-mask"); fr.classList.toggle("xfull", on); fit(); }).observe(document.body, { childList: true });
+  }
+}
 render(); refreshAll(true).then(schedule);
 </script>
 </body>
