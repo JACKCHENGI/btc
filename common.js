@@ -10,12 +10,16 @@ const digits = p => p >= 1000 ? 1 : p >= 10 ? 2 : p >= 1 ? 3 : p >= 0.01 ? 5 : 8
 let tickMap = (() => { try { return JSON.parse(localStorage.getItem("tickDec")); } catch { return null; } })();
 const pxd = (inst, v) => tickMap?.m?.[inst] ?? digits(v);
 async function loadTicks() {
-  if (tickMap?.m && Date.now() - tickMap.t < 864e5) return false;
+  if (tickMap?.m && tickMap.q && Date.now() - tickMap.t < 864e5) return false;
   try {
     const dec = s => { const t = String(s); if (/e-/i.test(t)) return +t.split(/e-/i)[1]; const i = t.indexOf("."); return i < 0 ? 0 : t.length - i - 1; };
     const lists = await Promise.all(["SPOT", "SWAP"].map(t => getJSON(`${OKX}/public/instruments?instType=${t}`)));
-    const m = {}; for (const x of lists.flat()) if (/-USDT(-SWAP)?$/.test(x.instId)) m[x.instId] = dec(x.tickSz);
-    tickMap = { t: Date.now(), m };
+    const m = {}, q = {};
+    for (const x of lists.flat()) if (/-USDT(-SWAP)?$/.test(x.instId)) {
+      m[x.instId] = dec(x.tickSz);
+      q[x.instId] = { ct: x.instType === "SWAP" ? +x.ctVal || 1 : 1, lot: +x.lotSz || 0, min: +x.minSz || 0 };   // 下單數量：合約 1 張＝ct 顆，數量要是 lot 的倍數、至少 min
+    }
+    tickMap = { t: Date.now(), m, q };
     try { localStorage.setItem("tickDec", JSON.stringify(tickMap)); } catch {}
     return true;
   } catch { return false; }
@@ -159,10 +163,22 @@ async function loadCross(inst, bar, fast = false) {
 // 設定（存在這支手機）：每個交易對可以自訂，沒設定就用預設（止盈 2.5%、止損 2.4%）
 // 2026-12-15 依 5 年滾動驗證統一（知識庫 R-012～R-014）：各幣個別挑的止盈止損在沒看過的年份沒有比較好；
 // 同一組套用全部幣時 2.5%／2.4%～2.5% 是最穩的平台（6 幣 2023～2026 每單約 +0.21%、四年都正）
-const PLAN_DEFAULT = { tp: 2.5, sl: 2.4, unit: "%" };
+// u：每單金額（USDT，整數）＝止盈時至少要賺的金額，用來換算下單數量；對應回測「依止盈止損比例」的 1 單位＝u × 止損幅度 ÷ 止盈幅度
+const PLAN_DEFAULT = { tp: 2.5, sl: 2.4, unit: "%", u: 10 };
 const lsJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const planDefault = () => ({ ...PLAN_DEFAULT, ...lsJSON("planDefault", {}) });
+const planU = p => Math.max(1, Math.round(+(p?.u ?? planDefault().u) || 10));
+// 下單數量（顆）：止盈至少賺 U（數量往上取到 OKX 的最小單位），回傳張數與止盈、止損時的盈虧（未扣手續費）
+function orderQty(inst, L, U) {
+  const q = tickMap?.q?.[inst], dTp = Math.abs(L.tp - L.entry), dSl = Math.abs(L.sl - L.entry);
+  if (!q || !q.lot || !(dTp > 0)) return null;
+  const step = q.ct * q.lot, sd = String(+step.toPrecision(12)).split(".")[1]?.length || 0;
+  let n = Math.ceil(U / dTp / step - 1e-9), atMin = false;
+  if (n * q.lot < q.min - 1e-12) { n = Math.ceil(q.min / q.lot - 1e-9); atMin = true; }
+  const coin = +(n * step).toFixed(sd);
+  return { coin, coinTxt: coin.toFixed(sd), swap: q.ct !== 1 || /-SWAP$/.test(inst), ct: +(coin / q.ct).toPrecision(12), tpU: coin * dTp, slU: coin * dSl, atMin, unit: U * dSl / dTp };
+}
 // 自訂止盈止損：每個幣種的每個週期各自一組，key＝幣種|週期；沒設定就用預設
 const PLAN_BARS = ["30m", "1H", "2H", "4H", "6H", "12H", "1D"];
 // 再細分到每條線：key＝幣種|週期|線（MA15、MA30 各自一組）
@@ -1258,7 +1274,7 @@ const BK = (() => {
   // ---- 同步（QR 碼／連結）：資料壓縮後放在網址 # 後面，不會傳到任何伺服器 ----
   const LOCAL = new Set(["xBar", "xSort", "xFreq", "xTab", "xOrdView", "inst", "bkEvery", "btTab", "syncParts", "fwdLog", "fwdStart", "fwdStarts", "fwdBars", "xMore", "notifyDismiss", "planV", "alertGrade", "scoreLocal", "fwdOrd"]);   // 前瞻紀錄太大，不放進 QR（備份檔有）   // 每台裝置自己的畫面偏好，不同步
   // 止盈止損跟預設一樣的不用帶（沒自訂、只是舊設定複製出來的），可以少很多資料；MA 線比對預設、策略 A 比對 1.5%／2%
-  const samePlan = (p, q) => +p.tp === +q.tp && +p.sl === +q.sl && (p.unit || "%") === (q.unit || "%");
+  const samePlan = (p, q) => +p.tp === +q.tp && +p.sl === +q.sl && (p.unit || "%") === (q.unit || "%") && (p.u == null || +p.u === +(q.u ?? planDefault().u));
   function slimPlans(d) {
     if (!d.plans) return;
     try {

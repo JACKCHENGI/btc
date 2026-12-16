@@ -219,7 +219,7 @@
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </details>
 </main>
-<script src="common.js?v=72"></script>
+<script src="common.js?v=73"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -355,7 +355,7 @@ function renderForm() {
   $("unitLabel").textContent = pm === "margin" ? "1 單位（USDT 保證金）" : pm === "risk" ? "1 單位（USDT，止損時虧的金額）" : "1 單位（USDT，每單盈虧金額）";
   $("levBox").hidden = pm !== "margin"; $("feeBox").hidden = pm === "bet";
   $("modeHint").textContent = pm === "bet" ? `進場 1 單位：止盈 ＋${u}、止損 －${u} USDT；進場 2 單位就是 ±${u * 2}。不看價格變動幅度，也不算手續費。`
-    : pm === "risk" ? `進場 1 單位：止損 －${u}、止盈 ＋${u}×（止盈幅度÷止損幅度）USDT。等於每單的部位大小剛好讓止損虧 ${u}；手續費依這個部位計算，另外扣。`
+    : pm === "risk" ? `進場 1 單位：止損 －${u}、止盈 ＋${u}×（止盈幅度÷止損幅度）USDT。等於每單的部位大小剛好讓止損虧 ${u}；手續費依這個部位計算，另外扣。取值總覽的「每單 U」是止盈至少賺的金額：例如預設每單 ${planU(planDefault())} U、止盈 ${planDefault().tp}%／止損 ${planDefault().sl}%，對應這裡的 1 單位 ≈ ${+(planU(planDefault()) * planDefault().sl / planDefault().tp).toFixed(2)} U。`
     : `進場 1 單位：保證金 ${u} USDT，部位＝保證金×槓桿；盈虧＝部位×價格變動－手續費，虧到保證金歸零算爆倉。`;
   $("feeHint").textContent = pm === "margin" ? "手續費以「部位＝保證金×槓桿」計算。OKX 永續一般帳戶：掛單（maker）0.02%、吃單（taker）0.05%；現貨約 0.08%／0.1%。"
     : "手續費以部位（＝1 單位÷止損幅度）計算。OKX 永續一般帳戶：掛單 0.02%、吃單 0.05%；現貨約 0.08%／0.1%。";
