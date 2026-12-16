@@ -818,8 +818,11 @@ $("notifyBtn").addEventListener("click", async () => {
   if (r === "denied") { lsSet("notifyDismiss", true); notify(["通知被瀏覽器封鎖，網頁開著時仍會震動並在下方顯示提醒。可到瀏覽器的網站設定重新允許。"]); }
   syncNotifyBtn();
 });
-$("moreBtn").addEventListener("click", () => { const m = $("more"), open = m.hidden; m.hidden = !open; $("moreBtn").setAttribute("aria-expanded", open); $("moreBtn").textContent = open ? "⚙ 設定 ▴" : "⚙ 設定 ▾"; lsSet("xMore", open); });
-if (lsJSON("xMore", false)) $("moreBtn").click();
+$("moreBtn").addEventListener("click", () => { const m = $("more"), open = m.hidden; m.hidden = !open; $("moreBtn").setAttribute("aria-expanded", open); $("moreBtn").textContent = open ? "⚙ 設定 ▴" : "⚙ 設定 ▾"; });
+// 設定區每次打開頁面都是收合的；在設定區以外做其他操作（點卡片、切分頁、改週期…）就自動收回
+const closeMore = () => { if (!$("more").hidden) $("moreBtn").click(); };
+document.addEventListener("pointerdown", e => { if (!e.target.closest("#more, #moreBtn, .pp-mask")) closeMore(); });
+["bar", "sort"].forEach(k => $(k).addEventListener("focus", closeMore));
 syncNotifyBtn();
 $("list").addEventListener("toggle", e => {
   const id = e.target.dataset?.id; if (!id) return;
@@ -907,7 +910,20 @@ if (EMBED) {
   if (fr) {
     const fit = () => { if (!fr.classList.contains("xfull")) fr.style.height = main.offsetHeight + "px"; };
     new ResizeObserver(fit).observe(main);
-    new MutationObserver(() => { const on = !!document.querySelector(".pp-mask"); fr.classList.toggle("xfull", on); fit(); }).observe(document.body, { childList: true });
+    // 跳出視窗（成績單等）開著時 html 有 pp-lock：卡片框暫時蓋滿整個畫面，關掉就恢復
+    new MutationObserver(() => { fr.classList.toggle("xfull", document.documentElement.classList.contains("pp-lock")); fit(); stick(); })
+      .observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    // 卡片展開後往下滑：標題列（幣種那一列）固定在畫面最上方，跟總覽一樣
+    const stick = () => {
+      const top = fr.classList.contains("xfull") ? 0 : fr.getBoundingClientRect().top;
+      document.querySelectorAll("details.row").forEach(r => {
+        const sm = r.querySelector(":scope > summary"); if (!sm) return;
+        const y = r.open && !fr.classList.contains("xfull") ? Math.max(0, Math.min(-(top + r.getBoundingClientRect().top), r.offsetHeight - sm.offsetHeight)) : 0;
+        sm.style.transform = y ? `translateY(${y}px)` : "";
+      });
+    };
+    parent.addEventListener("scroll", stick, { passive: true }); parent.addEventListener("resize", stick);
+    new MutationObserver(stick).observe($("list"), { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
   }
 }
 render(); refreshAll(true).then(schedule);
