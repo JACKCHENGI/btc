@@ -90,6 +90,7 @@
   .oinfo.est { border-style:dashed; border-color:var(--warn); background:none; }
   .oinfo .ohd, .oinfo .ofoot { grid-column:1/5; font-size:11px; color:var(--muted); }
   .oinfo .ohd { font-weight:700; color:var(--fg); margin-bottom:2px; }
+  .oinfo .ohd small { display:block; font-weight:400; color:var(--muted); }
   .oinfo .ofoot b { font-family:var(--mono); }
   .oinfo .ol { color:var(--muted); white-space:nowrap; }
   .oinfo .oh { font-size:10px; color:var(--muted); text-align:right; }
@@ -132,11 +133,6 @@
   .dtext b { color:var(--fg); font-family:inherit; }
   .ebtns button { flex:1; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); font-size:13px; cursor:pointer; }
   .ebtns .ok { background:var(--accent); border-color:var(--accent); color:#0d1117; font-weight:700; }
-  .lv3 { display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; }
-  .lv3 div { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 8px; min-width:0; }
-  .lv3 small { display:block; font-size:10px; color:var(--muted); }
-  .lv3 b { font: 700 13px var(--mono); font-variant-numeric:tabular-nums; }
-  .lv3 em { display:block; font-style:normal; font-size:10px; color:var(--muted); font-variant-numeric:tabular-nums; }
   .pbar { position:relative; height:6px; border-radius:3px; background:linear-gradient(90deg, var(--down), var(--line) 50%, var(--up)); margin:18px 2px 4px; }
   .pbar.short { background:linear-gradient(90deg, var(--up), var(--line) 50%, var(--down)); }
   .pbar i { position:absolute; top:-5px; width:3px; height:16px; background:var(--fg); border-radius:2px; transform:translateX(-50%); }
@@ -268,7 +264,7 @@
   </details>
 </main>
 
-<script src="common.js?v=76"></script>
+<script src="common.js?v=77"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -386,13 +382,6 @@ function renderTabs() {
     el.innerHTML = `${t === "spot" ? "現貨" : "永續合約"}<span class="n">${ids.length}</span>${ids.some(fresh) ? '<span class="dot" aria-label="有新取值"></span>' : ""}`;
   }
 }
-// 止盈止損的說明文字：% 模式顯示價差，價差模式顯示 %
-const planText = plan => plan.unit === "%" ? `＋${plan.tp}%　－${plan.sl}%` : `＋${plan.tp}　－${plan.sl}（價差）`;
-function altText(R, side, d) {
-  const diff = Math.abs((side === "tp" ? R.tp : R.sl) - R.entry), pct = diff / R.entry * 100;
-  const sign = side === "tp" ? "＋" : "－";
-  return planFor(R.inst, bar, R.b).unit === "%" ? `${sign}${fmt(diff, d)}` : `${sign}${pct.toFixed(2)}%`;
-}
 // 換算基準：這條線這一輪的取值；沒有就用另一條線、再沒有就用最新價
 function editBase(id, b) {
   const r = results.get(id); if (!r) return null;
@@ -428,11 +417,13 @@ function editForm(id, isDefault) {
 }
 // 下單數量：照止盈、止損與每單金額換算成顆數（止盈至少賺每單金額），方便到交易所輸入
 // 卡片收合也看得到的掛單資訊：掛單價、數量（顆）、止盈、止損——照著到交易所輸入
-function oinfo(id, L, plan, d, est) {
+// 取值的說明：黃金交叉取值 12/16 12:00
+const crossTxt = R => `${R.long ? "黃金交叉" : "死亡交叉"}取值 ${tw(R.e.ts)}`;
+function oinfo(id, L, plan, d, est, sub) {
   const U = planU(plan), Q = orderQty(id, L, U), sym = esc(id.split("-")[0]);
   const row = (name, v, cls) => { const x = v - L.entry, sg = x >= 0 ? "＋" : "－";
     return `<span class="ol">${name}</span><b class="${cls}">${fmt(v, d)}</b><b class="od ${cls}">${sg}${fmt(Math.abs(x), d)}</b><b class="op ${cls}">${sg}${Math.abs(x / L.entry * 100).toFixed(2)}%</b>`; };
-  return `<div class="oinfo${est ? " est" : ""}"><div class="ohd">${est ? "⏳ 預估掛單（收盤前價格還會變）" : "📋 掛單資訊"}・${L.long ? "做多" : "做空"}・每單盈虧 ${U} U</div>
+  return `<div class="oinfo${est ? " est" : ""}"><div class="ohd">${est ? "⏳ 預估掛單（收盤前價格還會變）" : "📋 掛單資訊"}${est ? `・${L.long ? "做多" : "做空"}` : ""}・每單盈虧 ${U} U${sub ? `<small>${esc(sub)}</small>` : ""}</div>
     <span class="ol">掛單價</span><b>${fmt(L.entry, d)}</b><span class="oh">價差</span><span class="oh">%</span>
     ${row("止盈", L.tp, "up")}
     ${row("止損", L.sl, "down")}
@@ -570,7 +561,7 @@ function render() {
       const os = orderState(id, p), pre = preLine(id, p, r.preview?.[p.b], d);
       const live = ["wait", "profit", "loss"].includes(R.status) && !isDone(id, R);   // 還沒結束的單：直接顯示掛單資訊；結束的單只留一行
       return `<div class="pl${live ? "" : " ended"}">${mtag(p)}<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}${isDone(id, R) ? (os?.live || os?.need ? "" : NEXT) : riskChip(R)}</span>
-        ${live ? `<span class="m">${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)}${R.status === "wait" ? "" : "・價格已碰過取值價"}</span>${oinfo(id, R, planFor(id, bar, p.b), d)}` : ""}${os ? `<button class="ord ${os.cls}" data-goord="${p.b}">${os.text}</button>` : ""}${(!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 我已掛這一單</em></button>` : ""}${pre}</div>`;
+        ${live ? `<span class="m">${crossTxt(R)}${R.status === "wait" ? "" : "・價格已碰過取值價"}</span>${oinfo(id, R, planFor(id, bar, p.b), d)}` : ""}${os ? `<button class="ord ${os.cls}" data-goord="${p.b}">${os.text}</button>` : ""}${(!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 我已掛這一單</em></button>` : ""}${pre}</div>`;
     }).join("");
     const A = showA() ? r.A : null, aTag = `<span class="mtag atag">策略A</span>`;
     const aLine = !showA() ? "" : !A ? `<div class="pl">${aTag}<span class="none">讀不到日線或成交量</span></div>`
@@ -592,10 +583,7 @@ function render() {
                  : R.entryAt ? `${tw(R.entryAt.ts)}${R.entryAt.inN ? "（交叉當根）" : ""} 進場，持倉中（追蹤到止盈或止損為止）` : R.voidAt ? `${tw(R.voidAt)} K 線越過 MA90，作廢` : "還沒碰到取值價";
       return `<div class="box pbox" style="border-left-color:${esc(colorOf(p.b))}">
         <h3><span style="display:flex;gap:6px;align-items:center">${mtag(p)}${dir(R)}</span>${statusChip(id, R)}</h3>
-        <div class="lv3"><div><small>進場（取值）</small><b>${fmt(R.entry, d)}</b><em>${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)}</em></div>
-          <div><small>止盈</small><b class="up">${fmt(R.tp, d)}</b><em>${altText(R, "tp", d)}</em></div>
-          <div><small>止損</small><b class="down">${fmt(R.sl, d)}</b><em>${altText(R, "sl", d)}</em></div></div>
-        ${oinfo(id, R, planFor(id, bar, p.b), d)}
+        ${oinfo(id, R, planFor(id, bar, p.b), d, false, crossTxt(R))}
         <div class="pbar${R.long ? "" : " short"}"><i style="left:${pos}%"></i><span style="left:${Math.max(12, Math.min(88, pos))}%">現價 ${fmt(r.price, d)}</span></div>
         <div class="stat">${when}</div>
         ${riskBox(R, isDone(id, R))}
@@ -674,9 +662,7 @@ function aDetail(id, A, price, d) {
     const when = R.result ? `${R.result.type === "tp" ? "止盈" : "止損"}於 ${tw(R.result.ts)}${R.result.same ? "（同一根 K 棒分不出先後，保守算止損）" : ""}`
       : R.entryAt ? `${tw(R.entryAt.ts)} 開盤進場，持倉中` : "下一根 K 棒開盤進場";
     return `<h3><span style="display:flex;gap:6px;align-items:center"><span class="mtag atag">策略A</span><span class="dir ${R.long ? "long" : "short"}">${R.long ? "做多" : "做空"}</span></span>${statusChip(id, R)}</h3>
-      <div class="lv3"><div><small>進場（市價）</small><b>${fmt(R.entry, d)}</b><em>${R.long ? "突破" : "跌破"} ${tw(R.e.ts)}</em></div>
-        <div><small>止盈 ${planUnit(A.plan, "tp")}</small><b class="up">${fmt(R.tp, d)}</b></div><div><small>止損 ${planUnit(A.plan, "sl")}</small><b class="down">${fmt(R.sl, d)}</b></div></div>
-      ${oinfo(id, R, A.plan, d)}
+      ${oinfo(id, R, A.plan, d, false, `${R.long ? "突破" : "跌破"} ${tw(R.e.ts)}・下一根開盤市價進場`)}
       <div class="pbar${R.long ? "" : " short"}"><i style="left:${pos}%"></i><span style="left:${Math.max(12, Math.min(88, pos))}%">現價 ${fmt(price, d)}</span></div>
       <div class="stat">${when}</div>`; })() : `<h3><span class="mtag atag">策略A</span></h3>`;
   return `<div class="box pbox" style="border-left-color:#f0b429">${top}
@@ -734,7 +720,7 @@ function onAction(e) {
     const head = `${id.split("-")[0]}${/-SWAP$/.test(id) ? " 永續" : ""} ${bar} MA${b}`;
     const os = all[k] && p ? orderState(id, p) : null, d = pxd(id, r?.price);
     const what = ts => { const R = p?.rounds?.find(x => x.e.ts === ts), pv = r?.preview?.[b];
-      if (R) return `${R.long ? "黃金" : "死亡"} ${tw(R.e.ts)}・${R.long ? "做多" : "做空"} 取值 ${fmt(R.entry, d)}（盈 ${fmt(R.tp, d)}・損 ${fmt(R.sl, d)}）`;
+      if (R) return `${crossTxt(R)}・${R.long ? "做多" : "做空"} 取值 ${fmt(R.entry, d)}（盈 ${fmt(R.tp, d)}・損 ${fmt(R.sl, d)}）`;
       if (pv && pv.ts === ts) return `預告取值 約 ${fmt(pv.value, d)}・${pv.golden ? "做多" : "做空"}（${pv.close} 收盤確認）`;
       return ""; };
     let msg;
