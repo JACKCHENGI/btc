@@ -79,6 +79,8 @@
   .btns { display:flex; gap:8px; flex-wrap:wrap; }
   .btn { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 12px; cursor:pointer; }
   .xcard details summary { font-size:12px; }
+  #xFrame { display:block; width:100%; height:64px; border:0; background:transparent; color-scheme:dark; }
+  #xFrame.xfull { position:fixed; inset:0; height:100% !important; z-index:100; }
 </style>
 </head>
 <body>
@@ -112,10 +114,10 @@
 
   <section class="xcard" aria-label="交叉取值">
     <div class="xtop"><span class="xtitle">交叉取值</span><span class="xbar" id="xInst">--</span></div>
-    <div id="xGrid"><div class="xmeta">讀取中…</div></div>
+    <div id="xGrid" hidden></div><table id="xHist" hidden></table>
+    <iframe id="xFrame" title="交叉取值卡片"></iframe>
     <details>
-      <summary>交叉紀錄與規則</summary>
-      <table class="xhist" id="xHist"></table>
+      <summary>取值規則</summary>
       <div class="xrule">
         用最新價、已收盤 K 棒計算，取交叉後第一根 K 棒的長 K 線值：<br>
         ① MA90 在兩條線之上，且黃金交叉（長線 &lt; 短線）　② MA90 在兩條線之下，且死亡交叉（長線 &gt; 短線）。<br>
@@ -646,7 +648,7 @@ function syncUI() {
 }
 let lastXInst = null;
 function save() {
-  if (lastXInst !== null && lastXInst !== S.inst) setTimeout(() => XC.refresh());
+  if (lastXInst !== null && lastXInst !== S.inst) setTimeout(() => { XC.refresh(); syncXFrame(); });
   lastXInst = S.inst;
   store.set("maTool", S); store.set("maLines", S.mas);
   try { localStorage.setItem("inst", S.inst); } catch {}
@@ -676,6 +678,10 @@ centerSel = S.timeMode === "at";
 renderMaList(); syncUI(); query();
 // 「取值總覽 ›」帶著目前的幣種與週期過去，總覽會捲到那張卡片
 document.querySelector(".golink").addEventListener("click", e => { e.currentTarget.href = `cross.html?inst=${encodeURIComponent(S.inst)}&bar=${encodeURIComponent(S.bar)}`; });
+// 交叉取值卡片：直接嵌入取值總覽的同一張卡片（掛單標示、止盈止損設定都一樣）
+function syncXFrame() { const f = $("xFrame"); if (f.dataset.inst === S.inst) return; f.dataset.inst = S.inst; f.src = `cross.html?embed=${encodeURIComponent(S.inst)}`; }
+window.addEventListener("storage", e => { if (e.key === "xBar") { $("xFrame").dataset.inst = ""; syncXFrame(); } });
+syncXFrame();
 XC.init({ getInst: () => S.inst, onUpdate: () => { renderStep(); drawChart(); }, onPick: jumpTo });
 window.addEventListener("resize", drawChart);
 BK.init();
