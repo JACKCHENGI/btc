@@ -6,6 +6,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="交叉取值">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>交叉取值總覽</title>
 <link rel="stylesheet" href="common.css?v=50">
 <style>
@@ -235,6 +240,7 @@
     <button type="button" class="btn" id="sndBtn" aria-pressed="true">🔊 提示音：開</button>
     <button type="button" class="btn" id="aBtn" aria-pressed="false">📈 策略A：隱藏</button>
     <button type="button" class="btn" id="riskSndBtn">⚠ 高風險提醒：低音</button>
+    <button type="button" class="btn" id="installBtn" hidden>📲 安裝到手機桌面</button>
     <button type="button" class="btn" id="fwdBtn">📒 前瞻紀錄</button>
     <button type="button" class="btn" id="scBtn">📋 策略成績單</button>
   </div>
@@ -264,7 +270,7 @@
   </details>
 </main>
 
-<script src="common.js?v=77"></script>
+<script src="common.js?v=78"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
