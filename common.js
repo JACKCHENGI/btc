@@ -169,15 +169,18 @@ const lsJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const planDefault = () => ({ ...PLAN_DEFAULT, ...lsJSON("planDefault", {}) });
 const planU = p => Math.max(1, Math.round(+(p?.u ?? planDefault().u) || 10));
-// 下單數量（顆）：止盈至少賺 U（數量往上取到 OKX 的最小單位），回傳張數與止盈、止損時的盈虧（未扣手續費）
+// 下單數量（顆）：扣掉手續費後止盈至少淨賺 U（數量往上取到 OKX 的最小單位），回傳張數與止盈淨賺、止損淨虧
+// 費用跟回測預設一樣：掛單進場 0.02%、止盈 0.02%、止損 0.05%＋滑價 0.03%（都以成交金額計）
+const ORD_FEE = { in: 0.02, tp: 0.02, sl: 0.05, slip: 0.03 };
 function orderQty(inst, L, U) {
   const q = tickMap?.q?.[inst], dTp = Math.abs(L.tp - L.entry), dSl = Math.abs(L.sl - L.entry);
-  if (!q || !q.lot || !(dTp > 0)) return null;
+  const tpNet = dTp - (ORD_FEE.in * L.entry + ORD_FEE.tp * L.tp) / 100, slNet = dSl + (ORD_FEE.in * L.entry + (ORD_FEE.sl + ORD_FEE.slip) * L.sl) / 100;   // 每顆
+  if (!q || !q.lot || !(tpNet > 0)) return null;
   const step = q.ct * q.lot, sd = String(+step.toPrecision(12)).split(".")[1]?.length || 0;
-  let n = Math.ceil(U / dTp / step - 1e-9), atMin = false;
+  let n = Math.ceil(U / tpNet / step - 1e-9), atMin = false;
   if (n * q.lot < q.min - 1e-12) { n = Math.ceil(q.min / q.lot - 1e-9); atMin = true; }
   const coin = +(n * step).toFixed(sd);
-  return { coin, coinTxt: coin.toFixed(sd), swap: q.ct !== 1 || /-SWAP$/.test(inst), ct: +(coin / q.ct).toPrecision(12), tpU: coin * dTp, slU: coin * dSl, atMin, unit: U * dSl / dTp };
+  return { coin, coinTxt: coin.toFixed(sd), swap: q.ct !== 1 || /-SWAP$/.test(inst), ct: +(coin / q.ct).toPrecision(12), tpU: coin * tpNet, slU: coin * slNet, atMin, unit: coin * dSl };
 }
 // 自訂止盈止損：每個幣種的每個週期各自一組，key＝幣種|週期；沒設定就用預設
 const PLAN_BARS = ["30m", "1H", "2H", "4H", "6H", "12H", "1D"];
