@@ -93,6 +93,7 @@
   #xStick .rright { display:flex; align-items:center; gap:8px; }
   #xStick .rprice { font:600 15px var(--mono); font-variant-numeric:tabular-nums; }
   #xStick .chev { font-size:12px; font-weight:700; color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:2px 9px; white-space:nowrap; }
+  #xStick .rprice.sm { font-size:12px; }
   #xStick .chev::before { content:"收合 ▴"; }
 </style>
 </head>
@@ -128,7 +129,7 @@
   <section class="xcard" aria-label="交叉取值">
     <div class="xtop"><span class="xtitle">交叉取值</span><span class="xbar" id="xInst">--</span></div>
     <div id="xGrid" hidden></div><table id="xHist" hidden></table>
-    <div id="xWrap"><div id="xStick" hidden><div class="xsh"></div></div><iframe id="xFrame" title="交叉取值卡片"></iframe></div>
+    <div id="xWrap"><div id="xStick" hidden><div class="xsh"></div></div><iframe id="xFrame" title="交叉取值卡片" scrolling="no"></iframe></div>
     <details>
       <summary>取值規則</summary>
       <div class="xrule">
