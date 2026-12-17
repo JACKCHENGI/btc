@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>交叉取值總覽</title>
 <script>if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed");</script>
-<link rel="stylesheet" href="common.css?v=50">
+<link rel="stylesheet" href="common.css?v=51">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -209,6 +209,13 @@
   html.embed, html.embed body { background:transparent; }
   html.embed main { padding:0; margin:0; max-width:none; gap:0; }
   html.embed main > :not(.list), html.embed #notifyBtn, html.embed #more { display:none !important; }
+  .htab td, .htab th { padding-left:3px; padding-right:3px; }
+  .htab .tpsl { font-size:11px; line-height:1.3; }
+  .htab .hpct { background:none; border:1px solid var(--line); border-radius:6px; color:var(--accent); font-size:11px; padding:1px 5px; white-space:nowrap; cursor:pointer; }
+  .htab .tw2 { font-size:12px; line-height:1.25; white-space:nowrap; }
+  .htab .risk.hi { font-size:10px; padding:0 4px; }
+  .htab td:last-child .chip, .htab td:last-child span { white-space:nowrap; }
+  .htab .tpsl span { display:block; }
 </style>
 </head>
 <body>
@@ -278,7 +285,7 @@
   </details>
 </main>
 
-<script src="common.js?v=78"></script>
+<script src="common.js?v=80"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -577,7 +584,7 @@ function render() {
       const os = orderState(id, p), pre = preLine(id, p, r.preview?.[p.b], d);
       const live = ["wait", "profit", "loss"].includes(R.status) && !isDone(id, R);   // 還沒結束的單：直接顯示掛單資訊；結束的單只留一行
       return `<div class="pl${live ? "" : " ended"}">${mtag(p)}<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}${isDone(id, R) ? (os?.live || os?.need ? "" : NEXT) : riskChip(R)}</span>
-        ${live ? `<span class="m">${crossTxt(R)}${R.status === "wait" ? "" : "・價格已碰過取值價"}</span>${oinfo(id, R, planFor(id, bar, p.b), d)}` : ""}${os ? `<button class="ord ${os.cls}" data-goord="${p.b}">${os.text}</button>` : ""}${(!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 我已掛這一單</em></button>` : ""}${pre}</div>`;
+        ${live ? `<span class="m">${crossTxt(R)}${R.status === "wait" ? "" : "・價格已碰過取值價"}</span>${oinfo(id, R, R.plan || planFor(id, bar, p.b), d)}` : ""}${os ? `<button class="ord ${os.cls}" data-goord="${p.b}">${os.text}</button>` : ""}${(!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${R.e.ts}">${todoText(p)}<em>＋ 我已掛這一單</em></button>` : ""}${pre}</div>`;
     }).join("");
     const A = showA() ? r.A : null, aTag = `<span class="mtag atag">策略A</span>`;
     const aLine = !showA() ? "" : !A ? `<div class="pl">${aTag}<span class="none">讀不到日線或成交量</span></div>`
@@ -599,7 +606,7 @@ function render() {
                  : R.entryAt ? `${tw(R.entryAt.ts)}${R.entryAt.inN ? "（交叉當根）" : ""} 進場，持倉中（追蹤到止盈或止損為止）` : R.voidAt ? `${tw(R.voidAt)} K 線越過 MA90，作廢` : "還沒碰到取值價";
       return `<div class="box pbox" style="border-left-color:${esc(colorOf(p.b))}">
         <h3><span style="display:flex;gap:6px;align-items:center">${mtag(p)}${dir(R)}</span>${statusChip(id, R)}</h3>
-        ${oinfo(id, R, planFor(id, bar, p.b), d, false, crossTxt(R))}
+        ${oinfo(id, R, R.plan || planFor(id, bar, p.b), d, false, crossTxt(R))}
         <div class="pbar${R.long ? "" : " short"}"><i style="left:${pos}%"></i><span style="left:${Math.max(12, Math.min(88, pos))}%">現價 ${fmt(r.price, d)}</span></div>
         <div class="stat">${when}</div>
         ${riskBox(R, isDone(id, R))}
@@ -621,9 +628,11 @@ function render() {
             <div class="saved" data-saved></div></div>
         </div>
         ${htabs}
-        <table><tr><th>時間</th><th>線</th><th>取值</th><th style="text-align:right">結果</th></tr>
-        ${hist.map(R => `<tr><td>${tw(R.e.ts)}</td><td>${R.pair} <span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span>${R.e.risk?.high ? ' <span class="risk hi" title="高風險訊號">⚠</span>' : ""}</td>
-          <td class="num">${fmt(R.entry, d)}</td><td style="text-align:right">${statusChip(id, R)}</td></tr>`).join("")}</table>
+        <table class="htab"><tr><th>時間</th><th>線</th><th>取值</th><th><button class="hpct" data-act="hpct">${lsJSON("histPct", false) ? "止盈／損 %" : "止盈／損"} ⇄</button></th><th style="text-align:right">結果</th></tr>
+        ${hist.map(R => `<tr><td class="tw2">${tw(R.e.ts).replace(" ", "<br>")}</td><td>${R.pair} <span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span>${R.e.risk?.high ? ' <span class="risk hi" title="高風險訊號">⚠</span>' : ""}</td>
+          <td class="num">${fmt(R.entry, d)}</td><td class="num tpsl">${lsJSON("histPct", false)
+            ? `<span class="up">＋${(Math.abs(R.tp - R.entry) / R.entry * 100).toFixed(2)}%</span><span class="down">－${(Math.abs(R.sl - R.entry) / R.entry * 100).toFixed(2)}%</span>`
+            : `<span class="up">${fmt(R.tp, d)}</span><span class="down">${fmt(R.sl, d)}</span>`}</td><td style="text-align:right">${statusChip(id, R)}</td></tr>`).join("")}</table>
         <div class="rfoot">${EMBED ? "<span></span>" : `<a href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}">即時行情 ›</a>`}<button data-act="collapse">收合 ▲</button></div>
       </div>
     </details>`;
@@ -746,8 +755,8 @@ function onAction(e) {
       if (os && os.cls !== "done") msg += `\n\n⚠ 原本的標示會被取代：\n${os.text}${os.need ? "\n（請確認舊單已經撤掉）" : ""}`;
     } else msg = `${head}\n${os ? os.text : what(+btn.dataset.ts)}\n\n要清除這個標示嗎？\n（只清除網頁上的記號，不會撤掉你在交易所的單）${os?.live ? "\n\n⚠ 你的單還在等待成交或持倉中，清除後網頁就不再追蹤它。" : ""}`;
     if (!confirm(msg)) return;
+    if (act === "set" || act === "pre") { fwdMarkOrd(id, bar, b, +btn.dataset.ts); planSnapSet(id, bar, b, +btn.dataset.ts, true); }   // 前瞻紀錄記下「這一單有下單」；止盈止損固定成現在的設定
     if (act === "exit") { if (all[k]) all[k] = { ...asOrder(all[k]), exit: Date.now() }; }
-    if (act === "set" || act === "pre") fwdMarkOrd(id, bar, b, +btn.dataset.ts);   // 前瞻紀錄記下「這一單有下單」
     else if (act === "pre") all[k] = { ts: +btn.dataset.ts, at: Date.now(), pre: true, bar };
     else if (act === "set") all[k] = { ts: +btn.dataset.ts, at: Date.now(), bar };
     else delete all[k];
@@ -757,6 +766,7 @@ function onAction(e) {
   const act = btn.dataset.act;
   if (act === "pline") { planLine.set(btn.dataset.id, lnOf(btn.dataset.b)); if (editing?.id === btn.dataset.id) startEdit(btn.dataset.id, btn.dataset.b); else render(); return; }
   if (act === "cancel") { editing = null; render(); return; }
+  if (act === "hpct") { lsSet("histPct", !lsJSON("histPct", false)); render(); return; }   // 紀錄表：止盈止損看價格或 %
   if (act === "reset" && editing) {
     const plans = lsJSON("plans", {}); delete plans[planKey(editing.id, bar, editing.b)]; lsSet("plans", plans);
     recompute(editing.id); editing = null; render(); return;
@@ -765,6 +775,8 @@ function onAction(e) {
     const u = editing.unit, tp = parseFloat(editing.tp[u]), sl = parseFloat(editing.sl[u]);
     if (!(tp > 0) || !(sl > 0)) { notify(["請輸入大於 0 的數字"]); return; }
     const uS = String(editing.u ?? "").trim(); if (!/^\d+$/.test(uS) || +uS < 1) { notify(["每單金額請輸入 1 以上的整數（USDT）"]); return; }
+    const bv = editing.base?.v, pct = v => u === "%" ? v : bv ? v / bv * 100 : null;   // 價差：用取值價換成 % 檢查
+    const warn = planRangeWarn(pct(tp), pct(sl)); if (warn && !confirm(warn)) return;
     if (editing.id === "__default") { lsSet("planDefault", { tp, sl, unit: "%", u: +uS }); recomputeAll(); }
     else { const plans = lsJSON("plans", {}); plans[planKey(editing.id, bar, editing.b)] = { tp, sl, unit: editing.unit, u: +uS }; lsSet("plans", plans); recompute(editing.id); }
     editing = null; render(); return;

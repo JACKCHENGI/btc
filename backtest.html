@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="交叉取值">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>策略回測</title>
-<link rel="stylesheet" href="common.css?v=50">
+<link rel="stylesheet" href="common.css?v=51">
 <style>
   /* 策略回測：用跟「交叉取值總覽」同一套取值與止盈止損規則，回頭跑過去的 K 棒，再依押注規則算盈虧 */
   .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
@@ -228,7 +228,7 @@
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </details>
 </main>
-<script src="common.js?v=78"></script>
+<script src="common.js?v=80"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -865,6 +865,7 @@ function scanHtml(R, cls) {
 async function runScan() {
   const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.4,2.5");
   if (!tps.length || !sls.length) return alert("請輸入止盈、止損的百分比");
+  { const w = planRangeWarn(Math.min(...tps) < PLAN_MIN ? Math.min(...tps) : Math.max(...tps), Math.min(...sls) < PLAN_MIN ? Math.min(...sls) : Math.max(...sls)); if (w && !confirm(w.replace("確定要用這個數字嗎？", "清單裡有超出範圍的數字，確定要照跑嗎？"))) return; }
   const ok = last.runs.filter(r => r.ctx), total = tps.length * sls.length * ok.length; let k = 0;
   stopFlag = false; $("scanGo").disabled = true; $("scanStop").hidden = false;
   const prog = t => { const el = $("scanProg"); if (el) el.textContent = t; };
@@ -957,6 +958,7 @@ function multiHtml(cls, tps, sls, curPlan) {
 async function runMulti() {
   const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.4,2.5"), sel = multiSel();
   if (!tps.length || !sls.length) return alert("請輸入止盈、止損的百分比");
+  { const w = planRangeWarn(Math.min(...tps) < PLAN_MIN ? Math.min(...tps) : Math.max(...tps), Math.min(...sls) < PLAN_MIN ? Math.min(...sls) : Math.max(...sls)); if (w && !confirm(w.replace("確定要用這個數字嗎？", "清單裡有超出範圍的數字，確定要照跑嗎？"))) return; }
   const e = last.e, endDay = new Date(last.to + "T00:00:00");
   const ranges = sel.map(sp => ({ sp, s: new Date(presetRange(sp, endDay)[0] + "T00:00:00").getTime() })).sort((a, b) => b.s - a.s);
   const sMin = Math.min(...ranges.map(r => r.s)), insts = last.runs.filter(r => r.ctx).map(r => r.inst);
@@ -1048,6 +1050,8 @@ $("go").addEventListener("click", async () => {
   const coins = cfg.coins.filter(id => list.includes(id));
   if (!coins.length) return alert("請先選擇至少一個幣種");
   if (!isA() && !cfg.lines.length) return alert("請選擇 MA15 或 MA30");
+  if (cfg.planMode === "custom" && !(+cfg.cTp > 0 && +cfg.cSl > 0)) return alert("「這次回測自訂」的止盈、止損請輸入大於 0 的數字（不能是 0 或空白）");
+  if (cfg.planMode === "custom") { const w = planRangeWarn(+cfg.cTp, +cfg.cSl); if (w && !confirm(w)) return; }
   const s = new Date(cfg.from + "T00:00:00").getTime(), e = new Date(cfg.to + "T23:59:59.999").getTime();
   if (!(s < e)) return alert("開始日期要早於結束日期");
   if (moneyErrors()) return alert("「資金與進場策略」有欄位不正確，請先修正（紅框）");

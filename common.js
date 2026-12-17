@@ -168,6 +168,15 @@ const PLAN_DEFAULT = { tp: 2.5, sl: 2.4, unit: "%", u: 10 };
 const lsJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const planDefault = () => ({ ...PLAN_DEFAULT, ...lsJSON("planDefault", {}) });
+// 止盈止損的合理範圍（%）：太小會被手續費＋滑價（來回約 0.07%～0.1%）吃掉大半，且容易同一根 K 棒裡就碰到；太大很少碰到、持倉很久，止損一次虧很多
+const PLAN_MIN = 0.5, PLAN_MAX = 15;
+function planRangeWarn(tp, sl) {
+  const bad = [["止盈", tp], ["止損", sl]].filter(([, v]) => v != null && (v < PLAN_MIN || v > PLAN_MAX));
+  if (!bad.length) return "";
+  return `${bad.map(([n, v]) => `${n} ${+v.toFixed(3)}%`).join("、")} 超出一般合理範圍（${PLAN_MIN}%～${PLAN_MAX}%）：\n` +
+    `・小於 ${PLAN_MIN}%：手續費＋滑價會吃掉大半利潤，也容易在同一根 K 棒裡就碰到，結果不準\n` +
+    `・大於 ${PLAN_MAX}%：很少碰到、持倉時間很長，止損一次虧很多\n\n確定要用這個數字嗎？`;
+}
 const planU = p => Math.max(1, Math.round(+(p?.u ?? planDefault().u) || 10));
 // 下單數量（顆）：扣掉手續費後止盈至少淨賺 U（數量往上取到 OKX 的最小單位），回傳張數與止盈淨賺、止損淨虧
 // 費用跟回測預設一樣：掛單進場 0.02%、止盈 0.02%、止損 0.05%＋滑價 0.03%（都以成交金額計）
@@ -270,7 +279,7 @@ function trackRounds(all, pair, plan, price, fine) {
   let freeFrom = -1;                        // 平倉（或作廢）那根 K 棒的索引：在它之前出現的取值略過；同一根收盤才出現的照常追蹤
   let holdingForever = false;               // 還在持倉中（沒碰到止盈止損）
   for (let k = 0; k < evs.length; k++) {
-    const e = evs[k], i = idx.get(e.ts), L = planLevels(e, plan);
+    const e = evs[k], i = idx.get(e.ts), pl = typeof plan === "function" ? plan(e) : plan, L = { ...planLevels(e, pl), plan: pl };   // plan 可以是函式：每一筆用自己的止盈止損
     if (holdingForever || i < freeFrom) { out.push({ e, b: pair.b, ...L, entryAt: null, result: null, status: "skipped", need: [], pnl: null }); continue; }
     const nextI = k + 1 < evs.length ? idx.get(evs[k + 1].ts) : Infinity;
     let entry = null, result = null, voidAt = null, endI = null; const need = [];
@@ -413,11 +422,24 @@ function simOrder(all, L, at, barMs, fine, need) {
   }
   return { fill, result: null };
 }
+// ---- 每一單當時的止盈止損（planSnap）：進場、結束、或你標示掛單之後就固定，之後改設定不會改到它 ----
+// 還在等待進場、你也還沒標示掛單的那一單，照目前設定（你改設定通常就是為了這一單）
+// 格式：{ "幣種|週期|線|取值時間": [止盈, 止損, 單位, 每單盈虧U] }
+const SNAP_KEY = "planSnap", SNAP_DAYS = 400;
+const snapOf = s => s && { tp: s[0], sl: s[1], unit: s[2], u: s[3], snap: true };
+function planSnapSet(inst, bar, b, ts, force) {
+  const all = lsJSON(SNAP_KEY, {}), k = `${inst}|${bar}|${b}|${ts}`;
+  if (all[k] && !force) return;
+  const p = planFor(inst, bar, b); all[k] = [+p.tp, +p.sl, p.unit, planU(p)]; lsSet(SNAP_KEY, all);
+}
 function computeRounds(res) {
   const dec = tickMap?.m?.[res.inst], fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
-  const needs = [];
+  const needs = [], snaps = lsJSON(SNAP_KEY, {}); let snapDirty = false;
   res.pairs.forEach(p => {
-    p.rounds = trackRounds(res.candles, p, { ...planFor(res.inst, res.bar, p.b), dec }, res.price, fine); p.round = p.rounds.filter(r => r.status !== "skipped").at(-1) || null;
+    const cur = { ...planFor(res.inst, res.bar, p.b), dec }, kp = `${res.inst}|${res.bar}|${p.b}|`;
+    p.rounds = trackRounds(res.candles, p, e => { const s = snapOf(snaps[kp + e.ts]); return s ? { ...cur, ...s } : cur; }, res.price, fine);
+    for (const r of p.rounds) if (!snaps[kp + r.e.ts] && r.status !== "wait" && !r.need.length) { snaps[kp + r.e.ts] = [+cur.tp, +cur.sl, cur.unit, planU(cur)]; snapDirty = true; }
+    p.round = p.rounds.filter(r => r.status !== "skipped").at(-1) || null;
     needs.push(...p.rounds.flatMap(r => r.need));
     let o = getOrder(res.inst, p.b, res.bar); const R = o && p.rounds.find(r => r.e.ts === o.ts);
     if (o?.legacy && (R || o.bar)) {                  // 舊標記搬到這個週期
@@ -428,6 +450,11 @@ function computeRounds(res) {
     p.order = R ? { ...o, R, ...simOrder(o.exit ? res.candles.filter(c => c.ts < o.exit) : res.candles, R, o.at, FBAR_MS[res.bar], fine, needs) } : o ? { ...o, R: null } : null;
     if (p.order?.fill && !p.order.result && !p.order.exit) p.order.pnl = (R.long ? res.price - R.entry : R.entry - res.price) / R.entry * 100;
   });
+  if (snapDirty) {
+    const old = Date.now() - SNAP_DAYS * 864e5;
+    for (const k of Object.keys(snaps)) if (+k.split("|").pop() < old) delete snaps[k];
+    lsSet(SNAP_KEY, snaps);
+  }
   return [...new Set(needs)];
 }
 // 每次補最多 n 根細 K 棒；新的先補（最新一輪最重要）。res.pending＝還有沒補完的
@@ -1275,7 +1302,7 @@ const BK = (() => {
   }
   const every = () => lsJSON("bkEvery", 3);   // 天；0 = 不提醒
   // ---- 同步（QR 碼／連結）：資料壓縮後放在網址 # 後面，不會傳到任何伺服器 ----
-  const LOCAL = new Set(["xBar", "xSort", "xFreq", "xTab", "xOrdView", "inst", "bkEvery", "btTab", "syncParts", "fwdLog", "fwdStart", "fwdStarts", "fwdBars", "xMore", "notifyDismiss", "planV", "alertGrade", "scoreLocal", "fwdOrd"]);   // 前瞻紀錄太大，不放進 QR（備份檔有）   // 每台裝置自己的畫面偏好，不同步
+  const LOCAL = new Set(["xBar", "xSort", "xFreq", "xTab", "xOrdView", "inst", "bkEvery", "btTab", "syncParts", "fwdLog", "fwdStart", "fwdStarts", "fwdBars", "xMore", "notifyDismiss", "planV", "alertGrade", "scoreLocal", "fwdOrd", "planSnap", "histPct"]);   // 前瞻紀錄太大，不放進 QR（備份檔有）   // 每台裝置自己的畫面偏好，不同步
   // 止盈止損跟預設一樣的不用帶（沒自訂、只是舊設定複製出來的），可以少很多資料；MA 線比對預設、策略 A 比對 1.5%／2%
   const samePlan = (p, q) => +p.tp === +q.tp && +p.sl === +q.sl && (p.unit || "%") === (q.unit || "%") && (p.u == null || +p.u === +(q.u ?? planDefault().u));
   function slimPlans(d) {
