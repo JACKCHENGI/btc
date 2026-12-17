@@ -704,6 +704,24 @@ window.xStickSet = html => { xHead = html; if (html) $("xStick").firstChild.inne
 function xStickSync() { const r = $("xWrap").getBoundingClientRect(); $("xStick").hidden = !xHead || r.top >= 0 || r.bottom < 120 || $("xFrame").classList.contains("xfull"); }
 addEventListener("scroll", xStickSync, { passive: true }); addEventListener("resize", xStickSync);
 $("xStick").addEventListener("click", () => { try { $("xFrame").contentWindow.xCollapse(); } catch {} xHead = null; xStickSync(); $("xWrap").scrollIntoView({ block: "start" }); });
+// 卡片裡改了止盈止損還沒儲存：在行情頁點任何地方、換交易對或週期，都先請卡片跳「還沒儲存」視窗，處理完再接著做
+const xGuard = (proceed) => { try { return !!$("xFrame").contentWindow.xGuard?.(proceed); } catch { return false; } };
+const X_ACTIVE = "a, button, summary, select, input, label, #xStick, [data-step], [data-v]";
+document.addEventListener("click", e => {
+  if (e.target.closest("#edGuard")) return;
+  const t = e.target.closest(X_ACTIVE);
+  if (xGuard(t ? () => t.click() : null)) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+const selPrev = new WeakMap();   // 每個下拉選單改之前的值（被擋下時改回去）
+const markSel = e => { if (e.target.tagName === "SELECT") selPrev.set(e.target, e.target.value); };
+["focusin", "pointerdown"].forEach(ev => document.addEventListener(ev, markSel, true));
+document.addEventListener("change", e => {
+  const el = e.target; if (el.tagName !== "SELECT") return;
+  const v = el.value;
+  if (xGuard(() => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); })) { e.stopImmediatePropagation(); el.value = selPrev.has(el) ? selPrev.get(el) : (el.id === "inst" ? S.inst : el.value); }
+  else selPrev.set(el, v);
+}, true);
+addEventListener("beforeunload", e => { try { if ($("xFrame").contentWindow.xEditChanged?.()) { e.preventDefault(); e.returnValue = ""; } } catch {} });
 function syncXFrame() { const f = $("xFrame"); if (f.dataset.inst === S.inst) return; f.dataset.inst = S.inst; f.src = `cross.html?embed=${encodeURIComponent(S.inst)}`; }
 window.addEventListener("storage", e => { if (e.key === "xBar") { $("xFrame").dataset.inst = ""; syncXFrame(); } });
 syncXFrame();
