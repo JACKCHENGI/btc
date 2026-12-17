@@ -381,15 +381,15 @@ function render() {
 
 // ---------- 圖表：拖動、縮放、十字線 ----------
 // view.n = 畫面上幾格；view.off = 最右邊往回推幾根（負數 = 最新 K 棒右邊留空白）；crossTs = 十字線所在 K 棒
-const view = { n: 60, off: -Infinity };
+const view = { n: 60, off: -Math.max(3, Math.round(60 * 0.12)) };
 let crossTs = null, geom = null;
 const rightGap = () => Math.max(3, Math.round(view.n * 0.12));
 const clampView = () => {
   const total = data ? data.candles.length : 0;
   view.n = Math.max(15, Math.min(300, view.n));
-  view.off = Math.max(-rightGap(), Math.min(Math.max(0, total - view.n * 0.5), view.off));
+  view.off = Math.max(-Math.floor(view.n * 0.5), Math.min(Math.max(0, total - view.n * 0.5), view.off));
 };
-const goLatest = () => { view.off = -Infinity; };
+const goLatest = () => { view.off = -rightGap(); };   // 回到最新：右邊留一點空白；手動往左拖最多可以讓最新 K 棒停在畫面中間
 function selVisible() {
   clampView();
   const e = data.candles.length - Math.round(view.off);
@@ -490,8 +490,12 @@ function drawChart() {
   // 時間軸
   ctx.fillStyle = "#8b949e"; ctx.textAlign = "center";
   const showDate = BAR_MS[S.bar] >= 36e5;
+  let lastX = -Infinity;   // 最新 K 棒拖到畫面中間時，標籤擠在左半邊：太近的就不畫，避免重疊
   [...new Set([i0, Math.floor((i0 + i1 - 1) / 2), i1 - 1])].forEach(i => {
-    ctx.fillText(showDate ? fmtTime(candles[i].ts).slice(5) : fmtTime(candles[i].ts, false), Math.min(Math.max(x(i), 30), W - R - 30), H - 10);
+    const t = showDate ? fmtTime(candles[i].ts).slice(5) : fmtTime(candles[i].ts, false), w = ctx.measureText(t).width;
+    const xx = Math.min(Math.max(x(i), w / 2 + 2), W - R - w / 2 - 2);
+    if (xx - lastX < w + 10) return;
+    ctx.fillText(t, xx, H - 10); lastX = xx;
   });
   ctx.textAlign = "left";
   // 指定時間模式：「回到即時」；即時模式往回拖了：「回到最新」
