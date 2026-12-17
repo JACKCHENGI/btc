@@ -309,7 +309,7 @@ const barMap = b => { if (!byBar.has(b)) byBar.set(b, new Map()); return byBar.g
 let results = barMap(bar);   // instId → loadCross 結果（目前週期）
 const quiet = new Map();     // 週期 → 切換後第一次結果只記錄、不提醒的交易對
 const openRows = new Set();
-let editing = null, editDraft = null;   // editDraft：自動收起時保留打到一半的數字，再打開還在          // 正在調整止盈止損：{ id: 交易對或 "__default", tp, sl, unit }
+let editing = null;          // 正在調整止盈止損：{ id: 交易對或 "__default", tp, sl, unit }
 
 const nameOf = id => { const swap = /-SWAP$/.test(id); return { coin: id.split("-")[0], kind: swap ? "永續" : "現貨" }; };
 const markQuiet = (id, r) => { if (quiet.get(r.bar)?.delete(id)) r.silent = true; };
@@ -741,8 +741,7 @@ function startEdit(id, bRaw) {
   const unit = isDef ? "%" : p.unit, base = isDef ? null : editBase(id, ln), b = base?.v;
   const pair = v => unit === "%" ? { "%": String(v), pt: b ? fmtPt(b * v / 100, id) : "" }
                                  : { pt: String(v), "%": b ? fmtPct(v / b * 100) : "" };
-  editing = editDraft && editDraft.id === id && editDraft.b === ln ? editDraft : { id, b: ln, unit, base, tp: pair(p.tp), sl: pair(p.sl), u: String(planU(p)) };
-  editDraft = null;
+  editing = { id, b: ln, unit, base, tp: pair(p.tp), sl: pair(p.sl), u: String(planU(p)) };
   render();
 }
 // 調整止盈止損：按「修改」才能改，「確定」才儲存
@@ -776,11 +775,11 @@ function onAction(e) {
   if (btn.dataset.act === "edit") return startEdit(btn.dataset.id, btn.dataset.b);
   const act = btn.dataset.act;
   if (act === "pline") { planLine.set(btn.dataset.id, lnOf(btn.dataset.b)); if (editing?.id === btn.dataset.id) startEdit(btn.dataset.id, btn.dataset.b); else render(); return; }
-  if (act === "cancel") { editing = editDraft = null; render(); return; }
+  if (act === "cancel") { editing = null; render(); return; }
   if (act === "hpct") { lsSet("histPct", !lsJSON("histPct", false)); render(); return; }   // 紀錄表：止盈止損看價格或 %
   if (act === "reset" && editing) {
     const plans = lsJSON("plans", {}); delete plans[planKey(editing.id, bar, editing.b)]; lsSet("plans", plans);
-    recompute(editing.id); editing = editDraft = null; render(); return;
+    recompute(editing.id); editing = null; render(); return;
   }
   if (act === "ok" && editing) {
     const u = editing.unit, tp = parseFloat(editing.tp[u]), sl = parseFloat(editing.sl[u]);
@@ -790,7 +789,7 @@ function onAction(e) {
     const warn = planRangeWarn(pct(tp), pct(sl)); if (warn && !confirm(warn)) return;
     if (editing.id === "__default") { lsSet("planDefault", { tp, sl, unit: "%", u: +uS }); recomputeAll(); }
     else { const plans = lsJSON("plans", {}); plans[planKey(editing.id, bar, editing.b)] = { tp, sl, unit: editing.unit, u: +uS }; lsSet("plans", plans); recompute(editing.id); }
-    editing = editDraft = null; render(); return;
+    editing = null; render(); return;
   }
   if (act === "collapse") {
     const row = btn.closest("details.row"); row.open = false;
@@ -844,15 +843,15 @@ $("notifyBtn").addEventListener("click", async () => {
 });
 $("moreBtn").addEventListener("click", () => { const m = $("more"), open = m.hidden; m.hidden = !open; $("moreBtn").setAttribute("aria-expanded", open); $("moreBtn").textContent = open ? "⚙ 設定 ▴" : "⚙ 設定 ▾"; });
 // 設定區每次打開頁面都是收合的；在設定區以外做其他操作（點卡片、切分頁、改週期…）就自動收回
-const closeMore = () => { if (!$("more").hidden) $("moreBtn").click(); if (editing?.id === "__default" && !editing.dirty) { editing = null; setTimeout(render, 50); } };
+const closeMore = () => { if (!$("more").hidden) $("moreBtn").click(); if (editing?.id === "__default") { editing = null; setTimeout(render, 50); } };
 // 等這次點擊做完（按鈕、展開卡片）再收，不會吃掉這一下
 document.addEventListener("click", e => {
   if (!e.target.closest("#more, #moreBtn, .pp-mask")) closeMore();
   // 止盈止損設定：點設定框以外的地方就收起來（已經改了數字還沒按確定的話先留著，免得白打）
   if (editing && editing.id !== "__default" && !e.target.closest(".planbox, .pp-mask")) { stashEdit(); setTimeout(render, 50); }
 });
-// 收起止盈止損設定；打到一半的數字留著（同一張卡片同一條線再打開會帶回來）
-function stashEdit() { if (editing?.dirty) editDraft = editing; editing = null; }
+// 收起止盈止損設定：沒按確定的數字不保留，再打開一律顯示目前真正的設定（跟掛單資訊一致）
+function stashEdit() { editing = null; }
 // 止盈止損設定區塊整個滑出畫面：自動收起（收起後畫面不跳動）
 let edWatch = 0;
 function edOutCheck() {
