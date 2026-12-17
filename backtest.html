@@ -97,6 +97,13 @@
   .pbtns { display:flex; gap:8px; flex-wrap:wrap; margin-top:6px; }
   header { align-items:center; }
   header a.golink { font-size:14px; font-weight:700; white-space:nowrap; color:#0d1117; background:var(--accent); border-radius:999px; padding:6px 14px; text-decoration:none; flex:none; }
+  .ptabs { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .ptabs button { background:var(--panel2); border:1px solid var(--line); color:var(--muted); border-radius:10px; padding:10px 6px; font-size:14px; font-weight:700; cursor:pointer; line-height:1.3; }
+  .ptabs button.on { background:color-mix(in srgb, var(--accent) 22%, transparent); border-color:var(--accent); color:var(--fg); }
+  .pg { display:flex; flex-direction:column; gap:12px; } .pg[hidden] { display:none; }
+  .lead { margin:0; font-size:14px; line-height:1.6; }
+  .busy { color:var(--warn); }
+  details.xrule .rl { margin:6px 0; padding-left:1.2em; line-height:1.7; font-size:13px; }
 </style>
 </head>
 <body>
@@ -106,6 +113,11 @@
     <a class="golink" href="cross.html">取值總覽 ›</a>
   </header>
 
+  <nav class="ptabs" id="ptabs"><button data-pg="bt">🧪 模擬我的設定回測</button><button data-pg="hc">🩺 幫幣種做健康檢查</button></nav>
+  <div class="hint busy" id="busyNote" hidden></div>
+
+  <div class="pg" id="pgBt">
+  <p class="lead">用你的止盈止損和資金設定，模擬過去每一單照做的結果會賺還是虧。</p>
   <section class="box">
     <h2>範圍</h2>
     <div class="row">
@@ -206,16 +218,7 @@
     </details>
   </section>
 
-  <details class="box adv" id="anaBox"><summary>🔍 分析單一幣種（產生策略成績單）</summary>
-    <div class="hint">跟內建成績單同一套方法：MA15、MA30 各 26 組止盈止損（止盈 1～3%、止損 1～2.5%，加上 2.5%／2.4% 與你目前的設定），2023 年起、略過高風險訊號、穿價 0.05%、手續費＋止損滑價，用固定規則判定 🟢🟡🔴⚪。結果存在這支手機，取值總覽的成績單會顯示「手機自算」。週期照上面選的。<br>
-      ⏱ 精確模式第一次要讀小週期 K 棒（實測 LTC 2H 約 2.5 分鐘），請保持這個頁面開著、螢幕不要關；中途停止的話，已讀的資料會留在手機裡，下次接著讀。快速模式只適合先看個大概，不會取代內建的成績單。</div>
-    <div class="row"><label>幣種<select id="anaInst"></select></label>
-      <label>模式<select id="anaMode"><option value="fine">精確（建議：跟內建成績單同一套）</option><option value="fast">快速預覽（幾秒，數字明顯偏保守）</option></select></label></div>
-    <div class="run"><button id="anaGo">開始分析</button><button class="sec" id="anaStop" hidden>停止</button></div>
-    <div id="anaOut" class="hint"></div>
-  </details>
-
-  <div class="run"><button id="go">開始回測</button><button class="sec" id="stop" hidden>停止</button></div>
+  <div class="run"><button id="go">▶ 開始回測過去的結果</button><button class="sec" id="stop" hidden>停止</button></div>
   <div id="progBox" hidden><div class="prog"><i id="prog"></i></div><div class="hint" id="progText"></div></div>
   <div id="out"></div>
 
@@ -224,11 +227,51 @@
     只計算期間內出現的取值、而且已經止盈或止損結束的單；期間結束時還在持倉的另外列出。
     進場單位預設以「一輪」計算：每輪從 1 單位開始，第 1 單賺就整輪照「賺了之後」、第 1 單虧就整輪照「虧了之後」；連賺到上限那一單也賺＝全勝；中途虧了，就要累計單位超過之前連賺的合計才結束（可選一輪虧到多少就認賠）。也可以改成「不分輪」比較。
     每單盈虧可選三種算法：固定盈虧（賺虧都是進場金額）、依止盈止損比例（止損虧進場金額，止盈依比例）、保證金 × 槓桿 × 價格變動 − 手續費（虧損達到保證金視為爆倉）。
-    選「策略 A」時：進場點改用研究報告的突破規則（收盤突破前 55 根高點＋成交量 1.5 倍＋日線 SMA50 趨勢，下一根開盤市價進場），止盈止損預設 1.5%／2%，可在取值總覽各幣種、週期自訂；資金、一輪與各分頁的算法都一樣。研究用的是 2 小時週期，2025-07～2026-12 保留期勝率 60.4%，扣成本後約打平，請用小部位觀察。
+    選「策略 A」時：進場點改用研究報告的突破規則（收盤突破前 55 根高點＋成交量 1.5 倍＋日線 SMA50 趨勢，下一根開盤市價進場），止盈止損預設 1.5%／2%，可在取值總覽各幣種、週期自訂；資金、一輪與各分頁的算法都一樣。研究用的是 2 小時週期，2025-07～2026-12 保留期止盈的比例 60.4%，扣成本後約打平，請用小部位觀察。
     讀過的 K 棒存在這台裝置的瀏覽器裡，下次同樣的範圍幾乎不用等。
   </details>
+  </div>
+
+  <div class="pg" id="pgHc" hidden>
+  <p class="lead">用固定標準檢查一個幣的 MA15、MA30，看這條線有沒有優勢、值不值得做。結果會變成取值總覽卡片上的 🟢🟡🔴 燈號。</p>
+  <section class="box">
+    <div class="row"><label>幣種<select id="anaInst"></select></label>
+      <label>週期<select id="anaBar"><option value="30m">30 分</option><option value="1H">1 小時</option><option value="2H">2 小時</option>
+        <option value="4H">4 小時</option><option value="6H">6 小時</option><option value="12H">12 小時</option><option value="1D">日線</option></select></label>
+      <label style="flex-basis:100%">模式<select id="anaMode"><option value="fine">精確（建議）</option><option value="fast">快速（只看大概，數字偏保守）</option></select></label></div>
+    <div class="run"><button id="anaGo">▶ 開始健康檢查（約 2～3 分鐘）</button><button class="sec" id="anaStop" hidden>停止</button></div>
+    <div id="anaProgBox" hidden><div class="prog"><i id="anaProg"></i></div><div class="hint" id="anaProgText"></div></div>
+    <div id="anaOut" class="hint"></div>
+  </section>
+
+  <details class="xrule"><summary>ⓘ 怎麼判斷的？</summary>
+    <ul class="rl">
+      <li>MA15、MA30 各測 26 組止盈止損：止盈 1～3%（1、1.5、2、2.5、3）× 止損 1～2.5%（1、1.5、1.8、2、2.5）共 25 組，加上 2.5%／2.4%，再加上你目前在取值總覽的設定（如果不在上面裡面）。</li>
+      <li>期間：2023 年 1 月起到現在，取值規則跟取值總覽相同，多空都做。</li>
+      <li>略過高風險的取值（日線逆向等）。</li>
+      <li>穿價 0.05%：價格要比取值價再多走 0.05% 才算成交，避免「剛好碰到」灌水。</li>
+      <li>成本：止盈一單扣 0.04%（進場＋止盈手續費），止損一單扣 0.10%（手續費＋滑價）。</li>
+      <li>精確模式：同一根 K 棒同時碰到止盈和止損時，讀更小週期的 K 棒看哪個先到（跟內建成績單同一套）。快速模式不讀小週期，分不出先後的一律算止損、取值當根也不算進場，數字會明顯偏保守，只適合先看大概，不會取代內建成績單。</li>
+      <li>⏱ 精確模式第一次要讀小週期 K 棒（實測 LTC 2 小時約 2.5 分鐘），請保持這個頁面開著、螢幕不要關。中途停止的話，已讀的資料會留在手機裡，下次接著讀。</li>
+      <li>這裡用的是固定標準，跟「模擬我的設定回測」分頁的設定無關，也不會改動那邊的設定。</li>
+      <li>結果存在這支手機，取值總覽的成績單會顯示「手機自算」。</li>
+    </ul>
+  </details>
+  <details class="xrule"><summary>📖 健康檢查規則說明</summary>
+    <ul class="rl">
+      <li>每一單先換算成「扣掉成本後賺或虧幾 %」，再看整體：</li>
+      <li>⚪ 資料不足：單數少於 100，還不能判斷（不代表沒有優勢）。</li>
+      <li>🔴 沒有優勢：扣掉成本後，平均每單 ≤ 0%。</li>
+      <li>🟢 有優勢：四個條件都要符合 — 平均每單 ≥ +0.10%；統計 t 值 ≥ 2（賺不是運氣）；至少 3／4 的年份是賺的；最近 6 個月平均沒有轉虧。</li>
+      <li>🟡 微弱：每單平均是正的，但上面 🟢 的條件沒有全部符合。</li>
+      <li>卡片上的燈號，看的是「你目前設定的那組止盈止損」的成績；換了止盈止損，燈號也會跟著換。設定不在測過的組合裡時，成績單會顯示「這組沒算過」。</li>
+      <li>手機自算（精確模式）比內建成績單新的時候，會用手機自算的；快速模式的結果不會蓋過內建成績單。</li>
+      <li>燈號是過去資料的統計，不保證未來會賺。</li>
+    </ul>
+  </details>
+  </div>
 </main>
-<script src="common.js?v=80"></script>
+<script src="common.js?v=81"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -478,14 +521,14 @@ async function fetchFine(inst, bar, ts) {
 }
 
 // ================= 回測一個交易對 =================
-async function runInst(inst, bar, s, e, mode, prog) {
+async function runInst(inst, bar, s, e, mode, prog, o = cfg) {   // o：回測設定（健康檢查傳自己的一份，不動到 cfg）
   const candles = await getBars(inst, bar, s, e, p => prog(0.35 * p, "讀取 K 棒"));
   if (candles.length < 100) return { inst, error: "資料不足（可能是新上市的交易對）", rounds: [] };
-  const strat = cfg.strat, pairs = strat === "A" ? [] : crossCompute(candles).filter(p => cfg.lines.includes(p.b));
+  const strat = o.strat, pairs = strat === "A" ? [] : crossCompute(candles).filter(p => o.lines.includes(p.b));
   const sigs = strat === "A" ? breakoutSignals(candles, await getBars(inst, "1D", s, e, () => {}), bar) : null;
-  const plan = cfg.planMode === "custom" ? { tp: +cfg.cTp, sl: +cfg.cSl, unit: "%" } : strat === "A" ? planFor(inst, bar, "A") : { byLine: Object.fromEntries(PLAN_LINES.map(b => [b, planFor(inst, bar, b)])) };
+  const plan = o.planMode === "custom" ? { tp: +o.cTp, sl: +o.cSl, unit: "%" } : strat === "A" ? planFor(inst, bar, "A") : { byLine: Object.fromEntries(PLAN_LINES.map(b => [b, planFor(inst, bar, b)])) };
   const fineMap = new Map();
-  const ctx = { inst, bar, s, e, candles, pairs, strat, sigs, side: cfg.side, risk: cfg.risk, pen: strat === "A" ? 0 : Math.max(0, parseFloat(cfg.pen) || 0), price: candles.at(-1).c, fineMap, fineFn: mode === "fine" && fineBarOf(bar) ? ts => (fineMap.has(ts) ? fineMap.get(ts) : undefined) : null };
+  const ctx = { inst, bar, s, e, candles, pairs, strat, sigs, side: o.side, risk: o.risk, pen: strat === "A" ? 0 : Math.max(0, parseFloat(o.pen) || 0), price: candles.at(-1).c, fineMap, fineFn: mode === "fine" && fineBarOf(bar) ? ts => (fineMap.has(ts) ? fineMap.get(ts) : undefined) : null };
   const rounds = await trackAll(ctx, plan, (p, what) => prog(0.35 + 0.65 * p, what));
   return { inst, rounds, first: candles[0].ts, plan, ctx };
 }
@@ -867,7 +910,7 @@ async function runScan() {
   if (!tps.length || !sls.length) return alert("請輸入止盈、止損的百分比");
   { const w = planRangeWarn(Math.min(...tps) < PLAN_MIN ? Math.min(...tps) : Math.max(...tps), Math.min(...sls) < PLAN_MIN ? Math.min(...sls) : Math.max(...sls)); if (w && !confirm(w.replace("確定要用這個數字嗎？", "清單裡有超出範圍的數字，確定要照跑嗎？"))) return; }
   const ok = last.runs.filter(r => r.ctx), total = tps.length * sls.length * ok.length; let k = 0;
-  stopFlag = false; $("scanGo").disabled = true; $("scanStop").hidden = false;
+  if (!lockRun("bt")) return; stopFlag = false; $("scanStop").hidden = false;
   const prog = t => { const el = $("scanProg"); if (el) el.textContent = t; };
   try {
     const cells = [];
@@ -881,7 +924,7 @@ async function runScan() {
     }
     last.scan = { key: `${tps}|${sls}`, cells }; scanPick = null; showResult();
   } catch (err) { prog(stopFlag ? "已停止。" : `掃描失敗：${err.message}`); }
-  finally { const g = $("scanGo"); if (g) { g.disabled = false; $("scanStop").hidden = true; } }
+  finally { lockRun(null); const g = $("scanStop"); if (g) g.hidden = true; }
 }
 // ---- 多期間建議：同一組止盈止損在好幾個日期範圍都跑一次，挑出最穩的 ----
 // 以結束日期往前算每個範圍；資料只讀一次（最長的範圍），各範圍從裡面切出來
@@ -963,7 +1006,7 @@ async function runMulti() {
   const ranges = sel.map(sp => ({ sp, s: new Date(presetRange(sp, endDay)[0] + "T00:00:00").getTime() })).sort((a, b) => b.s - a.s);
   const sMin = Math.min(...ranges.map(r => r.s)), insts = last.runs.filter(r => r.ctx).map(r => r.inst);
   const slip = Math.max(0, num0(cfg.slip)), fee = { in: num0(cfg.feeIn) + (last.strat === "A" ? slip : 0), tp: num0(cfg.feeTp), sl: num0(cfg.feeSl) + slip };
-  stopFlag = false; $("multiGo").disabled = true; $("multiStop").hidden = false;
+  if (!lockRun("bt")) return; stopFlag = false; $("multiStop").hidden = false;
   const prog = t => { const el = $("multiProg"); if (el) el.textContent = t; };
   try {
     const ctxs = [];
@@ -978,7 +1021,7 @@ async function runMulti() {
     }
     last.multi = { key: `${tps}|${sls}|${sel}|${last.to}|${feeKey()}`, ranges, cells, fee }; multiAll = false; showResult();
   } catch (err) { prog(stopFlag ? "已停止。" : `失敗：${err.message}`); }
-  finally { const g = $("multiGo"); if (g) { g.disabled = false; $("multiStop").hidden = true; } }
+  finally { lockRun(null); const g = $("multiStop"); if (g) g.hidden = true; }
 }
 const feeKey = () => [cfg.feeIn, cfg.feeTp, cfg.feeSl, cfg.slip].join(",");
 const num0 = v => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
@@ -1045,6 +1088,28 @@ function exportCsv(R) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+// ================= 一次只跑一個（回測、掃描、多期間、健康檢查共用停止鍵與讀取，同時跑會互相干擾） =================
+let running = null;
+const RUN_BTNS = ["go", "scanGo", "multiGo", "anaGo"], RUN_TXT = { bt: "🧪 回測正在跑", hc: "🩺 健康檢查正在跑" };
+function lockRun(who) {
+  if (who && running) { alert(`${RUN_TXT[running]}，請等它跑完或按「停止」再開始。`); return false; }
+  running = who;
+  RUN_BTNS.forEach(id => { const b = $(id); if (b) b.disabled = !!who; });
+  const n = $("busyNote"); n.hidden = !who; if (who) n.textContent = `${RUN_TXT[who]}，完成或按「停止」之前，其他「開始」按鈕先鎖住。`;
+  return true;
+}
+// 結果區重畫時，新的按鈕也要照目前狀態鎖住
+new MutationObserver(() => { if (running) RUN_BTNS.forEach(id => { const b = $(id); if (b && !b.disabled) b.disabled = true; }); }).observe(document.querySelector("main"), { childList: true, subtree: true });
+
+// ================= 分頁：模擬回測／健康檢查 =================
+function setPage(pg, save = true) {
+  if (pg !== "hc") pg = "bt";
+  $("pgBt").hidden = pg !== "bt"; $("pgHc").hidden = pg !== "hc";
+  document.querySelectorAll("#ptabs button").forEach(b => b.classList.toggle("on", b.dataset.pg === pg));
+  if (save) lsSet("btPage", pg);
+}
+$("ptabs").addEventListener("click", e => { const b = e.target.closest("button[data-pg]"); if (b) setPage(b.dataset.pg); });
+
 // ================= 執行 =================
 $("go").addEventListener("click", async () => {
   const coins = cfg.coins.filter(id => list.includes(id));
@@ -1055,7 +1120,8 @@ $("go").addEventListener("click", async () => {
   const s = new Date(cfg.from + "T00:00:00").getTime(), e = new Date(cfg.to + "T23:59:59.999").getTime();
   if (!(s < e)) return alert("開始日期要早於結束日期");
   if (moneyErrors()) return alert("「資金與進場策略」有欄位不正確，請先修正（紅框）");
-  stopFlag = false; $("go").disabled = true; $("stop").hidden = false; $("progBox").hidden = false; $("out").before($("progBox")); showAll = false;
+  if (!lockRun("bt")) return;
+  stopFlag = false; $("stop").hidden = false; $("progBox").hidden = false; $("out").before($("progBox")); showAll = false;
   const runs = [], t0 = Date.now();
   try {
     await loadTicks().catch(() => {});
@@ -1072,7 +1138,7 @@ $("go").addEventListener("click", async () => {
   } catch (err) {
     $("progText").textContent = stopFlag ? "已停止。" : `回測失敗：${err.message}`;
   } finally {
-    $("go").disabled = false; $("stop").hidden = true; $("prog").style.width = "100%";
+    lockRun(null); $("stop").hidden = true; $("prog").style.width = "100%";
   }
 });
 $("stop").addEventListener("click", () => { stopFlag = true; });
@@ -1081,16 +1147,14 @@ $("stop").addEventListener("click", () => { stopFlag = true; });
 const ANA_TP = [1, 1.5, 2, 2.5, 3], ANA_SL = [1, 1.5, 1.8, 2, 2.5];
 async function analyzeCoin(inst, bar, mode, prog) {
   const since = typeof SCORE === "undefined" ? 2023 : SCORE.since, s = Date.UTC(since, 0, 1) - 8 * 3600e3, e = Date.now();
-  const keep = {}, over = { strat: "ma", lines: [15, 30], planMode: "custom", cTp: "2.5", cSl: "2.4", side: "both", risk: "skip", pen: "0.05" };
-  for (const k in over) keep[k] = cfg[k];
-  Object.assign(cfg, over);   // 暫時換成成績單的規則（不存檔），跑完換回來
-  try {
+  const o = { ...cfg, strat: "ma", lines: [15, 30], planMode: "custom", cTp: "2.5", cSl: "2.4", side: "both", risk: "skip", pen: "0.05" };   // 健康檢查固定規則：自己一份，不動到回測設定
+  {
     const combos = new Map();
     const add = (tp, sl) => { tp = +tp; sl = +sl; if (tp > 0 && sl > 0) combos.set(`${tp}/${sl}`, [tp, sl]); };
     ANA_TP.forEach(tp => ANA_SL.forEach(sl => add(tp, sl))); add(2.5, 2.4);
     PLAN_LINES.forEach(b => { const p = planFor(inst, bar, b); if ((p.unit || "%") === "%") add(p.tp, p.sl); });
     const list = [...combos.entries()], n = list.length;
-    const run = await runInst(inst, bar, s, e, mode, (p, w) => prog(p / (n + 1), w));
+    const run = await runInst(inst, bar, s, e, mode, (p, w) => prog(p / (n + 1), w), o);
     if (run.error) return { error: run.error };
     const now = run.ctx.candles.at(-1).ts, out = { 15: {}, 30: {} }; let first = Infinity;
     for (let i = 0; i < n; i++) {
@@ -1108,39 +1172,38 @@ async function analyzeCoin(inst, bar, mode, prog) {
     PLAN_LINES.forEach(b => { all[`${inst}|${bar}|${b}`] = { from, updated: upd, since, mode, c: out[b] }; });
     lsSet(SC_LOCAL, all);
     return { ok: true };
-  } finally { Object.assign(cfg, keep); }
+  }
 }
 function anaInit() {
   const q = new URLSearchParams(location.search), qi = q.get("analyze"), qb = q.get("bar");
-  const ids = [...new Set([...(qi ? [qi] : []), ...list])];
+  const ids = [...new Set([...(qi ? [qi] : []), ...list])], hasBar = b => [...$("anaBar").options].some(o => o.value === b);
   $("anaInst").innerHTML = ids.map(id => `<option value="${esc(id)}">${esc(coin(id))}</option>`).join("");
-  if (qi) {
-    $("anaInst").value = qi;
-    if (qb && [...$("bar").options].some(o => o.value === qb) && qb !== cfg.bar) { cfg.bar = qb; saveCfg(); renderForm(); }
-    $("anaBox").open = true; setTimeout(() => $("anaBox").scrollIntoView({ block: "start", behavior: "smooth" }), 200);
-  }
+  const xb = lsJSON("xBar", "2H"); $("anaBar").value = qb && hasBar(qb) ? qb : hasBar(xb) ? xb : "2H";   // 預設跟取值總覽卡片同一個週期
+  if (qi) $("anaInst").value = qi;
+  setPage(qi ? "hc" : lsJSON("btPage", "bt"), !qi);
+  const goTxt = () => { $("anaGo").textContent = $("anaMode").value === "fast" ? "▶ 開始健康檢查（快速：只看大概）" : "▶ 開始健康檢查（約 2～3 分鐘）"; };
   const show = () => {
-    const inst = $("anaInst").value, rows = PLAN_LINES.map(b => { const R = scoreOf(inst, cfg.bar, b), g = R && !R.none ? R.g : "n";
-      return `MA${b} ${GRADE[g].ic} ${R?.S ? (R.S.local ? `手機自算 ${R.S.updated}` : `內建 ${R.S.updated}`) : "還沒有成績單"}`; });
-    $("anaOut").innerHTML = `${esc(coin(inst))} ${cfg.bar}：${rows.join("　")}${PLAN_LINES.some(b => scoreOf(inst, cfg.bar, b)?.S) ? ` <button class="chip" id="anaSee">📋 看成績單</button>` : ""}`;
-    $("anaSee")?.addEventListener("click", () => SC.open({ bar: cfg.bar, ids: [inst] }));
+    const inst = $("anaInst").value, bar = $("anaBar").value, rows = PLAN_LINES.map(b => { const R = scoreOf(inst, bar, b), g = R && !R.none ? R.g : "n";
+      return `MA${b} ${R && !R.none ? GRADE[g].ic : "－"} ${R?.S ? (R.S.local ? `手機自算 ${R.S.updated}` : `內建 ${R.S.updated}`) : "還沒做過健康檢查"}`; });
+    $("anaOut").innerHTML = `目前 ${esc(coin(inst))} ${bar}：${rows.join("　")}${PLAN_LINES.some(b => scoreOf(inst, bar, b)?.S) ? ` <button class="chip" id="anaSee">📋 看成績單</button>` : ""}`;
+    $("anaSee")?.addEventListener("click", () => SC.open({ bar, ids: [inst] }));
   };
-  $("anaInst").addEventListener("change", show); $("bar").addEventListener("change", () => setTimeout(show));
-  show();
+  $("anaInst").addEventListener("change", show); $("anaBar").addEventListener("change", show); $("anaMode").addEventListener("change", goTxt);
+  show(); goTxt();
   $("anaGo").addEventListener("click", async () => {
-    const inst = $("anaInst").value, bar = cfg.bar, mode = $("anaMode").value, t0 = Date.now();
-    stopFlag = false; $("anaGo").disabled = $("go").disabled = true; $("anaStop").hidden = false; $("progBox").hidden = false;
-    $("anaBox").after($("progBox"));
+    const inst = $("anaInst").value, bar = $("anaBar").value, mode = $("anaMode").value, t0 = Date.now();
+    if (!lockRun("hc")) return;
+    stopFlag = false; $("anaStop").hidden = false; $("anaProgBox").hidden = false; $("anaProg").style.width = "0%";
     try {
       await loadTicks().catch(() => {});
-      const r = await analyzeCoin(inst, bar, mode, (p, w) => { $("prog").style.width = `${(p * 100).toFixed(1)}%`;
-        $("progText").textContent = `分析 ${coin(inst)} ${bar}：${w}（已用 ${Math.round((Date.now() - t0) / 1000)} 秒）`; });
-      if (r.error) { $("progText").textContent = `無法分析：${r.error}`; return; }
-      $("progText").textContent = `完成，用了 ${Math.round((Date.now() - t0) / 1000)} 秒。`;
+      const r = await analyzeCoin(inst, bar, mode, (p, w) => { $("anaProg").style.width = `${(p * 100).toFixed(1)}%`;
+        $("anaProgText").textContent = `檢查 ${coin(inst)} ${bar}：${w}（已用 ${Math.round((Date.now() - t0) / 1000)} 秒）`; });
+      if (r.error) { $("anaProgText").textContent = `無法檢查：${r.error}`; return; }
+      $("anaProgText").textContent = `完成，用了 ${Math.round((Date.now() - t0) / 1000)} 秒。`;
       show(); SC.open({ bar, ids: [inst] });
     } catch (err) {
-      $("progText").textContent = stopFlag ? "已停止，沒有存結果。" : `分析失敗：${err instanceof TypeError ? "無法連線" : err.message}`;
-    } finally { $("anaGo").disabled = $("go").disabled = false; $("anaStop").hidden = true; $("prog").style.width = "100%"; }
+      $("anaProgText").textContent = stopFlag ? "已停止，沒有存結果。" : `檢查失敗：${err instanceof TypeError ? "無法連線" : err.message}`;
+    } finally { lockRun(null); $("anaStop").hidden = true; $("anaProg").style.width = "100%"; }
   });
   $("anaStop").addEventListener("click", () => { stopFlag = true; });
 }
