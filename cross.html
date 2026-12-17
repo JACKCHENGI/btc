@@ -309,7 +309,8 @@ const barMap = b => { if (!byBar.has(b)) byBar.set(b, new Map()); return byBar.g
 let results = barMap(bar);   // instId → loadCross 結果（目前週期）
 const quiet = new Map();     // 週期 → 切換後第一次結果只記錄、不提醒的交易對
 const openRows = new Set();
-let editing = null;          // 正在調整止盈止損：{ id: 交易對或 "__default", tp, sl, unit }
+let editing = null;
+let guardOpen = false, holdUntil = 0, holdT = 0;   // 「止盈止損還沒儲存」視窗開著／剛處理完          // 正在調整止盈止損：{ id: 交易對或 "__default", tp, sl, unit }
 
 const nameOf = id => { const swap = /-SWAP$/.test(id); return { coin: id.split("-")[0], kind: swap ? "永續" : "現貨" }; };
 const markQuiet = (id, r) => { if (quiet.get(r.bar)?.delete(id)) r.silent = true; };
@@ -564,6 +565,8 @@ function render() {
   // 正在輸入時先不重畫，離開輸入框後再更新
   const ae = document.activeElement;
   if (ae && /INPUT|TEXTAREA/.test(ae.tagName) && ($("list").contains(ae) || $("defaults").contains(ae))) { renderLater = true; return; }
+  if (guardOpen) { renderLater = true; return; }   // 處理「還沒儲存」視窗時先不重畫，免得剛才點的東西被換掉
+  if (Date.now() < holdUntil) { clearTimeout(holdT); holdT = setTimeout(render, holdUntil - Date.now() + 5); return; }   // 剛處理完、正在接著做剛才那一下：等它做完
   renderLater = false;
   renderTabs(); renderDefaults();
   const { marked, todo, pres } = renderOrdBar();
@@ -741,7 +744,7 @@ function startEdit(id, bRaw) {
   const unit = isDef ? "%" : p.unit, base = isDef ? null : editBase(id, ln), b = base?.v;
   const pair = v => unit === "%" ? { "%": String(v), pt: b ? fmtPt(b * v / 100, id) : "" }
                                  : { pt: String(v), "%": b ? fmtPct(v / b * 100) : "" };
-  editing = { id, b: ln, unit, base, tp: pair(p.tp), sl: pair(p.sl), u: String(planU(p)) };
+  editing = { id, b: ln, bar, unit, base, tp: pair(p.tp), sl: pair(p.sl), u: String(planU(p)) };
   render();
 }
 // 調整止盈止損：按「修改」才能改，「確定」才儲存
@@ -781,16 +784,7 @@ function onAction(e) {
     const plans = lsJSON("plans", {}); delete plans[planKey(editing.id, bar, editing.b)]; lsSet("plans", plans);
     recompute(editing.id); editing = null; render(); return;
   }
-  if (act === "ok" && editing) {
-    const u = editing.unit, tp = parseFloat(editing.tp[u]), sl = parseFloat(editing.sl[u]);
-    if (!(tp > 0) || !(sl > 0)) { notify(["請輸入大於 0 的數字"]); return; }
-    const uS = String(editing.u ?? "").trim(); if (!/^\d+$/.test(uS) || +uS < 1) { notify(["每單金額請輸入 1 以上的整數（USDT）"]); return; }
-    const bv = editing.base?.v, pct = v => u === "%" ? v : bv ? v / bv * 100 : null;   // 價差：用取值價換成 % 檢查
-    const warn = planRangeWarn(pct(tp), pct(sl)); if (warn && !confirm(warn)) return;
-    if (editing.id === "__default") { lsSet("planDefault", { tp, sl, unit: "%", u: +uS }); recomputeAll(); }
-    else { const plans = lsJSON("plans", {}); plans[planKey(editing.id, bar, editing.b)] = { tp, sl, unit: editing.unit, u: +uS }; lsSet("plans", plans); recompute(editing.id); }
-    editing = null; render(); return;
-  }
+  if (act === "ok" && editing) { if (savePlan(editing)) { editing = null; render(); } return; }
   if (act === "collapse") {
     const row = btn.closest("details.row"); row.open = false;
     row.scrollIntoView({ behavior: "smooth", block: "nearest" }); return;
@@ -843,15 +837,104 @@ $("notifyBtn").addEventListener("click", async () => {
 });
 $("moreBtn").addEventListener("click", () => { const m = $("more"), open = m.hidden; m.hidden = !open; $("moreBtn").setAttribute("aria-expanded", open); $("moreBtn").textContent = open ? "⚙ 設定 ▴" : "⚙ 設定 ▾"; });
 // 設定區每次打開頁面都是收合的；在設定區以外做其他操作（點卡片、切分頁、改週期…）就自動收回
-const closeMore = () => { if (!$("more").hidden) $("moreBtn").click(); if (editing?.id === "__default") { editing = null; setTimeout(render, 50); } };
+const closeMore = () => { if (!$("more").hidden) $("moreBtn").click(); if (editing?.id === "__default") { stashEdit(); setTimeout(render, 50); } };
 // 等這次點擊做完（按鈕、展開卡片）再收，不會吃掉這一下
+// 用點下去當時的路徑判斷點在哪（按鈕可能已經因為畫面重畫被換掉，target.closest 會找不到）
+const hitIn = (e, sel) => e.composedPath().some(n => n.matches?.(sel));
 document.addEventListener("click", e => {
-  if (!e.target.closest("#more, #moreBtn, .pp-mask")) closeMore();
-  // 止盈止損設定：點設定框以外的地方就收起來（已經改了數字還沒按確定的話先留著，免得白打）
-  if (editing && editing.id !== "__default" && !e.target.closest(".planbox, .pp-mask")) { stashEdit(); setTimeout(render, 50); }
+  if (!hitIn(e, "#more, #moreBtn, .pp-mask")) closeMore();
+  // 止盈止損設定：點設定框以外的地方就收起來（有修改的話，前面已經先跳「還沒儲存」視窗處理過）
+  if (editing && editing.id !== "__default" && !hitIn(e, ".planbox, .pp-mask")) { stashEdit(); setTimeout(render, 50); }
 });
-// 收起止盈止損設定：沒按確定的數字不保留，再打開一律顯示目前真正的設定（跟掛單資訊一致）
+// 儲存止盈止損設定（按「確定」或提示裡的「儲存這個修改」）；不合格就提示並回傳 false
+function savePlan(ed) {
+  const u = ed.unit, tp = parseFloat(ed.tp[u]), sl = parseFloat(ed.sl[u]);
+  if (!(tp > 0) || !(sl > 0)) { notify(["請輸入大於 0 的數字"]); return false; }
+  const uS = String(ed.u ?? "").trim(); if (!/^\d+$/.test(uS) || +uS < 1) { notify(["每單金額請輸入 1 以上的整數（USDT）"]); return false; }
+  const bv = ed.base?.v, pct = v => u === "%" ? v : bv ? v / bv * 100 : null;   // 價差：用取值價換成 % 檢查
+  const warn = planRangeWarn(pct(tp), pct(sl)); if (warn && !confirm(warn)) return false;
+  if (ed.id === "__default") { lsSet("planDefault", { tp, sl, unit: "%", u: +uS }); recomputeAll(); }
+  else { const plans = lsJSON("plans", {}); plans[planKey(ed.id, ed.bar || bar, ed.b)] = { tp, sl, unit: ed.unit, u: +uS }; lsSet("plans", plans); recompute(ed.id); }
+  return true;
+}
+// 收起止盈止損設定（沒有修改、或已經處理完修改時用）
 function stashEdit() { editing = null; }
+// ---- 改了止盈止損還沒按確定：先處理完（儲存／不儲存／繼續修改）才能做別的事 ----
+// 「有修改」＝輸入的數字跟目前已存的設定不一樣（打了又改回原本的不算）
+function editChanged(ed = editing) {
+  if (!ed) return false;
+  const saved = ed.id === "__default" ? planDefault() : planFor(ed.id, ed.bar || bar, ed.b), u = ed.unit;
+  return u !== (saved.unit || "%") || +ed.tp[u] !== +saved.tp || +ed.sl[u] !== +saved.sl || String(ed.u ?? "").trim() !== String(planU(saved)) || ed.tp[u] === "" || ed.sl[u] === "";
+}
+const guardDoc = () => EMBED && window.frameElement ? parent.document : document;   // 嵌在行情頁：視窗開在行情頁上
+// 有修改就跳視窗並回傳 true（呼叫的人要先擋下原本的動作）；proceed＝處理完要接著做的事，cancel＝選「繼續修改」時
+function xGuard(proceed, cancel) {
+  if (guardOpen) return true;
+  if (!editing || !editChanged()) return false;
+  showGuard(proceed, cancel); return true;
+}
+window.xGuard = xGuard;
+window.xEditChanged = () => !!editing && editChanged();
+function showGuard(proceed, cancel) {
+  const ed = editing, doc = guardDoc(), u = ed.unit, pu = u === "%" ? "%" : "";
+  const saved = ed.id === "__default" ? planDefault() : planFor(ed.id, ed.bar || bar, ed.b), su = saved.unit === "%" ? "%" : "";
+  const who = ed.id === "__default" ? "預設" : `${nameOf(ed.id).coin} ${lineName2(ed.b)}`;
+  const mk = (v, old) => String(v) === String(old) ? esc(v || "–") : `<b style="color:var(--warn)">${esc(v || "（空白）")}</b>`;
+  guardOpen = true;
+  const m = doc.createElement("div"); m.className = "pp-mask"; m.id = "edGuard";
+  m.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="止盈止損還沒儲存">
+    <div style="font-weight:700;font-size:16px">⚠ ${esc(who)} 的止盈止損還沒儲存</div>
+    <div style="font-size:14px;line-height:1.8">目前設定：止盈 ${saved.tp}${su}、止損 ${saved.sl}${su}、每單 ${planU(saved)} U<br>
+      你改成：　止盈 ${mk(ed.tp[u], u === saved.unit ? saved.tp : "")}${pu}、止損 ${mk(ed.sl[u], u === saved.unit ? saved.sl : "")}${pu}、每單 ${mk(String(ed.u ?? "").trim(), planU(saved))} U</div>
+    <div style="display:flex;gap:8px">
+      <button class="pp-btn primary" data-g="save" style="flex:1;padding:10px">儲存</button>
+      <button class="pp-btn" data-g="drop" style="flex:1;padding:10px">不儲存</button>
+      <button class="pp-btn" data-g="edit" style="flex:1;padding:10px">繼續修改</button></div></div>`;
+  const close = () => { m.remove(); doc.documentElement.classList.remove("pp-lock"); guardOpen = false; };
+  m.addEventListener("click", e => {
+    const k = e.target.closest("[data-g]")?.dataset.g; if (!k) return;   // 點背景不關：一定要選一個
+    if (k === "save" && !savePlan(ed)) return;                          // 數字不合格：留在視窗，可改選「繼續修改」
+    close();
+    if (k === "edit") { cancel?.(); render(); backToEditor(); return; }
+    editing = null;
+    holdUntil = Date.now() + 150;   // 等剛才那一下做完（卡片展開的狀態要先記下來）再重畫
+    proceed?.();
+    setTimeout(render, 160);
+  });
+  doc.body.appendChild(m); doc.documentElement.classList.add("pp-lock");
+}
+// 「繼續修改」：捲回設定區，游標放進第一個輸入框
+function backToEditor() {
+  const box = ($("list").querySelector(".planbox .ed2") || $("defaults").querySelector(".ed2"))?.closest(".planbox, #defaults"); if (!box) return;
+  if (box.closest("#more") && $("more").hidden) $("moreBtn").click();
+  box.scrollIntoView({ block: "center" });
+  box.querySelector("input")?.focus({ preventScroll: true });
+}
+// 在設定區以外點東西：有修改就先擋下來，處理完再接著點
+const IN_EDIT = () => editing?.id === "__default" ? "#defaults" : ".planbox";
+const ACTIVE = ".rhead, a, button, summary, select, input, textarea, label, [data-act], [data-ord], [data-goord], [data-need], [data-tab], [data-ht]";
+document.addEventListener("click", e => {
+  if (!editing || guardOpen || e.target.closest("#edGuard")) return;
+  const inBox = e.target.closest(IN_EDIT());
+  // 設定區裡會關掉或換掉設定的按鈕：上方「設定 ▴」、切換 MA15／MA30
+  const closer = inBox && e.target.closest('.setbtn, [data-act="pline"]');
+  if (inBox && !closer) return;
+  const t = e.target.closest(ACTIVE);
+  if (xGuard(t ? () => t.click() : null)) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+// 下拉選單（週期、排序…）：選了新的先擋下，處理完再換
+const selPrev = new WeakMap();   // 每個下拉選單改之前的值（被擋下時改回去）
+const markSel = e => { if (e.target.tagName === "SELECT") selPrev.set(e.target, e.target.value); };
+["focusin", "pointerdown"].forEach(ev => document.addEventListener(ev, markSel, true));
+addEventListener("load", () => document.querySelectorAll("select").forEach(el => selPrev.has(el) || selPrev.set(el, el.value)));
+document.addEventListener("change", e => {
+  const el = e.target; if (el.tagName !== "SELECT" || el.closest(IN_EDIT())) return;
+  const v = el.value;
+  if (xGuard(() => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); })) { e.stopImmediatePropagation(); if (selPrev.has(el)) el.value = selPrev.get(el); }
+  else selPrev.set(el, v);
+}, true);
+// 按返回鍵、關掉頁面：網頁沒辦法跳自己的視窗，只能請瀏覽器問「確定要離開嗎？」（有些手機不會問）
+addEventListener("beforeunload", e => { if (!EMBED && editing && editChanged()) { e.preventDefault(); e.returnValue = ""; } });
 // 止盈止損設定區塊整個滑出畫面：自動收起（收起後畫面不跳動）
 let edWatch = 0;
 function edOutCheck() {
@@ -860,10 +943,14 @@ function edOutCheck() {
   const fr = EMBED ? window.frameElement : null, off = fr ? fr.getBoundingClientRect().top : 0;
   const vh = fr ? parent.innerHeight : innerHeight, r = box.getBoundingClientRect(), top = r.top + off, bot = r.bottom + off;
   if (bot > 0 && top < vh) return;
+  if (guardOpen) return;
   if (box.contains(document.activeElement)) document.activeElement.blur();   // 輸入框還在打字狀態時畫面不會重畫，先離開輸入框
-  const h0 = document.documentElement.scrollHeight;
-  stashEdit(); render();
-  if (bot <= 0) { const dh = document.documentElement.scrollHeight - h0; if (fr) { window.__fit?.(); parent.scrollBy(0, dh); } else scrollBy(0, dh); }   // 在畫面上方收起：補回高度差
+  const shut = () => {
+    const h0 = document.documentElement.scrollHeight;
+    stashEdit(); render();
+    if (bot <= 0) { const dh = document.documentElement.scrollHeight - h0; if (fr) { window.__fit?.(); parent.scrollBy(0, dh); } else scrollBy(0, dh); }   // 在畫面上方收起：補回高度差
+  };
+  if (!xGuard(shut)) shut();   // 有修改：先跳視窗（畫面鎖住），處理完才收
 }
 const edOutSoon = () => { if (!edWatch) edWatch = requestAnimationFrame(edOutCheck); };
 addEventListener("scroll", edOutSoon, { passive: true });
@@ -945,7 +1032,7 @@ let focusId = null, flashId = null, flashUntil = 0;
   if (ordView !== "all") ordView = "all";                           // 篩選中可能看不到那張卡片（不記住）
   focusId = flashId = id; flashUntil = Date.now() + 3000;   // 捲到那張卡片、亮框，但不展開
 })();
-["touchstart", "wheel", "keydown"].forEach(ev => addEventListener(ev, () => { focusId = null; }, { once: true, passive: true }));   // 使用者自己捲動了就不再拉回去
+["touchstart", "pointerdown", "wheel", "keydown"].forEach(ev => addEventListener(ev, () => { focusId = null; }, { once: true, passive: true }));   // 使用者自己捲動了就不再拉回去
 
 // ---------- 控制列 ----------
 $("bar").value = bar; $("sort").value = sort; $("freq").value = freq;
@@ -961,7 +1048,7 @@ $("freq").addEventListener("change", e => { freq = +e.target.value; store.set("x
 window.addEventListener("storage", e => { if (e.key === "maLines") render(); });
 window.addEventListener("pageshow", e => { if (e.persisted) render(); });
 // 離開這頁（到行情、回測…）：卡片全部收合、設定收起，回來時畫面是乾淨的
-window.addEventListener("pagehide", () => { openRows.clear(); editing = null; $("list").querySelectorAll("details.row[open]").forEach(r => { r.dataset.auto = "1"; r.open = false; }); if (!$("more").hidden) $("moreBtn").click(); });
+window.addEventListener("pagehide", () => { try { if (guardOpen) { guardDoc().getElementById("edGuard")?.remove(); guardDoc().documentElement.classList.remove("pp-lock"); } } catch {} openRows.clear(); editing = null; $("list").querySelectorAll("details.row[open]").forEach(r => { r.dataset.auto = "1"; r.open = false; }); if (!$("more").hidden) $("moreBtn").click(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
 
 // 嵌在行情頁：連結開在整個頁面、提醒交給行情頁顯示、高度跟著卡片、跳出視窗時蓋滿整個畫面
