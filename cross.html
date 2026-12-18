@@ -43,8 +43,8 @@
   .status { font-size:12px; color:var(--muted); }
   .status.err { color:var(--down); }
 
-  .list { display:flex; flex-direction:column; gap:14px; }
-  details.row { background:var(--panel); border:1px solid #3b434d; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,.35); overflow:hidden; overflow:clip; }
+  .list { display:flex; flex-direction:column; gap:26px; }
+  details.row { background:var(--panel); border:1.5px solid #56606c; border-left:6px solid var(--accent); border-bottom:6px solid var(--accent); border-radius:14px; box-shadow:0 8px 22px rgba(0,0,0,.7); overflow:hidden; overflow:clip; }
   /* 展開時：只留標題列並黏在畫面頂端，直到這張卡片滑完 */
   details.row[open] > summary { position:sticky; top:0; z-index:6; padding-bottom:0; background:var(--panel); box-shadow:0 4px 10px rgba(0,0,0,.45); }
   details.row[open] > summary .pl, details.row[open] > summary .note-sum { display:none; }
@@ -86,6 +86,7 @@
   /* 每條線：取值、方向、狀態、止盈止損 */
   .pl { display:grid; grid-template-columns: auto auto minmax(0, 1fr); gap:4px 10px; align-items:center; font-size:13px; padding:6px 0; }
   .pl + .pl { border-top:1px dashed var(--line); }
+  .pl.ended .s .dir, .pl.ended .s .st { opacity:.45; filter:saturate(.5); }   /* 已結束的線：右上角「做空」「已止損」等標籤淡化（「等待新單」維持） */
   .mtag.atag { background:#f0b429; }
   .mtag { font-size:12px; font-weight:700; color:#0d1117; border-radius:6px; padding:2px 8px; min-width:52px; text-align:center; }
   .pl .v { font: 700 17px var(--mono); font-variant-numeric: tabular-nums; }
@@ -164,6 +165,7 @@
   .htabs { display:flex; gap:6px; margin:4px 0 6px; }
   .htabs button { font-size:12px; padding:4px 12px; border-radius:999px; border:1px solid var(--line); background:var(--panel2); color:var(--muted); cursor:pointer; }
   .htabs button.on { color:var(--fg); border-color:var(--accent); font-weight:700; }
+  .htabs { align-items:center; } .htabs .hbar { margin-left:auto; font-size:12px; font-weight:700; color:var(--warn); border:1px solid var(--warn); border-radius:6px; padding:2px 8px; white-space:nowrap; }   /* 清單是哪個週期 */
   .obar { grid-column:1/4; display:flex; gap:6px 8px; align-items:center; flex-wrap:wrap; }
   .obar .ord { grid-column:auto; flex:1 1 auto; min-width:0; }
   .obar .obtns { display:flex; gap:6px; margin-left:auto; }
@@ -241,7 +243,7 @@
 <main>
   <header>
     <h1>交叉取值總覽</h1>
-    <span class="hlinks"><a class="golink" href="index.html">行情 ›</a><a class="golink" href="backtest.html">回測 ›</a></span>
+    <span class="hlinks"><a class="golink" id="goIdx" href="index.html">行情 ›</a><a class="golink" href="backtest.html">回測 ›</a></span>
   </header>
 
   <div class="controls">
@@ -559,18 +561,18 @@ function preLine(id, p, pv, d) {
 const hasPre = r => r?.preview && Object.values(r.preview).some(v => v.ready);
 const histTab = new Map();   // 每張卡片的取值清單要看全部、MA15 或 MA30
 function renderOrdBar() {
-  let n = 0, need = 0, t = 0; const marked = new Set(), todo = new Set(), pres = new Set();
+  let n = 0, need = 0, t = 0, f = 0; const marked = new Set(), todo = new Set(), pres = new Set(), fill = new Set();
   for (const id of listTab()) { const r = results.get(id); if (!r?.pairs || r.bar !== bar) continue;
     for (const p of r.pairs) {
-      const os = orderState(id, p); if (os) { n++; marked.add(id); if (os.need) need++; }
+      const os = orderState(id, p); if (os) { n++; marked.add(id); if (os.need) need++; if (os.k === "profit" || os.k === "loss") { f++; fill.add(id); } }   // 已進場＝我的單已成交、持倉中
       if (isTodo(id, p)) { t++; todo.add(id); }
     }
     if (hasPre(r)) pres.add(id); }
   const b = (v, text) => `<button data-view="${v}" class="${ordView === v ? "on" : ""}">${text}</button>`;
   $("ordBar").hidden = false;
-  $("ordBar").innerHTML = b("all", "全部") + b("todo", `○ 未掛單 ${t}`) + b("ord", `📌 已掛單 ${n}`) + (pres.size || ordView === "pre" ? b("pre", `⏳ 預告 ${pres.size}`) : "") +
+  $("ordBar").innerHTML = b("all", "全部") + b("todo", `○ 未掛單 ${t}`) + b("ord", `📌 已掛單 ${n}`) + b("fill", `📈 已進場 ${f}`) + (pres.size || ordView === "pre" ? b("pre", `⏳ 預告 ${pres.size}`) : "") +
     (need ? `<button class="warnc" data-need>⚠ ${need} 筆需處理 ›</button>` : "");
-  return { marked, todo, pres };
+  return { marked, todo, pres, fill };
 }
 function render() {
   // 正在輸入時先不重畫，離開輸入框後再更新
@@ -580,11 +582,12 @@ function render() {
   if (Date.now() < holdUntil) { clearTimeout(holdT); holdT = setTimeout(render, holdUntil - Date.now() + 5); return; }   // 剛處理完、正在接著做剛才那一下：等它做完
   renderLater = false;
   renderTabs(); renderDefaults();
-  const { marked, todo, pres } = renderOrdBar();
+  const { marked, todo, pres, fill } = renderOrdBar();
   let ids = listTab();
   if (ordView === "ord") ids = ids.filter(id => marked.has(id));
   if (ordView === "todo") ids = ids.filter(id => todo.has(id));
   if (ordView === "pre") ids = ids.filter(id => pres.has(id));
+  if (ordView === "fill") ids = ids.filter(id => fill.has(id));
   if (sort === "recent") ids.sort((a, b) => sortKey(b) - sortKey(a));
   else if (sort === "near") ids.sort((a, b) => sortKey(a) - sortKey(b));
   const notes = lsJSON("notes", {}), plans = lsJSON("plans", {});
@@ -641,7 +644,7 @@ function render() {
     const ht = histTab.get(id) || "all";
     const hist = r.pairs.filter(p => ht === "all" || p.b === +ht).flatMap(p => p.rounds.map(R => ({ ...R, pair: `${p.a}×${p.b}` }))).sort((x, y) => y.e.ts - x.e.ts).slice(0, ht === "all" ? 10 : 20);
     const htabs = `<div class="htabs">${[["all", "全部"], ...r.pairs.map(p => [String(p.b), `MA${p.b}`])].map(([v, t]) =>
-      `<button data-ht="${v}" data-id="${esc(id)}" class="${ht === v ? "on" : ""}">${t}</button>`).join("")}</div>`;
+      `<button data-ht="${v}" data-id="${esc(id)}" class="${ht === v ? "on" : ""}">${t}</button>`).join("")}<span class="hbar">${esc([...$("bar").options].find(o => o.value === bar)?.textContent || bar)} 的取值紀錄</span></div>`;
     return `<details class="row${fresh ? " fresh" : ""}${id === flashId && Date.now() < flashUntil ? " focus" : ""}" data-id="${esc(id)}"${openRows.has(id) ? " open" : ""}>
       <summary>${head(fresh, fmt(r.price, d))}${lines}${aLine}${note}</summary>
       <div class="rbody">
@@ -660,7 +663,7 @@ function render() {
         <div class="rfoot">${EMBED ? "<span></span>" : `<a href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}">即時行情 ›</a>`}<button data-act="collapse">收合 ▲</button></div>
       </div>
     </details>`;
-  }).join("") || `<div class="status">${ordView === "todo" ? "沒有已取值、還沒掛單的交易對。" : ordView === "ord" ? "還沒有標示已掛單的交易對。" : `「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「⚙ 設定 → ✎ 編輯清單」加入。`}</div>`;
+  }).join("") || `<div class="status">${ordView === "todo" ? "沒有已取值、還沒掛單的交易對。" : ordView === "ord" ? "還沒有標示已掛單的交易對。" : ordView === "fill" ? "還沒有已成交、持倉中的單（標示已掛單後，價格碰到掛單價才算進場）。" : `「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「⚙ 設定 → ✎ 編輯清單」加入。`}</div>`;
   if (focusId) {                                                    // 從行情頁回來：捲到那張卡片（讀完資料前排序可能還會變，讀完才停）
     const el = $("list").querySelector(`details.row[data-id="${CSS.escape(focusId)}"]`);
     if (el) el.scrollIntoView({ block: "start" });
@@ -833,7 +836,9 @@ function goNeed() {
   if (!bs.length) return;
   needAt = (needAt + 1) % bs.length; goOrd(bs[needAt]);
 }
-$("ordBar").addEventListener("click", e => { if (e.target.closest("[data-need]")) return goNeed(); const v = e.target.closest("[data-view]")?.dataset.view; if (!v) return; ordView = v; lsSet("xOrdView", v); render(); });
+$("ordBar").addEventListener("click", e => { if (e.target.closest("[data-need]")) return goNeed(); const v = e.target.closest("[data-view]")?.dataset.view; if (!v) return; ordView = v; lsSet("xOrdView", v);
+  $("list").querySelectorAll("details.row[open]").forEach(r => { r.dataset.auto = "1"; r.open = false; }); openRows.clear(); editing = null;   // 換篩選：卡片全部收合
+  render(); });
 loadTicks().then(changed => { if (changed) { recomputeAll(); render(); } });
 
 // 瀏覽器通知（網頁開著或在背景時）
@@ -1033,6 +1038,7 @@ document.querySelector(".mtabs").addEventListener("click", e => {
   tab = b.dataset.tab; store.set("xTab", tab); render();
 });
 
+$("goIdx").addEventListener("click", e => { e.currentTarget.href = `index.html?bar=${encodeURIComponent(bar)}`; });   // 到行情頁：帶目前的週期過去
 // 從行情頁回來（cross.html?inst=SOL-USDT-SWAP&bar=2H）：切到同一個週期與分頁，展開並捲到那張卡片
 let focusId = null, flashId = null, flashUntil = 0;
 (() => {
