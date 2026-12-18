@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="交叉取值">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>策略回測</title>
-<link rel="stylesheet" href="common.css?v=51">
+<link rel="stylesheet" href="common.css?v=52">
 <style>
   /* 策略回測：用跟「交叉取值總覽」同一套取值與止盈止損規則，回頭跑過去的 K 棒，再依押注規則算盈虧 */
   .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
@@ -271,7 +271,7 @@
   </details>
   </div>
 </main>
-<script src="common.js?v=81"></script>
+<script src="common.js?v=82"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -907,8 +907,8 @@ function scanHtml(R, cls) {
 }
 async function runScan() {
   const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.4,2.5");
-  if (!tps.length || !sls.length) return alert("請輸入止盈、止損的百分比");
-  { const w = planRangeWarn(Math.min(...tps) < PLAN_MIN ? Math.min(...tps) : Math.max(...tps), Math.min(...sls) < PLAN_MIN ? Math.min(...sls) : Math.max(...sls)); if (w && !confirm(w.replace("確定要用這個數字嗎？", "清單裡有超出範圍的數字，確定要照跑嗎？"))) return; }
+  if (!tps.length || !sls.length) return uiTell("⚠ 還不能開始", "請輸入止盈、止損的百分比。");
+  { const w = planRangeWarn(Math.min(...tps) < PLAN_MIN ? Math.min(...tps) : Math.max(...tps), Math.min(...sls) < PLAN_MIN ? Math.min(...sls) : Math.max(...sls)); if (w && !(await uiAsk(RANGE_T, w.replace("確定要用這個數字嗎？", "清單裡有超出範圍的數字，確定要照跑嗎？"), "照跑", "回去修改"))) return; }
   const ok = last.runs.filter(r => r.ctx), total = tps.length * sls.length * ok.length; let k = 0;
   if (!lockRun("bt")) return; stopFlag = false; $("scanStop").hidden = false;
   const prog = t => { const el = $("scanProg"); if (el) el.textContent = t; };
@@ -1000,8 +1000,8 @@ function multiHtml(cls, tps, sls, curPlan) {
 }
 async function runMulti() {
   const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.4,2.5"), sel = multiSel();
-  if (!tps.length || !sls.length) return alert("請輸入止盈、止損的百分比");
-  { const w = planRangeWarn(Math.min(...tps) < PLAN_MIN ? Math.min(...tps) : Math.max(...tps), Math.min(...sls) < PLAN_MIN ? Math.min(...sls) : Math.max(...sls)); if (w && !confirm(w.replace("確定要用這個數字嗎？", "清單裡有超出範圍的數字，確定要照跑嗎？"))) return; }
+  if (!tps.length || !sls.length) return uiTell("⚠ 還不能開始", "請輸入止盈、止損的百分比。");
+  { const w = planRangeWarn(Math.min(...tps) < PLAN_MIN ? Math.min(...tps) : Math.max(...tps), Math.min(...sls) < PLAN_MIN ? Math.min(...sls) : Math.max(...sls)); if (w && !(await uiAsk(RANGE_T, w.replace("確定要用這個數字嗎？", "清單裡有超出範圍的數字，確定要照跑嗎？"), "照跑", "回去修改"))) return; }
   const e = last.e, endDay = new Date(last.to + "T00:00:00");
   const ranges = sel.map(sp => ({ sp, s: new Date(presetRange(sp, endDay)[0] + "T00:00:00").getTime() })).sort((a, b) => b.s - a.s);
   const sMin = Math.min(...ranges.map(r => r.s)), insts = last.runs.filter(r => r.ctx).map(r => r.inst);
@@ -1040,9 +1040,10 @@ $("out").addEventListener("click", e => {
   else if (d.cs) { cmpSort = cmpSort.k === d.cs ? { k: d.cs, dir: -cmpSort.dir } : { k: d.cs, dir: d.cs === "dd" || d.cs === "noCash" ? 1 : -1 }; }
   else if (d.cr) { const { out } = cmpRows(simulate(last.runs)); out.sort((a, b) => (a[cmpSort.k] - b[cmpSort.k]) * cmpSort.dir); const x = out[+d.cr];
     if (!x || x.cur) return;
-    if (!confirm(`把「資金與進場策略」改成：\n${x.label}\n\n確定套用嗎？`)) return;
-    for (const k of ["roundMode", "lossMax", "winMax", "stopLoss"]) if (x.o[k] != null) cfg[k] = String(x.o[k]);
-    saveCfg(); renderForm(); }
+    uiAsk("🔁 套用這組資金與進場策略", `把「資金與進場策略」改成：\n${x.label}`, "套用").then(ok => { if (!ok) return;
+      for (const k of ["roundMode", "lossMax", "winMax", "stopLoss"]) if (x.o[k] != null) cfg[k] = String(x.o[k]);
+      saveCfg(); renderForm(); showResult(); });
+    return; }
   else if (d.hc) { const [tp, sl] = d.hc.split("|").map(Number); scanPick = scanPick && scanPick.tp === tp && scanPick.sl === sl ? null : { tp, sl }; }
   else if (t.id === "scanGo") { runScan(); return; }
   else if (t.id === "multiGo") { runMulti(); return; }
@@ -1050,12 +1051,12 @@ $("out").addEventListener("click", e => {
   else if (d.mr) { const s0 = new Set(multiSel()); s0.has(d.mr) ? s0.delete(d.mr) : s0.add(d.mr); if (!s0.size) return; cfg.multiR = cfg.presets.filter(x => s0.has(x)); saveCfg(); }
   else if (d.mall !== undefined) multiAll = !multiAll;
   else if (d.mapply) { const tp = +d.atp, sl = +d.asl;
-    if (d.mapply === "bt") { if (!confirm(`把上面的「止盈止損」改成「這次回測自訂」：止盈 ${tp}%、止損 ${sl}%？\n改完要再按「開始回測」才會用新設定重跑。`)) return;
-      Object.assign(cfg, { planMode: "custom", cTp: String(tp), cSl: String(sl) }); saveCfg(); renderForm(); return; }
+    if (d.mapply === "bt") { uiAsk("🧪 改成這組止盈止損回測", `把上面的「止盈止損」改成「這次回測自訂」：止盈 ${tp}%、止損 ${sl}%。\n改完要再按「開始回測」才會用新設定重跑。`, "改成這組").then(ok => {
+      if (ok) { Object.assign(cfg, { planMode: "custom", cTp: String(tp), cSl: String(sl) }); saveCfg(); renderForm(); } }); return; }
     const run = last.runs.find(r => r.ctx), ln = run.ctx.strat === "A" ? "A" : cfg.lines[0], name = `${coin(run.inst)} ${last.bar} ${lineLab(ln)}`;
-    if (!confirm(`把「${name}」在取值總覽的止盈止損存成：止盈 ${tp}%、止損 ${sl}%？\n（會取代原本的設定，取值總覽的止盈止損價和提醒都會改用這組）`)) return;
+    uiAsk("💾 存成取值總覽的止盈止損", `把「${name}」在取值總覽的止盈止損存成：止盈 ${tp}%、止損 ${sl}%。\n（會取代原本的設定，取值總覽的止盈止損價和提醒都會改用這組）`, "存檔").then(ok => { if (!ok) return;
     const plans = lsJSON("plans", {}), pk = planKey(run.inst, last.bar, ln); plans[pk] = { ...(plans[pk] || {}), tp, sl, unit: "%", src: "bt" }; lsSet("plans", plans);   // src＝回測存過來的（取值總覽標「推薦」），每單盈虧金額保留
-    alert(`已存成 ${name} 的止盈止損。`); return; }
+    uiTell("✅ 已存檔", `已存成 ${name} 的止盈止損。`); }); return; }
   else if (t.id === "scanStop") { stopFlag = true; return; }
   showResult();
 });
@@ -1092,7 +1093,7 @@ function exportCsv(R) {
 let running = null;
 const RUN_BTNS = ["go", "scanGo", "multiGo", "anaGo"], RUN_TXT = { bt: "🧪 回測正在跑", hc: "🩺 健康檢查正在跑" };
 function lockRun(who) {
-  if (who && running) { alert(`${RUN_TXT[running]}，請等它跑完或按「停止」再開始。`); return false; }
+  if (who && running) { uiTell("⏳ 另一個正在跑", `${RUN_TXT[running]}，請等它跑完或按「停止」再開始。`); return false; }
   running = who;
   RUN_BTNS.forEach(id => { const b = $(id); if (b) b.disabled = !!who; });
   const n = $("busyNote"); n.hidden = !who; if (who) n.textContent = `${RUN_TXT[who]}，完成或按「停止」之前，其他「開始」按鈕先鎖住。`;
@@ -1113,13 +1114,13 @@ $("ptabs").addEventListener("click", e => { const b = e.target.closest("button[d
 // ================= 執行 =================
 $("go").addEventListener("click", async () => {
   const coins = cfg.coins.filter(id => list.includes(id));
-  if (!coins.length) return alert("請先選擇至少一個幣種");
-  if (!isA() && !cfg.lines.length) return alert("請選擇 MA15 或 MA30");
-  if (cfg.planMode === "custom" && !(+cfg.cTp > 0 && +cfg.cSl > 0)) return alert("「這次回測自訂」的止盈、止損請輸入大於 0 的數字（不能是 0 或空白）");
-  if (cfg.planMode === "custom") { const w = planRangeWarn(+cfg.cTp, +cfg.cSl); if (w && !confirm(w)) return; }
+  if (!coins.length) return uiTell("⚠ 還不能開始", "請先選擇至少一個幣種。");
+  if (!isA() && !cfg.lines.length) return uiTell("⚠ 還不能開始", "請選擇 MA15 或 MA30。");
+  if (cfg.planMode === "custom" && !(+cfg.cTp > 0 && +cfg.cSl > 0)) return uiTell("⚠ 還不能開始", "「這次回測自訂」的止盈、止損請輸入大於 0 的數字（不能是 0 或空白）。");
+  if (cfg.planMode === "custom") { const w = planRangeWarn(+cfg.cTp, +cfg.cSl); if (w && !(await uiAsk(RANGE_T, w, "照用", "回去修改"))) return; }
   const s = new Date(cfg.from + "T00:00:00").getTime(), e = new Date(cfg.to + "T23:59:59.999").getTime();
-  if (!(s < e)) return alert("開始日期要早於結束日期");
-  if (moneyErrors()) return alert("「資金與進場策略」有欄位不正確，請先修正（紅框）");
+  if (!(s < e)) return uiTell("⚠ 還不能開始", "開始日期要早於結束日期。");
+  if (moneyErrors()) return uiTell("⚠ 還不能開始", "「資金與進場策略」有欄位不正確，請先修正（紅框）。");
   if (!lockRun("bt")) return;
   stopFlag = false; $("stop").hidden = false; $("progBox").hidden = false; $("out").before($("progBox")); showAll = false;
   const runs = [], t0 = Date.now();

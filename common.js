@@ -170,6 +170,26 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 const planDefault = () => ({ ...PLAN_DEFAULT, ...lsJSON("planDefault", {}) });
 // 止盈止損的合理範圍（%）：太小會被手續費＋滑價（來回約 0.07%～0.1%）吃掉大半，且容易同一根 K 棒裡就碰到；太大很少碰到、持倉很久，止損一次虧很多
 const PLAN_MIN = 0.5, PLAN_MAX = 15;
+// ---- 網頁自己的提示／確認視窗（取代瀏覽器內建的 alert／confirm：內建的標題固定是網址，不能改） ----
+// 回傳 Promise：按確定＝true、取消或點背景＝false。cancel 給空字串＝只有一個按鈕的提示。嵌在行情頁時開在行情頁上
+const uiDoc = () => { try { if (window.frameElement && parent.document.body) return parent.document; } catch {} return document; };
+function uiAsk(title, msg, ok = "確定", cancel = "取消", head = "") {
+  return new Promise(res => {
+    const doc = uiDoc();
+    if (!doc.body) return res(cancel ? confirm(`${title}\n\n${msg}`) : (alert(`${title}\n\n${msg}`), true));   // 頁面還沒建好：退回內建視窗
+    const m = doc.createElement("div"), html = doc.documentElement, locked = html.classList.contains("pp-lock");
+    m.className = "pp-mask ui-ask";
+    m.innerHTML = `<div class="pp-sheet" role="${cancel ? "alertdialog" : "dialog"}" aria-modal="true" aria-label="${esc(title)}">
+      <div class="ua-t">${esc(title)}</div>
+      <div class="ua-m">${head ? `<b>${esc(head)}</b>\n` : ""}${esc(msg)}</div>
+      <div class="ua-b">${cancel ? `<button class="pp-btn" data-a="0">${esc(cancel)}</button>` : ""}<button class="pp-btn primary" data-a="1">${esc(ok)}</button></div></div>`;
+    const done = v => { m.remove(); if (!locked) html.classList.remove("pp-lock"); res(v); };
+    m.addEventListener("click", e => { const a = e.target.closest("[data-a]")?.dataset.a; if (a) done(a === "1"); else if (e.target === m) done(!cancel); });   // 點背景＝取消（只有提示時＝知道了）
+    doc.body.appendChild(m); html.classList.add("pp-lock");
+  });
+}
+const uiTell = (title, msg, ok = "知道了") => uiAsk(title, msg, ok, "");
+const RANGE_T = "⚠ 止盈止損超出合理範圍";
 function planRangeWarn(tp, sl) {
   const bad = [["止盈", tp], ["止損", sl]].filter(([, v]) => v != null && (v < PLAN_MIN || v > PLAN_MAX));
   if (!bad.length) return "";
@@ -881,9 +901,11 @@ const FWD = (() => {
         const sb = e.target.closest("[data-fwdsb]"); if (sb) { fbar = sb.dataset.fwdsb; return render(); }
         const fb = e.target.closest("[data-fwdb]");
         if (fb) { const b = fb.dataset.fwdb, cur = fwdBars(), on = cur.includes(b);
-          if (on && cur.length === 1) { alert("至少要記錄 1 個週期。"); return; }
-          if (on && !confirm(`停止記錄 ${b}？\n已記下的 ${b} 紀錄會保留；之後再加回來，會從那時候重新開始記（中間的不補）。`)) return;
-          fwdSetBars(on ? cur.filter(x => x !== b) : FWD_BAR_OK.filter(x => x === b || cur.includes(x))); window.dispatchEvent(new Event("fwdbars")); return render(); }
+          if (on && cur.length === 1) { uiTell("⚠ 至少要記錄 1 個週期", "前瞻紀錄至少要留一個週期，請先勾選別的週期再停止這個。"); return; }
+          const apply = () => { fwdSetBars(on ? cur.filter(x => x !== b) : FWD_BAR_OK.filter(x => x === b || cur.includes(x))); window.dispatchEvent(new Event("fwdbars")); render(); };
+          if (on) uiAsk(`⏸ 停止記錄 ${b}`, `已記下的 ${b} 紀錄會保留；之後再加回來，會從那時候重新開始記（中間的不補）。`, "停止記錄").then(ok => ok && apply());
+          else apply();
+          return; }
         const m = e.target.closest("[data-fwdm]");
         if (m) { const log = lsJSON(FWD_KEY, []), x = log.find(y => y.k === m.dataset.fwdm); if (x) { x.m = x.m === m.dataset.v ? undefined : m.dataset.v; lsSet(FWD_KEY, log); } render(); }
       });
@@ -1403,7 +1425,7 @@ const BK = (() => {
   async function copySync() {
     const url = sheet.querySelector("#syncBox").dataset.url; if (!url) return;
     try { await navigator.clipboard.writeText(url); notify?.(["已複製同步連結"]); }
-    catch { prompt("複製這個連結：", url); }
+    catch { uiTell("📋 複製同步連結", `沒辦法自動複製，請長按下面的連結自己複製：\n\n${url}`); }
   }
   async function shareSync() {
     const url = sheet.querySelector("#syncBox").dataset.url; if (!url) return;
@@ -1416,7 +1438,7 @@ const BK = (() => {
       history.replaceState(null, "", location.pathname + location.search);
       const r = addPart(p);
       if (typeof r === "string") return applyCode(r);
-      return alert(`已收到同步資料第 ${p[2]}／${p[3]} 張（目前收齊 ${r.got}／${r.n}）。\n請繼續掃描其他張；用這個網頁「備份／同步」裡的「📷 掃描 QR 碼」可以一次掃完。`);
+      return uiTell(`📷 已收到第 ${p[2]}／${p[3]} 張`, `目前收齊 ${r.got}／${r.n} 張。\n請繼續掃描其他張；用這個網頁「備份／同步」裡的「📷 掃描 QR 碼」可以一次掃完。`);
     }
     const m = /^#sync=([01]\.[\w-]+)$/.exec(location.hash); if (!m) return;
     history.replaceState(null, "", location.pathname + location.search);
@@ -1428,13 +1450,13 @@ const BK = (() => {
       if (!obj?.d || typeof obj.d !== "object") throw new Error("內容不完整");
       const mins = Math.round((Date.now() - obj.t) / 6e4);
       const age = mins < 1 ? "剛剛" : mins < 60 ? `${mins} 分鐘前` : mins < 1440 ? `${Math.round(mins / 60)} 小時前` : `${Math.round(mins / 1440)} 天前`;
-      if (!confirm(`要匯入同步資料嗎？\n\n產生時間：${age}${mins >= 30 ? "（有點舊，確認是最新的再匯入）" : ""}\n內容：${summary(obj.d)}\n\n這台裝置的交易對、止盈止損、已掛單、筆記會被覆蓋。`)) return;
+      if (!(await uiAsk("🔄 匯入同步資料", `產生時間：${age}${mins >= 30 ? "（有點舊，確認是最新的再匯入）" : ""}\n內容：${summary(obj.d)}\n\n這台裝置的交易對、止盈止損、已掛單、筆記會被覆蓋。`, "匯入"))) return;
       for (const k of Object.keys(collect())) if (!LOCAL.has(k)) localStorage.removeItem(k);   // 全部同步項目先清掉（止盈止損沒帶＝都用預設）
       for (const [k, v] of Object.entries(obj.d)) if (typeof v === "string" && !SKIP.has(k) && !LOCAL.has(k)) localStorage.setItem(k, v);
       localStorage.removeItem("planSeen");   // 提醒紀錄重新開始，避免匯入後一次跳一堆
       lsSet("bkHash", hash(collect()));
-      alert("已同步，頁面將重新載入。"); location.reload();
-    } catch (e) { alert(`同步失敗：這個連結無法讀取（${e.message}）`); }
+      await uiTell("✅ 已同步", "頁面將重新載入。", "重新載入"); location.reload();
+    } catch (e) { uiTell("⚠ 同步失敗", `這個連結無法讀取（${e.message}）`); }
   }
   // ---- 網頁內掃描 QR 碼：不用另外開相機 App ----
   let scan = null;
@@ -1519,7 +1541,7 @@ const BK = (() => {
       if (i < 0) throw new Error("不是這個網站的備份檔");
       const obj = JSON.parse(text.slice(i + MARK.length).trim());
       if (!obj?.data || typeof obj.data !== "object") throw new Error("備份檔內容不完整");
-      if (!confirm(`要用這個備份檔還原嗎？\n目前手機上的筆記與設定會被覆蓋。\n（前瞻紀錄會合併，兩邊的都保留，不會變少）`)) return;
+      if (!(await uiAsk("📂 用備份檔還原", "目前手機上的筆記與設定會被覆蓋。\n（前瞻紀錄會合併，兩邊的都保留，不會變少）", "還原"))) return;
       const curOrd = lsJSON(FWD_ORD, null), curLog = lsJSON(FWD_KEY, []), curStarts = lsJSON("fwdStarts", null), curBars = lsJSON("fwdBars", null);
       for (const k of Object.keys(collect())) localStorage.removeItem(k);
       for (const [k, v] of Object.entries(obj.data)) if (typeof v === "string" && !SKIP.has(k)) localStorage.setItem(k, v);
@@ -1532,8 +1554,8 @@ const BK = (() => {
       if (curStarts || Object.keys(bkStarts).length) lsSet("fwdStarts", st);
       if (curBars || bkBars.length) lsSet("fwdBars", [...new Set([...(curBars || []), ...bkBars])]);
       lsSet("bkHash", hash(collect())); lsSet("bkLast", Date.now());
-      alert("已還原，頁面將重新載入。"); location.reload();
-    } catch (e) { alert(`還原失敗：${e.message}`); }
+      await uiTell("✅ 已還原", "頁面將重新載入。", "重新載入"); location.reload();
+    } catch (e) { uiTell("⚠ 還原失敗", e.message); }
   }
   // 提醒：超過設定天數、且資料有變動才提醒；「稍後」延後一天
   function due() {
@@ -1630,7 +1652,7 @@ const INSTALL = (() => {
   document.addEventListener("click", async e => {
     if (!e.target.closest("#installBtn")) return;
     if (prompt) { prompt.prompt(); await prompt.userChoice.catch(() => {}); prompt = null; sync(); return; }
-    alert(ios ? "iPhone／iPad 安裝方式：\n1. 用 Safari 開這個網頁（Chrome、LINE 內建瀏覽器不行）\n2. 按下方的「分享」\n3. 選「加入主畫面」→「新增」\n\n⚠ 桌面 App 的資料和 Safari 分頁是分開的：請先在這裡用「💾 備份／同步」匯出，再到桌面 App 裡匯入（用 App 內的「📷 掃描 QR 碼」，不要用相機）。"
+    uiTell("📲 安裝到主畫面", ios ? "iPhone／iPad 安裝方式：\n1. 用 Safari 開這個網頁（Chrome、LINE 內建瀏覽器不行）\n2. 按下方的「分享」\n3. 選「加入主畫面」→「新增」\n\n⚠ 桌面 App 的資料和 Safari 分頁是分開的：請先在這裡用「💾 備份／同步」匯出，再到桌面 App 裡匯入（用 App 內的「📷 掃描 QR 碼」，不要用相機）。"
       : "請用 Chrome 右上角「⋮」選單 →「安裝應用程式」（或「加到主畫面」→「安裝」）。");
   });
   addEventListener("DOMContentLoaded", sync); sync();

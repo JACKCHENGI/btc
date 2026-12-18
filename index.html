@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="交叉取值">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>BTC 行情</title>
-<link rel="stylesheet" href="common.css?v=51">
+<link rel="stylesheet" href="common.css?v=52">
 <style>
   /* 行情頁：交易對與價格 → 週期 → 圖表 → 交叉取值 → 設定（共用樣式在 common.css） */
   main { gap:10px; }
@@ -173,7 +173,7 @@
   </details>
 </main>
 
-<script src="common.js?v=81"></script>
+<script src="common.js?v=82"></script>
 <script>
 const API = `${OKX}/market`;
 const BAR_MS = { "1m":6e4, "3m":18e4, "5m":3e5, "15m":9e5, "30m":18e5, "1H":36e5, "2H":72e5, "4H":144e5, "6H":216e5, "12H":432e5, "1D":864e5, "1W":6048e5 };
@@ -708,7 +708,7 @@ $("xStick").addEventListener("click", () => { try { $("xFrame").contentWindow.xC
 const xGuard = (proceed) => { try { return !!$("xFrame").contentWindow.xGuard?.(proceed); } catch { return false; } };
 const X_ACTIVE = "a, button, summary, select, input, label, #xStick, [data-step], [data-v]";
 document.addEventListener("click", e => {
-  if (e.target.closest("#edGuard")) return;
+  if (e.target.closest("#edGuard, .ui-ask")) return;
   const t = e.target.closest(X_ACTIVE);
   if (xGuard(t ? () => t.click() : null)) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);

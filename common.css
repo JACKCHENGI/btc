@@ -158,3 +158,10 @@ select option:disabled { color:var(--muted); }
 #scBody h2 { font-size:17px; margin:0; } #scBody h2 small { color:var(--muted); font-weight:400; font-size:13px; }
 .sc-go { display:block; text-align:center; text-decoration:none; }
 .sc-row small { color:var(--muted); font-size:11px; }
+
+/* 網頁自己的提示／確認視窗（uiAsk）：蓋在其他視窗上面 */
+.ui-ask { z-index:70; }
+.ui-ask .ua-t { font-weight:700; font-size:17px; }
+.ui-ask .ua-m { font-size:14px; line-height:1.7; white-space:pre-line; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
+.ui-ask .ua-b { display:flex; gap:8px; }
+.ui-ask .ua-b .pp-btn { flex:1; padding:11px; }
