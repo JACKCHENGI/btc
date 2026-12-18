@@ -251,6 +251,24 @@
   .srow.sel select { width:auto; flex:none; }
   .srow.n-on { color:var(--up); } .srow.n-off { color:var(--warn); }
   .sgrp .defaults { border:0; border-radius:0; background:none; padding:11px 14px; font-size:13px; }
+  .jump { position:sticky; top:0; z-index:8; display:flex; align-items:center; gap:6px; padding:8px 2px; margin:0 -2px; background:var(--bg); }
+  .jump .jcur { flex:none; font:700 13px var(--mono); color:var(--fg); background:#1e3a5f; border:1px solid var(--accent); border-radius:999px; padding:6px 12px; cursor:pointer; }
+  .jump .jcur small { font:400 11px system-ui; color:var(--muted); margin-left:4px; }
+  .jhot { flex:1; min-width:0; display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; padding:2px 2px 2px 4px; }
+  .jhot::-webkit-scrollbar { display:none; }
+  .jhot:empty::before { content:"目前沒有需要注意的幣"; font-size:12px; color:var(--muted); align-self:center; }
+  .jump .jhot button, .jgrid button { flex:none; position:relative; font:700 13px var(--mono); color:var(--fg); background:#212b37; border:1px solid #3d4a5a; border-radius:999px; padding:6px 13px; cursor:pointer; }
+  .jhot button.on, .jgrid button.on { background:var(--accent); border-color:var(--accent); color:#0d1117; }
+  .jump i, .jgrid i, .jleg i { position:absolute; top:-2px; right:-2px; width:9px; height:9px; border-radius:50%; border:2px solid var(--bg); }
+  i.d-need { background:var(--down); } i.d-fresh { background:var(--warn); } i.d-ord { background:var(--accent); }
+  .jgrid { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; }
+  .jgrid button { border-radius:10px; padding:10px 4px; text-align:center; }
+  .jleg { display:flex; gap:14px; font-size:12px; color:var(--muted); }
+  .jleg span { position:relative; padding-left:14px; } .jleg i { top:3px; left:0; right:auto; border:0; }
+  details.row[open] > summary { top:var(--jh, 0px); }
+  details.row { scroll-margin-top:calc(var(--jh, 0px) + 8px); }   /* 展開卡片的標題列固定在跳轉列下面 */
+  #toTop { position:fixed; left:16px; bottom:calc(env(safe-area-inset-bottom,0px) + 20px); z-index:40; width:46px; height:46px; border-radius:50%; border:1px solid var(--accent); background:#1e3a5f; color:var(--fg); font-size:22px; font-weight:700; box-shadow:0 4px 14px rgba(0,0,0,.6); cursor:pointer; }
+  #toTop[hidden] { display:none; }
 </style>
 </head>
 <body>
@@ -309,6 +327,7 @@
   </div>
 
   <div class="ordbar" id="ordBar" hidden></div>
+  <div class="jump" id="jumpBar" hidden></div>
   <div class="status" id="focusMiss" hidden></div>
   <div class="status" id="status">讀取中…</div>
   <div class="list" id="list"></div>
@@ -325,6 +344,7 @@
     「📌 我已掛這一單」只是網頁上的記號，用來追蹤你自己的單；網頁不會、也不能替你下單或撤單。顯示「請撤單」時，請到交易所撤單後再清除標示。已成交、持倉中的單如果你在交易所自己平倉了，按「我已手動出場」，網頁就不再追蹤它的止盈止損。
   </details>
 </main>
+<button type="button" id="toTop" aria-label="回到最上面" hidden>↑</button>
 
 <script src="common.js?v=82"></script>
 <script>
@@ -581,10 +601,10 @@ function preLine(id, p, pv, d) {
 const hasPre = r => r?.preview && Object.values(r.preview).some(v => v.ready);
 const histTab = new Map();   // 每張卡片的取值清單要看全部、MA15 或 MA30
 function renderOrdBar() {
-  let n = 0, need = 0, t = 0, f = 0; const marked = new Set(), todo = new Set(), pres = new Set(), fill = new Set();
+  let n = 0, need = 0, t = 0, f = 0; const marked = new Set(), todo = new Set(), pres = new Set(), fill = new Set(), needs = new Set();
   for (const id of listTab()) { const r = results.get(id); if (!r?.pairs || r.bar !== bar) continue;
     for (const p of r.pairs) {
-      const os = orderState(id, p); if (os) { n++; marked.add(id); if (os.need) need++; if (os.k === "profit" || os.k === "loss") { f++; fill.add(id); } }   // 已進場＝我的單已成交、持倉中
+      const os = orderState(id, p); if (os) { n++; marked.add(id); if (os.need) { need++; needs.add(id); } if (os.k === "profit" || os.k === "loss") { f++; fill.add(id); } }   // 已進場＝我的單已成交、持倉中
       if (isTodo(id, p)) { t++; todo.add(id); }
     }
     if (hasPre(r)) pres.add(id); }
@@ -592,7 +612,7 @@ function renderOrdBar() {
   $("ordBar").hidden = false;
   $("ordBar").innerHTML = b("all", "全部") + b("todo", `○ 未掛單 ${t}`) + b("ord", `📌 已掛單 ${n}`) + b("fill", `📈 已進場 ${f}`) + (pres.size || ordView === "pre" ? b("pre", `⏳ 預告 ${pres.size}`) : "") +
     (need ? `<button class="warnc" data-need>⚠ ${need} 筆需處理 ›</button>` : "");
-  return { marked, todo, pres, fill };
+  return { marked, todo, pres, fill, needs };
 }
 function render() {
   // 正在輸入時先不重畫，離開輸入框後再更新
@@ -602,7 +622,7 @@ function render() {
   if (Date.now() < holdUntil) { clearTimeout(holdT); holdT = setTimeout(render, holdUntil - Date.now() + 5); return; }   // 剛處理完、正在接著做剛才那一下：等它做完
   renderLater = false;
   renderTabs(); renderDefaults();
-  const { marked, todo, pres, fill } = renderOrdBar();
+  const { marked, todo, pres, fill, needs } = renderOrdBar();
   let ids = listTab();
   if (ordView === "ord") ids = ids.filter(id => marked.has(id));
   if (ordView === "todo") ids = ids.filter(id => todo.has(id));
@@ -611,6 +631,10 @@ function render() {
   if (sort === "recent") ids.sort((a, b) => sortKey(b) - sortKey(a));
   else if (sort === "near") ids.sort((a, b) => sortKey(a) - sortKey(b));
   const notes = lsJSON("notes", {}), plans = lsJSON("plans", {});
+  // 重畫前記住畫面上第一張卡片（或剛跳過去那張）的位置，重畫後補回高度差：上面卡片內容變長變短時畫面不會亂跳
+  const jb0 = $("jumpBar").getBoundingClientRect().bottom, rows0 = [...$("list").querySelectorAll("details.row[data-id]")];
+  const anc = scrollY < 40 ? null : rows0.find(r => r.dataset.id === jumpPin) || rows0.find(r => r.getBoundingClientRect().bottom > jb0);
+  const ancId = anc?.dataset.id, ancTop = anc?.getBoundingClientRect().top;
   $("list").innerHTML = ids.map(id => {
     const r = results.get(id), n = nameOf(id);
     const live = `<a class="golive" href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}" data-live>行情 ›</a>`;
@@ -685,6 +709,8 @@ function render() {
       </div>
     </details>`;
   }).join("") || `<div class="status">${ordView === "todo" ? "沒有已取值、還沒掛單的交易對。" : ordView === "ord" ? "還沒有標示已掛單的交易對。" : ordView === "fill" ? "還沒有已成交、持倉中的單（標示已掛單後，價格碰到掛單價才算進場）。" : `「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「⚙ 設定 → ✎ 編輯清單」加入。`}</div>`;
+  if (ancId && !focusId) { const a = $("list").querySelector(`details.row[data-id="${CSS.escape(ancId)}"]`); if (a) { const d = a.getBoundingClientRect().top - ancTop; if (Math.abs(d) > 1) scrollBy(0, d); } }
+  renderJump(ids, marked, needs);
   if (focusId) {                                                    // 從行情頁回來：捲到那張卡片（讀完資料前排序可能還會變，讀完才停）
     const el = $("list").querySelector(`details.row[data-id="${CSS.escape(focusId)}"]`);
     if (el) el.scrollIntoView({ block: "start" });
@@ -863,6 +889,70 @@ $("ordBar").addEventListener("click", e => { if (e.target.closest("[data-need]")
   render(); });
 loadTicks().then(changed => { if (changed) { recomputeAll(); render(); } });
 
+// ---- 幣種跳轉：細的置頂列＝左邊「目前看的幣 ▾」（點開全部幣種面板）＋只放有狀態的幣；小色點＝紅 需處理、橘 有新取值、藍 已掛單 ----
+let jumpIds = [], jumpDots = new Map(), jumpCur = null, jumpPin = null, jumpBusy = false;
+function renderJump(ids, marked, needs) {
+  const jb = $("jumpBar"); if (EMBED) return;
+  jumpIds = ids; jumpDots = new Map();
+  ids.forEach(id => { const r = results.get(id), fresh = r?.pairs?.some(p => p.round && p.round.e.ts === r.lastClosedTs);
+    const dot = needs.has(id) ? "need" : fresh ? "fresh" : marked.has(id) ? "ord" : ""; if (dot) jumpDots.set(id, dot); });
+  jb.hidden = ids.length < 2;
+  const chip = id => `<button type="button" data-jump="${esc(id)}">${esc(nameOf(id).coin)}<i class="d-${jumpDots.get(id)}"></i></button>`;
+  jb.innerHTML = `<button type="button" class="jcur" data-jpick></button><div class="jhot">${ids.filter(id => jumpDots.has(id)).map(chip).join("")}</div>`;
+  jumpCur = undefined; jumpMark();
+  document.documentElement.style.setProperty("--jh", jb.hidden ? "0px" : `${jb.offsetHeight}px`);
+}
+function jumpTo(id) {
+  const row = $("list").querySelector(`details.row[data-id="${CSS.escape(id)}"]`); if (!row) return;
+  jumpPin = id; jumpBusy = true;   // 最後幾張卡片捲不到最上面：仍以剛跳過去的那張為「目前」
+  const want = () => ($("list").querySelector(`details.row[data-id="${CSS.escape(id)}"]`) || row).getBoundingClientRect().top + scrollY - $("jumpBar").offsetHeight - 8;   // 清單重畫後要重新找卡片
+  scrollTo({ top: want(), behavior: "smooth" });
+  // 捲動途中卡片內容更新（每 10 秒）高度會變：停下來後再對準一次；使用者自己動手就不再調整
+  let last = -1, n = 0, stop = false; const quit = () => { stop = true; jumpBusy = false; };
+  addEventListener("touchstart", quit, { once: true, passive: true }); addEventListener("wheel", quit, { once: true, passive: true });
+  const fix = () => { if (stop) return; if (scrollY !== last) { last = scrollY; if (++n < 40) return void setTimeout(fix, 150); } jumpBusy = false; removeEventListener("touchstart", quit); removeEventListener("wheel", quit);
+    const t = Math.min(want(), document.documentElement.scrollHeight - innerHeight); if (Math.abs(t - scrollY) > 6) scrollTo({ top: t }); jumpMark(); };
+  setTimeout(fix, 150);
+  row.classList.add("focus"); setTimeout(() => row.classList.remove("focus"), 1500);
+}
+// 全部幣種面板：有狀態的排前面，其他照卡片順序；點一個就跳過去並關閉
+function jumpPicker() {
+  const m = document.createElement("div"), html = document.documentElement;
+  const cell = id => `<button type="button" data-jump="${esc(id)}"${id === jumpCur ? ' class="on"' : ""}>${esc(nameOf(id).coin)}${jumpDots.has(id) ? `<i class="d-${jumpDots.get(id)}"></i>` : ""}</button>`;
+  const hot = jumpIds.filter(id => jumpDots.has(id)), rest = jumpIds.filter(id => !jumpDots.has(id));
+  m.className = "pp-mask";
+  m.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="跳到幣種">
+    <div class="pp-head"><h2>跳到幣種 <small style="font-size:12px;color:var(--muted);font-weight:400">共 ${jumpIds.length} 個${ordView !== "all" ? "（篩選後）" : ""}</small></h2><button class="pp-btn" data-jclose>關閉</button></div>
+    <div class="jleg"><span><i class="d-need"></i>需處理</span><span><i class="d-fresh"></i>有新取值</span><span><i class="d-ord"></i>已掛單</span></div>
+    ${hot.length ? `<h3>需要注意</h3><div class="jgrid">${hot.map(cell).join("")}</div>` : ""}
+    ${rest.length ? `<h3>${hot.length ? "其他" : "全部"}</h3><div class="jgrid">${rest.map(cell).join("")}</div>` : ""}</div>`;
+  const done = () => { m.remove(); html.classList.remove("pp-lock"); };
+  m.addEventListener("click", e => { const id = e.target.closest("[data-jump]")?.dataset.jump;
+    if (id) { done(); jumpTo(id); } else if (e.target === m || e.target.closest("[data-jclose]")) done(); });
+  document.body.appendChild(m); html.classList.add("pp-lock");
+}
+$("jumpBar").addEventListener("click", e => {
+  if (e.target.closest("[data-jpick]")) return jumpPicker();
+  const id = e.target.closest("[data-jump]")?.dataset.jump; if (id) jumpTo(id);
+});
+// 目前看到的是哪張卡片：左邊按鈕顯示幣名；有狀態的幣同時亮起來
+let jumpT = 0;
+function jumpMark() {
+  jumpT = 0; const jb = $("jumpBar"); if (jb.hidden) return;
+  const y = jb.getBoundingClientRect().bottom + 4, row = [...$("list").querySelectorAll("details.row")].find(r => r.getBoundingClientRect().bottom > y);
+  const pin = jumpPin && $("list").querySelector(`details.row[data-id="${CSS.escape(jumpPin)}"]`)?.getBoundingClientRect();
+  if (pin && !jumpBusy && !(pin.top < innerHeight && pin.bottom > y)) jumpPin = null;   // 剛跳過去的卡片離開畫面：改回照位置判斷
+  const id = scrollY < 40 ? null : jumpPin || (row?.dataset.id ?? null); if (id === jumpCur) return; jumpCur = id;
+  jb.querySelector(".jcur").innerHTML = id ? `${esc(nameOf(id).coin)} ▾` : `🔍 選幣種 ▾<small>${jumpIds.length}</small>`;
+  jb.querySelectorAll(".jhot button").forEach(b => { const on = b.dataset.jump === id; b.classList.toggle("on", on);
+    if (on) { const h = b.parentElement; h.scrollTo({ left: b.offsetLeft - h.offsetLeft - h.clientWidth / 2 + b.offsetWidth / 2, behavior: "smooth" }); } });
+}
+// 回到最上面：在左下角（不擋卡片右邊的按鈕）；滑動時藏起來，停下來 2 秒且已往下滑一段才出現
+let topT = 0;
+addEventListener("scroll", () => { $("toTop").hidden = true; clearTimeout(topT);
+  topT = setTimeout(() => { $("toTop").hidden = EMBED || scrollY < 600; }, 2000);
+  if (!jumpT) jumpT = setTimeout(jumpMark, 120); }, { passive: true });
+$("toTop").addEventListener("click", () => { $("toTop").hidden = true; scrollTo({ top: 0, behavior: "smooth" }); });
 // 瀏覽器通知（網頁開著或在背景時）
 function syncNotifyBtn() {
   const st = !window.Notification ? "none" : Notification.permission, ok = st === "granted";
