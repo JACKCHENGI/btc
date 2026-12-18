@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>交叉取值總覽</title>
 <script>if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed");</script>
-<link rel="stylesheet" href="common.css?v=52">
+<link rel="stylesheet" href="common.css?v=53">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -857,6 +857,13 @@ $("notifyBtn").addEventListener("click", async () => {
 $("moreBtn").addEventListener("click", () => { const m = $("more"), open = m.hidden; m.hidden = !open; $("moreBtn").setAttribute("aria-expanded", open); $("moreBtn").textContent = open ? "⚙ 設定 ▴" : "⚙ 設定 ▾"; });
 // 設定區每次打開頁面都是收合的；在設定區以外做其他操作（點卡片、切分頁、改週期…）就自動收回
 const closeMore = () => { if (!$("more").hidden) $("moreBtn").click(); if (editing?.id === "__default") { stashEdit(); setTimeout(render, 50); } };
+// 設定區整個捲出畫面也自動收回（設定區在卡片上面，收起來會讓下面的內容往上跑：補回捲動位置，畫面不跳）
+const closeMoreKeep = () => { const y0 = $("list").getBoundingClientRect().top; closeMore(); scrollBy(0, $("list").getBoundingClientRect().top - y0); };
+let moreT = 0;
+addEventListener("scroll", () => { if (EMBED || $("more").hidden || moreT) return; moreT = setTimeout(() => { moreT = 0;
+  const r = $("more").getBoundingClientRect(); if ($("more").hidden || guardOpen || (r.bottom > 0 && r.top < innerHeight)) return;
+  if (editing?.id === "__default") { if ($("more").contains(document.activeElement)) document.activeElement.blur(); if (xGuard(closeMoreKeep)) return; }   // 預設設定改了沒存：先跳「還沒儲存」
+  closeMoreKeep(); }, 200); }, { passive: true });
 // 等這次點擊做完（按鈕、展開卡片）再收，不會吃掉這一下
 // 用點下去當時的路徑判斷點在哪（按鈕可能已經因為畫面重畫被換掉，target.closest 會找不到）
 const hitIn = (e, sel) => e.composedPath().some(n => n.matches?.(sel));
