@@ -58,6 +58,8 @@ select, input, button { font: inherit; color: var(--fg); }
   padding: 16px max(16px, env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 16px) max(16px, env(safe-area-inset-left,0px)); }
 /* 有些 Android 手機的網頁會延伸到底部導覽列下面、又不回報安全區域：底部多留空間，最後一行才不會被蓋住；高度用「看得到的畫面」計算 */
 .pp-sheet { max-height:88dvh; padding-bottom:calc(env(safe-area-inset-bottom,0px) + 64px); }
+/* 再保險：最後面放一段空白（有些瀏覽器捲動區不算下方留白），清單最後一行一定捲得出來 */
+.pp-sheet::after { content:""; display:block; flex:0 0 48px; }
 .pp-head { display:flex; justify-content:space-between; align-items:center; }
 .pp-head h2 { font-size:17px; margin:0; }
 .pp-sheet h3 { font-size:13px; margin:4px 0 0; color:var(--muted); font-weight:600; }
