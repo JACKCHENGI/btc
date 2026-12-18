@@ -696,7 +696,7 @@ renderBars = BT.mount($("bars"), () => S.bar, b => { S.bar = b; goLatest(); cros
 centerSel = S.timeMode === "at";
 renderMaList(); syncUI(); query();
 // 「取值總覽 ›」帶著目前的幣種與週期過去，總覽會捲到那張卡片
-document.querySelector(".golink").addEventListener("click", e => { e.currentTarget.href = `cross.html?inst=${encodeURIComponent(S.inst)}&bar=${encodeURIComponent(S.bar)}`; });
+document.querySelector(".golink").addEventListener("click", e => { e.currentTarget.href = `cross.html?inst=${encodeURIComponent(S.inst)}`; });   // 回總覽：不帶週期（總覽維持自己的週期），只捲到這個幣
 // 交叉取值卡片：直接嵌入取值總覽的同一張卡片（掛單標示、止盈止損設定都一樣）
 window.XSC = SC;   // 卡片裡點成績單燈號：成績單開在這頁（不被卡片框限制）
 let xHead = null;
