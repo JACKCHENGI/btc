@@ -18,8 +18,6 @@
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
   .controls { display:grid; grid-template-columns: 1fr 1fr auto; gap:8px; align-items:end; }
-  .controls2 { display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; }
-  .controls2 label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); min-width:0; }
   #moreBtn { padding:7px 10px; }
   #moreBtn[aria-expanded="true"] { border-color:var(--accent); color:var(--accent); }
   .more { display:flex; flex-direction:column; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px; }
@@ -28,14 +26,12 @@
   header { align-items:center; }
   .hlinks { display:flex; gap:8px; flex:none; }
   .hlinks a.golink { font-size:14px; font-weight:700; white-space:nowrap; color:#0d1117; background:var(--accent); border-radius:999px; padding:6px 14px; text-decoration:none; }
-  .tools { display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:8px; }
   #sndBtn[aria-pressed="false"] { color:var(--muted); }
   #wakeBtn[aria-pressed="true"] { border-color:var(--warn); color:var(--warn); }
   .pl .pre { grid-column:2/4; font-size:12px; color:var(--warn); border:1px dashed var(--warn); border-radius:8px; padding:4px 8px; justify-self:start; }
   .pl .pre .prebtn { margin-left:8px; background:var(--warn); color:#0d1117; border:0; border-radius:6px; padding:2px 8px; font-size:12px; font-weight:700; }
   .badge.pre { background:transparent; color:var(--warn); border:1px solid var(--warn); margin-left:6px; }
   .pl .pre.wait { color:var(--muted); border-color:var(--line); }
-  .tools .btn { min-width:0; padding-left:4px; padding-right:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
   .controls label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); min-width:0; }
   .btn { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 12px; cursor:pointer; white-space:nowrap; }
   .btn.primary { background:var(--accent); border-color:var(--accent); color:#0d1117; font-weight:600; }
@@ -237,6 +233,24 @@
   .rprice.sm { font-size:12px; }
   .htab .st { white-space:normal; font-size:11px; display:inline-block; text-align:center; line-height:1.25; padding:2px 5px; }
   .htab .tpsl span { display:block; }
+  /* ⚙ 設定：分組、一行一項（左邊名稱＋說明，右邊狀態），比較好讀 */
+  .more { gap:6px; background:#161d26; padding:12px; }
+  .stitle { font-size:12px; font-weight:700; color:var(--accent); margin:6px 4px 0; letter-spacing:.5px; }
+  .sgrp { background:#212b37; border:1px solid #33404f; border-radius:12px; overflow:hidden; }
+  .more .sgrp > * + * { border-top:1px solid #33404f; }
+  .srow { display:block; width:100%; text-align:left; background:none; border:0; border-radius:0; color:var(--fg); font:inherit; font-size:15px; padding:11px 36px 11px 14px; cursor:pointer; position:relative; line-height:1.35; }
+  .srow:active { background:#2a3644; }
+  .srow::after { content:attr(data-desc); display:block; font-size:12px; color:var(--muted); margin-top:2px; }
+  .srow[data-desc=""]::after { display:none; }
+  .srow.go::before { content:"›"; position:absolute; right:14px; top:50%; transform:translateY(-50%); font-size:22px; color:var(--muted); }
+  .srow[aria-pressed="true"]::before { content:"●"; position:absolute; right:14px; top:50%; transform:translateY(-50%); font-size:12px; color:var(--up); }
+  .srow[aria-pressed="false"]::before { content:"○"; position:absolute; right:14px; top:50%; transform:translateY(-50%); font-size:12px; color:var(--muted); }
+  .srow.sel { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-right:14px; cursor:default; }
+  .srow.sel::after { display:none; }
+  .srow.sel small { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
+  .srow.sel select { width:auto; flex:none; }
+  .srow.n-on { color:var(--up); } .srow.n-off { color:var(--warn); }
+  .sgrp .defaults { border:0; border-radius:0; background:none; padding:11px 14px; font-size:13px; }
 </style>
 </head>
 <body>
@@ -262,25 +276,31 @@
   </div>
   <button type="button" class="btn primary" id="notifyBtn" hidden>🔔 開啟通知（新取值、止盈止損時提醒）</button>
   <div class="more" id="more" hidden>
-  <div class="controls2">
-    <label>更新
-      <select id="freq">
-        <option value="5">每 5 秒</option><option value="10">每 10 秒</option><option value="30">每 30 秒</option><option value="60">每 60 秒</option>
-      </select>
-    </label>
-  </div>
-  <div class="tools">
-    <button type="button" class="btn" id="editBtn">✎ 編輯清單</button>
-    <button type="button" class="btn" id="bkBtn">💾 備份／同步</button>
-    <button type="button" class="btn" id="wakeBtn" aria-pressed="false">🔆 螢幕常亮</button>
-    <button type="button" class="btn" id="sndBtn" aria-pressed="true">🔊 提示音：開</button>
-    <button type="button" class="btn" id="aBtn" aria-pressed="false">📈 策略A：隱藏</button>
-    <button type="button" class="btn" id="riskSndBtn">⚠ 高風險提醒：低音</button>
-    <button type="button" class="btn" id="installBtn" hidden>📲 安裝到手機桌面</button>
-    <button type="button" class="btn" id="fwdBtn">📒 前瞻紀錄</button>
-    <button type="button" class="btn" id="scBtn">📋 策略成績單</button>
-  </div>
-  <div class="defaults" id="defaults"></div>
+    <div class="stitle">🔔 提醒</div>
+    <div class="sgrp">
+      <button type="button" class="srow" id="notifyRow" data-desc="">🔔 通知</button>
+      <button type="button" class="srow" id="sndBtn" aria-pressed="true" data-desc="新取值、止盈止損時響一聲">🔊 提示音：開</button>
+      <button type="button" class="srow" id="riskSndBtn" data-desc="高風險訊號用不同的聲音提醒">⚠ 高風險提醒：低音</button>
+      <button type="button" class="srow" id="wakeBtn" aria-pressed="false" data-desc="網頁開著時螢幕不會自動關（比較耗電）">🔆 螢幕常亮：關</button>
+    </div>
+    <div class="stitle">💹 交易設定</div>
+    <div class="sgrp">
+      <div class="defaults" id="defaults"></div>
+      <label class="srow sel"><span>⏱ 價格更新<small>越快越即時、越耗流量</small></span>
+        <select id="freq"><option value="5">每 5 秒</option><option value="10">每 10 秒</option><option value="30">每 30 秒</option><option value="60">每 60 秒</option></select></label>
+      <button type="button" class="srow" id="aBtn" aria-pressed="false" data-desc="研究結果沒有優勢，預設隱藏">📈 策略A：隱藏</button>
+    </div>
+    <div class="stitle">📊 紀錄與分析</div>
+    <div class="sgrp">
+      <button type="button" class="srow go" id="scBtn" data-desc="每個幣、每條線過去有沒有優勢">📋 策略成績單</button>
+      <button type="button" class="srow go" id="fwdBtn" data-desc="網頁自動記下每次取值後來的結果">📒 前瞻紀錄</button>
+    </div>
+    <div class="stitle">🗂 清單與資料</div>
+    <div class="sgrp">
+      <button type="button" class="srow go" id="editBtn" data-desc="新增、刪除、排序交易對">✎ 編輯清單</button>
+      <button type="button" class="srow go" id="bkBtn" data-desc="換手機或怕資料不見時用">💾 備份／同步</button>
+      <button type="button" class="srow go" id="installBtn" hidden data-desc="像 App 一樣從桌面開">📲 安裝到手機桌面</button>
+    </div>
   </div>
 
   <div class="mtabs" role="tablist" aria-label="市場">
@@ -845,16 +865,26 @@ loadTicks().then(changed => { if (changed) { recomputeAll(); render(); } });
 
 // 瀏覽器通知（網頁開著或在背景時）
 function syncNotifyBtn() {
-  const ok = window.Notification && Notification.permission === "granted";
-  $("notifyBtn").hidden = !!ok || lsJSON("notifyDismiss", false);   // 已開啟就不佔畫面
+  const st = !window.Notification ? "none" : Notification.permission, ok = st === "granted";
+  $("notifyBtn").hidden = ok || lsJSON("notifyDismiss", false);   // 已開啟就不佔畫面
+  const r = $("notifyRow"), [t, d, c] = { granted: ["🔔 通知：已開啟", "新取值、止盈止損時，網頁在背景也會跳通知", "n-on"], denied: ["🔕 通知：被瀏覽器封鎖", "點這裡看怎麼重新開啟；網頁開著時仍會震動、在下方提醒", "n-off"],
+    none: ["🔕 通知：這個瀏覽器不支援", "網頁開著時仍會震動、在下方提醒", "n-off"] }[st] || ["🔔 通知：還沒開啟", "點這裡開啟，新取值、止盈止損時提醒", ""];
+  r.textContent = t; r.dataset.desc = d; r.className = `srow ${c}`;
 }
+$("notifyRow").addEventListener("click", async () => {
+  const st = !window.Notification ? "none" : Notification.permission;
+  if (st === "default") { $("notifyBtn").click(); return; }
+  if (st === "denied") return uiTell("🔕 通知被封鎖了", "網頁沒辦法自己重新開啟，要到瀏覽器裡改：\n1. 點網址列左邊的鎖頭（或設定圖示）\n2. 找到「通知」，改成「允許」\n3. 回到這個網頁重新整理\n\n（從桌面 App 開的話：長按 App 圖示 →「App 資訊」→「通知」）");
+  if (st === "granted") return uiTell("🔔 通知已開啟", "新取值、止盈止損時，網頁在背景也會跳通知。\n要關掉的話，到瀏覽器網址列左邊的鎖頭 →「通知」改成封鎖。");
+  uiTell("🔕 不支援通知", "這個瀏覽器不支援網頁通知，網頁開著時仍會震動並在下方顯示提醒。");
+});
 $("notifyBtn").addEventListener("click", async () => {
   if (!window.Notification) { notify(["這個瀏覽器不支援通知，網頁開著時仍會震動並在下方顯示提醒。"]); return; }
   const r = await Notification.requestPermission();
   if (r === "denied") { lsSet("notifyDismiss", true); notify(["通知被瀏覽器封鎖，網頁開著時仍會震動並在下方顯示提醒。可到瀏覽器的網站設定重新允許。"]); }
   syncNotifyBtn();
 });
-$("moreBtn").addEventListener("click", () => { const m = $("more"), open = m.hidden; m.hidden = !open; $("moreBtn").setAttribute("aria-expanded", open); $("moreBtn").textContent = open ? "⚙ 設定 ▴" : "⚙ 設定 ▾"; });
+$("moreBtn").addEventListener("click", () => { const m = $("more"), open = m.hidden; if (open) syncNotifyBtn(); m.hidden = !open; $("moreBtn").setAttribute("aria-expanded", open); $("moreBtn").textContent = open ? "⚙ 設定 ▴" : "⚙ 設定 ▾"; });
 // 設定區每次打開頁面都是收合的；在設定區以外做其他操作（點卡片、切分頁、改週期…）就自動收回
 const closeMore = () => { if (!$("more").hidden) $("moreBtn").click(); if (editing?.id === "__default") { stashEdit(); setTimeout(render, 50); } };
 // 設定區整個捲出畫面也自動收回（設定區在卡片上面，收起來會讓下面的內容往上跑：補回捲動位置，畫面不跳）
@@ -1033,7 +1063,7 @@ addEventListener("fwdbars", () => setTimeout(fwdBackground, 1000));   // 剛加�
 function syncWake() {
   const b = $("wakeBtn");
   if (!WAKE.supported()) { b.textContent = "🔆 不支援常亮"; b.disabled = true; return; }
-  b.setAttribute("aria-pressed", WAKE.on()); b.textContent = WAKE.on() ? "🔆 螢幕常亮：開" : "🔆 螢幕常亮";
+  b.setAttribute("aria-pressed", WAKE.on()); b.textContent = WAKE.on() ? "🔆 螢幕常亮：開" : "🔆 螢幕常亮：關";
 }
 $("wakeBtn").addEventListener("click", async () => { await WAKE.set(!WAKE.on()); syncWake(); });
 syncWake(); WAKE.apply();
