@@ -47,8 +47,9 @@
   details.row[open] > summary .rhead { margin-bottom:0; }
   details.row[open] { border-color:var(--accent); }
   details.row summary .rhead { margin:-12px -14px 2px; padding:10px 14px; background:#1e3a5f; border-bottom:2px solid var(--accent); }
-  .rname { display:flex; align-items:center; gap:6px; }
-  .rright { display:flex; align-items:center; gap:8px; }
+  .rname { display:flex; align-items:center; gap:6px; min-width:4.2em; overflow:hidden; white-space:nowrap; }   /* 標題列太擠：幣名這邊讓位，右邊「行情」「展開」不被擠出去 */
+  .rright { display:flex; align-items:center; gap:8px; flex:none; }
+  .rhead .refine { flex:none; }
   .golive { font-size:13px; font-weight:700; color:#0d1117; background:var(--accent); border-radius:999px; padding:3px 11px; white-space:nowrap; text-decoration:none; }
   .chev { font-size:12px; font-weight:700; color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:2px 9px; white-space:nowrap; }
   .chev::before { content:"展開 ▾"; }
@@ -201,10 +202,15 @@
   .warnc { cursor:pointer; background:none; border:1px solid currentColor; border-radius:999px; padding:4px 10px; font:inherit; }
   .ordbtn { font-size:13px; font-weight:700; padding:7px 12px; border-radius:8px; border:1px dashed var(--accent); background:none; color:var(--accent); cursor:pointer; }
   .ordbtn.on { border-style:solid; background:var(--accent); color:#0d1117; }
-  .ordbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:13px; }
-  .ordbar button { font-size:13px; padding:6px 12px; border-radius:999px; border:1px solid var(--accent); background:none; color:var(--accent); cursor:pointer; }
+  .ordbar { display:flex; gap:6px; align-items:center; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; font-size:13px; padding:2px 0; }   /* 一排放得下，固定在上面才不佔太多畫面 */
+  .ordbar::-webkit-scrollbar { display:none; }
+  .ordbar button { flex:none; white-space:nowrap; font-size:13px; padding:5px 10px; border-radius:999px; border:1px solid var(--accent); background:none; color:var(--accent); cursor:pointer; }
   .ordbar button.on { background:var(--accent); color:#0d1117; font-weight:700; }
   .ordbar .warnc { color:var(--warn); font-weight:700; }
+  /* 精簡模式：收合的卡片只藏「📋 掛單資訊」，其他（交叉時間、標示掛單、我的單、預告）照樣顯示；點開卡片看得到完整資訊 */
+  body.compact .pl .oinfo { display:none; }
+  .jump .cmp { flex:none; font-size:12px; padding:5px 10px; border-radius:999px; border:1px solid var(--line); background:none; color:var(--muted); cursor:pointer; white-space:nowrap; }
+  .jump .cmp[aria-pressed="true"] { border-color:var(--warn); color:var(--warn); background:color-mix(in srgb, var(--warn) 12%, transparent); font-weight:700; }
   textarea { width:100%; min-height:60px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 10px; color:var(--fg); font:inherit; font-size:13px; resize:vertical; }
   .saved { font-size:11px; color:var(--muted); text-align:right; min-height:14px; }
   .rfoot { display:flex; gap:8px; margin-top:12px; }
@@ -251,12 +257,14 @@
   .srow.sel select { width:auto; flex:none; }
   .srow.n-on { color:var(--up); } .srow.n-off { color:var(--warn); }
   .sgrp .defaults { border:0; border-radius:0; background:none; padding:11px 14px; font-size:13px; }
-  .jump { position:sticky; top:0; z-index:8; display:flex; align-items:center; gap:6px; padding:8px 2px; margin:0 -2px; background:var(--bg); }
+  /* 篩選按鈕＋幣種跳轉一起固定在最上面（有篩選時，幣種面板只列篩選後的幣，所以篩選也要看得到） */
+  .stick { position:sticky; top:0; z-index:8; background:var(--bg); padding-top:6px; margin:0 -2px; padding-left:2px; padding-right:2px; }
+  .jump { display:flex; align-items:center; gap:6px; padding:8px 0; }
   .jump .jcur { flex:none; font:700 13px var(--mono); color:var(--fg); background:#1e3a5f; border:1px solid var(--accent); border-radius:999px; padding:6px 12px; cursor:pointer; }
   .jump .jcur small { font:400 11px system-ui; color:var(--muted); margin-left:4px; }
   .jhot { flex:1; min-width:0; display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; padding:2px 2px 2px 4px; }
   .jhot::-webkit-scrollbar { display:none; }
-  .jhot:empty::before { content:"目前沒有需要注意的幣"; font-size:12px; color:var(--muted); align-self:center; }
+  .jhot:empty::before { content:"沒有需注意的幣"; font-size:12px; color:var(--muted); align-self:center; }
   .jump .jhot button, .jgrid button { flex:none; position:relative; font:700 13px var(--mono); color:var(--fg); background:#212b37; border:1px solid #3d4a5a; border-radius:999px; padding:6px 13px; cursor:pointer; }
   .jhot button.on, .jgrid button.on { background:var(--accent); border-color:var(--accent); color:#0d1117; }
   .jump i, .jgrid i, .jleg i { position:absolute; top:-2px; right:-2px; width:9px; height:9px; border-radius:50%; border:2px solid var(--bg); }
@@ -326,8 +334,8 @@
     <button role="tab" data-tab="swap" id="tabSwap">永續合約</button>
   </div>
 
-  <div class="ordbar" id="ordBar" hidden></div>
-  <div class="jump" id="jumpBar" hidden></div>
+  <div class="stick" id="stickBar"><div class="ordbar" id="ordBar" hidden></div>
+  <div class="jump" id="jumpBar" hidden></div></div>
   <div class="status" id="focusMiss" hidden></div>
   <div class="status" id="status">讀取中…</div>
   <div class="list" id="list"></div>
@@ -346,7 +354,7 @@
 </main>
 <button type="button" id="toTop" aria-label="回到最上面" hidden>↑</button>
 
-<script src="common.js?v=82"></script>
+<script src="common.js?v=83"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -555,6 +563,7 @@ function renderDefaults() {
 }
 
 // ---- 已掛單標記：記住是哪一次取值掛的單，狀態變了就提醒要去處理 ----
+let compact = !!lsJSON("xCompact", false); document.body.classList.toggle("compact", compact && !EMBED);   // 精簡模式（每台裝置自己的偏好）
 let ordView = lsJSON("xOrdView", "all");   // all＝全部、todo＝已取值未掛單、ord＝已掛單
 // 已取值（等待進場，或系統判斷已觸價），但還沒標示已掛單
 const isTodo = (id, p) => { const o = getOrder(id, p.b, bar);
@@ -610,8 +619,7 @@ function renderOrdBar() {
     if (hasPre(r)) pres.add(id); }
   const b = (v, text) => `<button data-view="${v}" class="${ordView === v ? "on" : ""}">${text}</button>`;
   $("ordBar").hidden = false;
-  $("ordBar").innerHTML = b("all", "全部") + b("todo", `○ 未掛單 ${t}`) + b("ord", `📌 已掛單 ${n}`) + b("fill", `📈 已進場 ${f}`) + (pres.size || ordView === "pre" ? b("pre", `⏳ 預告 ${pres.size}`) : "") +
-    (need ? `<button class="warnc" data-need>⚠ ${need} 筆需處理 ›</button>` : "");
+  $("ordBar").innerHTML = (need ? `<button class="warnc" data-need>⚠ ${need} 筆需處理 ›</button>` : "") + b("all", "全部") + b("todo", `○ 未掛單 ${t}`) + b("ord", `📌 已掛單 ${n}`) + b("fill", `📈 已進場 ${f}`) + (pres.size || ordView === "pre" ? b("pre", `⏳ 預告 ${pres.size}`) : "");
   return { marked, todo, pres, fill, needs };
 }
 function render() {
@@ -884,7 +892,8 @@ function goNeed() {
   if (!bs.length) return;
   needAt = (needAt + 1) % bs.length; goOrd(bs[needAt]);
 }
-$("ordBar").addEventListener("click", e => { if (e.target.closest("[data-need]")) return goNeed(); const v = e.target.closest("[data-view]")?.dataset.view; if (!v) return; ordView = v; lsSet("xOrdView", v);
+$("ordBar").addEventListener("click", e => { if (e.target.closest("[data-need]")) return goNeed();
+ const v = e.target.closest("[data-view]")?.dataset.view; if (!v) return; ordView = v; lsSet("xOrdView", v);
   $("list").querySelectorAll("details.row[open]").forEach(r => { r.dataset.auto = "1"; r.open = false; }); openRows.clear(); editing = null;   // 換篩選：卡片全部收合
   render(); });
 loadTicks().then(changed => { if (changed) { recomputeAll(); render(); } });
@@ -896,16 +905,16 @@ function renderJump(ids, marked, needs) {
   jumpIds = ids; jumpDots = new Map();
   ids.forEach(id => { const r = results.get(id), fresh = r?.pairs?.some(p => p.round && p.round.e.ts === r.lastClosedTs);
     const dot = needs.has(id) ? "need" : fresh ? "fresh" : marked.has(id) ? "ord" : ""; if (dot) jumpDots.set(id, dot); });
-  jb.hidden = ids.length < 2;
+  jb.hidden = false;
   const chip = id => `<button type="button" data-jump="${esc(id)}">${esc(nameOf(id).coin)}<i class="d-${jumpDots.get(id)}"></i></button>`;
-  jb.innerHTML = `<button type="button" class="jcur" data-jpick></button><div class="jhot">${ids.filter(id => jumpDots.has(id)).map(chip).join("")}</div>`;
+  jb.innerHTML = `<button type="button" class="jcur" data-jpick></button><div class="jhot">${ids.filter(id => jumpDots.has(id)).map(chip).join("")}</div><button type="button" class="cmp" data-compact aria-pressed="${compact}">${compact ? "▤ 精簡中" : "▤ 精簡"}</button>`;
   jumpCur = undefined; jumpMark();
-  document.documentElement.style.setProperty("--jh", jb.hidden ? "0px" : `${jb.offsetHeight}px`);
+  document.documentElement.style.setProperty("--jh", `${$("stickBar").offsetHeight}px`);
 }
 function jumpTo(id) {
   const row = $("list").querySelector(`details.row[data-id="${CSS.escape(id)}"]`); if (!row) return;
   jumpPin = id; jumpBusy = true;   // 最後幾張卡片捲不到最上面：仍以剛跳過去的那張為「目前」
-  const want = () => ($("list").querySelector(`details.row[data-id="${CSS.escape(id)}"]`) || row).getBoundingClientRect().top + scrollY - $("jumpBar").offsetHeight - 8;   // 清單重畫後要重新找卡片
+  const want = () => ($("list").querySelector(`details.row[data-id="${CSS.escape(id)}"]`) || row).getBoundingClientRect().top + scrollY - $("stickBar").offsetHeight - 8;   // 清單重畫後要重新找卡片
   scrollTo({ top: want(), behavior: "smooth" });
   // 捲動途中卡片內容更新（每 10 秒）高度會變：停下來後再對準一次；使用者自己動手就不再調整
   let last = -1, n = 0, stop = false; const quit = () => { stop = true; jumpBusy = false; };
@@ -931,7 +940,14 @@ function jumpPicker() {
     if (id) { done(); jumpTo(id); } else if (e.target === m || e.target.closest("[data-jclose]")) done(); });
   document.body.appendChild(m); html.classList.add("pp-lock");
 }
+// 切換精簡／詳細（精簡＝收合的卡片不顯示「📋 掛單資訊」）：畫面停在目前看的卡片
+function toggleCompact() {
+  const jb = $("jumpBar").getBoundingClientRect().bottom, a = [...$("list").querySelectorAll("details.row[data-id]")].find(r => r.getBoundingClientRect().bottom > jb), t = a?.getBoundingClientRect().top;
+  compact = !compact; lsSet("xCompact", compact); document.body.classList.toggle("compact", compact); render();
+  if (a && scrollY > 40) { const b = $("list").querySelector(`details.row[data-id="${CSS.escape(a.dataset.id)}"]`); if (b) scrollBy(0, b.getBoundingClientRect().top - t); }
+}
 $("jumpBar").addEventListener("click", e => {
+  if (e.target.closest("[data-compact]")) return toggleCompact();
   if (e.target.closest("[data-jpick]")) return jumpPicker();
   const id = e.target.closest("[data-jump]")?.dataset.jump; if (id) jumpTo(id);
 });
