@@ -973,7 +973,7 @@ function multiHtml(cls, tps, sls, curPlan) {
     if (!good) warn.push("沒有組合在多數期間都賺錢：這個週期／線的取值本身可能沒有優勢，換止盈止損救不了，建議先別實單或用很小的部位。");
     const short = A.Q.length < M.ranges.length ? M.ranges.filter(r => !A.Q.includes(r)).map(r => presetLabel(r.sp)) : [];
     if (short.length) warn.push(`${short.join("、")} 的單數太少（不到 ${MIN_N} 單），只列出來參考，不列入評分。`);
-    if (topWin && topWin !== b && (topWin.L.exp || 0) <= 0) warn.push(`勝率最高的是 ${topWin.c.tp}%／${topWin.c.sl}%（${(topWin.L.win * 100).toFixed(0)}%），但扣成本後每單 ${pctS(topWin.L.exp)}：勝率高不代表賺。`);
+    if (topWin && topWin !== b && (topWin.L.exp || 0) <= 0) warn.push(`止盈比例最高的是 ${topWin.c.tp}%／${topWin.c.sl}%（${(topWin.L.win * 100).toFixed(0)}%），但扣成本後每單 ${pctS(topWin.L.exp)}：止盈比例高不代表賺。`);
     warn.push("期間是重疊的（長的包含短的），而且這是用過去資料挑的，實單通常會比回測差一點；手續費照上面的設定、沒算滑價。");
     const curTxt = A.cur ? (A.cur === b ? "你目前的設定就是這一組。" : `你目前的 ${A.cur.c.tp}%／${A.cur.c.sl}%：最長期間每單 ${pctS(A.cur.L.exp)}、${A.cur.cnt} 個期間中 ${A.cur.pos} 個賺，排第 ${A.rows.indexOf(A.cur) + 1}／${A.rows.length}。`) : "";
     const one = last.runs.filter(r => r.ctx).length === 1 ? last.runs.find(r => r.ctx) : null, lines = last.runs[0]?.ctx?.strat === "A" ? ["A"] : (cfg.lines || []);
