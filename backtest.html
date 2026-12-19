@@ -79,6 +79,16 @@
   details.adv > summary span { color:var(--muted); }
   details.adv > *:not(summary) { margin-top:10px; }
   details.xrule > summary { cursor:pointer; color:var(--accent); font-size:13px; padding:4px 0; }
+  .findtip { flex-direction:row; align-items:center; gap:12px; border-color:var(--accent); background:color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+  .findtip > div { flex:1; min-width:0; } .findtip b { font-size:15px; }
+  .findtip button { flex:none; background:var(--accent); color:#0d1117; border:0; border-radius:999px; padding:8px 14px; font-weight:700; cursor:pointer; }
+  .guide { border-color:var(--accent); }
+  .gwhy { font-size:14px; line-height:1.65; }
+  .gsteps { margin:0; padding-left:22px; font-size:13px; line-height:1.8; }
+  .gnow { font-size:13px; background:var(--panel2); border-radius:8px; padding:8px 10px; }
+  #multiGo.big { flex:1; font-size:15px; padding:12px; font-weight:700; }
+  details.scanadv > summary { cursor:pointer; color:var(--accent); font-size:14px; font-weight:600; }
+  details.scanadv[open] > summary { margin-bottom:4px; }
   .advice { border:1px solid var(--line); border-left:4px solid var(--up); border-radius:10px; padding:10px 12px; margin:10px 0; }
   .advice.bad { border-left-color:var(--warn); }
   .advice .adv-h { font-size:16px; font-weight:700; margin-bottom:4px; }
@@ -700,6 +710,8 @@ function showResult() {
     ${errs.length || late.length ? `<div class="warnc">${[...errs, ...late].map(esc).join("<br>")}</div>` : ""}
     <div class="rtabs">${RTABS.map(([k, t]) => `<button data-rtab="${k}" class="${resTab === k ? "on" : ""}">${t}</button>`).join("")}</div></section>`;
   if (resTab !== "sum") { out.innerHTML = head + TAB_HTML[resTab](R, cls); return; }
+  // 總覽：結果下面提示「找止盈止損」（很多人不知道有這功能、也不知道做什麼用）
+  const findTip = `<section class="box findtip"><div><b>🎯 下一步：找更適合的止盈止損</b><div class="hint">同一批取值，換不同的止盈止損比例結果可能差很多。幫你在好幾個期間試一遍，挑出最穩的一組，可一鍵套用。</div></div><button data-rtab="scan">去找 ›</button></section>`;
   out.innerHTML = head + `
   <section class="box">
     <div class="tiles">
@@ -716,6 +728,7 @@ function showResult() {
     </div>
     <canvas id="eq" aria-label="資金曲線"></canvas>
   </section>
+  ${findTip}
   <section class="box"><h2>各幣種、各條線</h2><div class="tscroll"><table>
     <tr><th>交易對</th><th>線</th><th class="n">賺</th><th class="n">虧</th><th class="n">賺的比例</th><th class="n">盈虧（U）</th><th class="n">最長連賺</th><th class="n">最長連虧</th><th class="n">${cfg.pnlMode === "margin" ? "最大保證金（U）" : "最大進場（U）"}</th></tr>
     ${R.lines.sort((a, b) => b.pnl - a.pnl).map(l => `<tr><td>${esc(coin(l.inst))}${l.noCash ? `<br><small class="down">資金不足 ${l.noCash} 筆</small>` : ""}</td><td>${lineLab(l.b)}</td>
@@ -762,8 +775,8 @@ function roundHtml(rs, cls) {
   </section>`;
 }
 // ================= 結果分頁 =================
-const RTABS = [["sum", "總覽"], ["streak", "連賺連虧"], ["round", "一輪"], ["dir", "做多做空"], ["cmp", "策略比較"], ["scan", "止盈止損"]];
-let resTab = localStorage.getItem("btTab") || "sum", stLine = "all", stPick = null, cmpSort = { k: "pnl", dir: -1 }, scanPick = null;
+const RTABS = [["sum", "總覽"], ["scan", "🎯 找止盈止損"], ["streak", "連賺連虧"], ["round", "一輪"], ["dir", "做多做空"], ["cmp", "策略比較"]];
+let scanOpen = false, resTab = localStorage.getItem("btTab") || "sum", stLine = "all", stPick = null, cmpSort = { k: "pnl", dir: -1 }, scanPick = null;
 if (!RTABS.some(t => t[0] === resTab)) resTab = "sum";
 const lineName = l => { const [inst, b] = l.split("|"); return `${coin(inst)} ${lineLab(b)}`; };
 const pct = (a, b) => b ? `${(a / b * 100).toFixed(1)}%` : "-";
@@ -897,13 +910,25 @@ function scanHtml(R, cls) {
       <div class="tile"><small>最大回撤</small><b class="down">${money(-r.maxDD)}</b><em>最低資金 ${money(r.minEq)}</em></div></div>
       <div class="hint">要用這組看完整結果：上面「止盈止損」選「這次回測自訂（百分比）」、填 ${pc.tp}／${pc.sl}，再按「開始回測」。</div>`; }
   }
-  return `<section class="box"><h2>止盈止損 <small>同樣的取值，試不同比例</small></h2>
+  const sel = multiSel(), M = last.multi, done = M && M.key === `${tps}|${sls}|${sel}|${last.to}|${feeKey()}`;
+  const one = last.runs.filter(r => r.ctx).length === 1, lines = last.runs[0]?.ctx?.strat === "A" ? ["A"] : (cfg.lines || []);
+  // ① 說明這頁在做什麼、怎麼用 ② 要試的比例（建議和格子圖共用） ③ 建議（主要） ④ 進階：單一期間的格子圖（收起來）
+  return `<section class="box guide"><h2>🎯 找適合的止盈止損</h2>
+    <div class="gwhy">止盈止損的比例會直接影響賺虧。這裡用<b>這次回測的同一批取值</b>，試好幾組止盈止損，在 ${sel.length} 個期間（${sel.map(presetLabel).map(esc).join("、")}）各跑一次，挑出<b>每個期間都穩</b>的一組，並說明原因。</div>
+    <ol class="gsteps"><li><b>確認要試的比例</b>：下面已經填好常用的，可以不改</li><li>按<b>「🎯 幫我找建議」</b>${last.mode === "fine" ? "（精確模式第一次要讀小週期 K 棒，約 1～3 分鐘）" : "（快速模式約幾秒）"}</li><li>看建議和原因，<b>一鍵套用</b>到這次回測${one && lines.length === 1 ? "，或存成取值總覽的設定" : ""}</li></ol>
+    <div class="gnow">${curPlan ? `這次回測用的是：止盈 <b>${curPlan.tp}%</b>／止損 <b>${curPlan.sl}%</b>${done ? "" : "，找完會告訴你它排第幾"}` : "這次回測的止盈止損不是同一組百分比，找完的建議可以直接套用"}</div>
+    ${one && lines.length === 1 ? "" : `<div class="hint">想把建議存成取值總覽的設定：回測時只選 <b>1 個幣、1 條線</b>再跑一次（不同幣、不同線適合的比例不一樣）。</div>`}
+    <div class="hint warn">⚠ 這是用過去的資料挑出來的，不保證未來；實單通常會比回測差一點。</div></section>
+  <section class="box"><h2>要試的比例 <small>共 ${tps.length * sls.length} 組</small></h2>
     <div class="row2"><label>止盈 %<input id="scanTp" value="${esc(cfg.scanTp ?? "1,1.5,2,2.5,3")}"></label><label>止損 %<input id="scanSl" value="${esc(cfg.scanSl ?? "1,1.5,1.8,2,2.4,2.5")}"></label></div>
-    <div class="hint">用逗號分開，各最多 8 個。要重算進場和出場，所以要按按鈕才跑（${last.mode === "fine" ? "精確模式：第一次要讀小週期 K 棒，會比較久" : "快速模式：幾秒"}）。金額照目前的「資金與進場策略」，改策略會立刻更新、不用重掃。</div>
-    <div class="run"><button id="scanGo">${fresh ? "重新掃描" : "開始掃描"} ${tps.length * sls.length} 組</button><button class="sec" id="scanStop" hidden>停止</button></div>
+    <div class="hint">用逗號分開，各最多 8 個。每個止盈都會跟每個止損配一次。</div></section>
+  ${multiHtml(cls, tps, sls, curPlan)}
+  <details class="box scanadv"${fresh || scanOpen ? " open" : ""}><summary>進階：看每一組在這段期間的結果（格子圖）</summary>
+    <div class="hint">只用上面「${esc(last.from)} ～ ${esc(last.to)}」這一段期間，把每一組的總盈虧畫成格子，看哪一區賺、哪一區虧。金額照目前的「資金與進場策略」，改策略會立刻更新、不用重跑。${last.mode === "fine" ? "精確模式第一次要讀小週期 K 棒，會比較久。" : ""}</div>
+    <div class="run"><button class="sec" id="scanGo">${fresh ? "重新畫格子圖" : "畫格子圖"}（${tps.length * sls.length} 組）</button><button class="sec" id="scanStop" hidden>停止</button></div>
     <div class="hint" id="scanProg"></div>
-    ${grid ? grid + `<div class="hint">格子：總盈虧（U），下面小字是賺的比例。綠＝賺、紅＝虧，顏色越深數字越大；${curPlan ? "藍框＝目前的設定；" : ""}點格子看那一組。</div>` : S && !fresh ? `<div class="hint">比例改了，請重新掃描。</div>` : ""}
-  </section>${multiHtml(cls, tps, sls, curPlan)}`;
+    ${grid ? grid + `<div class="hint">格子：總盈虧（U），下面小字是賺的比例。綠＝賺、紅＝虧，顏色越深數字越大；${curPlan ? "藍框＝目前的設定；" : ""}點格子看那一組。</div>` : S && !fresh ? `<div class="hint">比例改了，請重新畫。</div>` : ""}
+  </details>`;
 }
 async function runScan() {
   const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.4,2.5");
@@ -992,10 +1017,10 @@ function multiHtml(cls, tps, sls, curPlan) {
       <div class="scroll"><table class="mtab"><tr><th>盈／損</th>${th}<th class="n">賺／期</th></tr>${tr}</table></div>
       <div class="hint">數字：每單平均淨賺（%，已扣手續費，不管加碼方式），小字是單數。依「最長期間 40%＋各期間平均 40%＋周圍組合 20%」排序。${A.rows.length > 5 ? `<button class="linkbtn" data-mall>${multiAll ? "只看前 5 名" : `看全部 ${A.rows.length} 組`}</button>` : ""}</div>`;
   } else if (M) body = `<div class="hint">期間或比例改了，請重新跑。</div>`;
-  return `<section class="box"><h2>多期間建議 <small>挑出在各期間都穩的組合</small></h2>
-    <div class="hint">選要比較的日期範圍（從結束日期 ${esc(last.to)} 往前算；按鈕可在上方日期的「✎ 自訂」修改）：</div>
+  return `<section class="box" id="multiBox"><h2>建議的止盈止損 <small>挑出各期間都穩的一組</small></h2>
+    <div class="hint">比較這幾個期間（從結束日期 ${esc(last.to)} 往前算，可以點選增減）：</div>
     <div class="seg">${chips}</div>
-    <div class="run"><button id="multiGo">跑 ${sel.length} 個期間 × ${tps.length * sls.length} 組</button><button class="sec" id="multiStop" hidden>停止</button></div>
+    <div class="run"><button id="multiGo" class="big">🎯 ${fresh ? "重新找建議" : "幫我找建議"}（${sel.length} 個期間 × ${tps.length * sls.length} 組）</button><button class="sec" id="multiStop" hidden>停止</button></div>
     <div class="hint" id="multiProg"></div>${body}</section>`;
 }
 async function runMulti() {
@@ -1029,7 +1054,7 @@ const TAB_HTML = { streak: streakHtml, round: roundTabHtml, dir: dirHtml, cmp: c
 $("out").addEventListener("click", e => {
   const t = e.target.closest("[data-rtab],[data-sl],[data-sk],[data-cc],[data-cm],[data-cst],[data-cs],[data-cr],[data-hc],#scanGo,#scanStop,[data-mr],[data-mall],[data-mapply],#multiGo,#multiStop"); if (!t) return;
   const d = t.dataset;
-  if (d.rtab) { resTab = d.rtab; localStorage.setItem("btTab", resTab); showResult(); return; }
+  if (d.rtab) { resTab = d.rtab; localStorage.setItem("btTab", resTab); showResult(); if (t.closest(".findtip")) $("out").scrollIntoView({ behavior: "smooth" }); return; }
   if (d.sl) { stLine = d.sl; stPick = null; }
   else if (d.sk) { const [w, l] = d.sk.split("|"); const p = { win: w === "1", len: +l }; stPick = stPick && stPick.win === p.win && stPick.len === p.len ? null : p; }
   else if (d.cc || d.cm || d.cst) { const C = cmpCfg(), caps = cmpCaps();
@@ -1060,6 +1085,7 @@ $("out").addEventListener("click", e => {
   else if (t.id === "scanStop") { stopFlag = true; return; }
   showResult();
 });
+$("out").addEventListener("click", e => { const sm = e.target.closest("details.scanadv > summary"); if (sm) scanOpen = !sm.parentElement.open; }, true);   // 進階格子圖打開／收起要記住（重畫後維持）
 $("out").addEventListener("change", e => { if (e.target.id === "scanTp" || e.target.id === "scanSl") { cfg[e.target.id] = e.target.value; saveCfg(); showResult(); } });
 
 function drawCurve(pts, cap0) {
