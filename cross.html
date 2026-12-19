@@ -90,6 +90,7 @@
   /* 每條線：取值、方向、狀態、止盈止損 */
   .pl { display:grid; grid-template-columns: auto auto minmax(0, 1fr); gap:4px 10px; align-items:center; font-size:13px; padding:6px 0; }
   .pl + .pl { border-top:1px dashed var(--line); }
+  .pl.ended > .mtag, .pbox.ended > h3 .mtag, .pbox.ended .oinfo { opacity:.45; filter:saturate(.5); }   /* 已結束的單：MA 標籤、掛單資訊（掛單價、止盈止損、數量、價差）一起變暗 */
   .pl.ended .s .dir, .pl.ended .s .st, .pbox.ended > h3 .dir, .pbox.ended > h3 .st { opacity:.45; filter:saturate(.5); }   /* 已結束的線：右上角「做空」「已止損」等標籤淡化（「等待新單」維持） */
   .mtag.atag { background:#f0b429; }
   .mtag { font-size:12px; font-weight:700; color:#0d1117; border-radius:6px; padding:2px 8px; min-width:52px; text-align:center; }
@@ -363,7 +364,7 @@
 </main>
 <button type="button" id="toTop" aria-label="回到最上面" hidden>↑</button>
 
-<script src="common.js?v=87"></script>
+<script src="common.js?v=88"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -730,7 +731,7 @@ function render() {
                  : R.entryAt ? `${tw(R.entryAt.ts)}${R.entryAt.inN ? "（交叉當根）" : ""} 進場，持倉中（追蹤到止盈或止損為止）` : R.voidAt ? `${tw(R.voidAt)} K 線越過 MA90，作廢` : "還沒碰到取值價";
       const ended = !(["wait", "profit", "loss"].includes(R.status) && !isDone(id, R));   // 跟收合時的判斷一樣
       return `<div class="box pbox${ended ? " ended" : ""}" style="border-left-color:${esc(colorOf(p.b))}">
-        <h3><span style="display:flex;gap:6px;align-items:center">${mtag(p)}${dir(R)}</span>${statusChip(id, R)}</h3>
+        <h3><span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${mtag(p)}${dir(R)}${ended ? "" : riskChip(R)}</span>${statusChip(id, R)}</h3>
         ${(() => { const os = orderState(id, p), t = ordBar(id, p, os) + todoBtn(id, p, os); return t ? `<div class="pord">${t}</div>` : ""; })()}
         ${oinfo(id, R, R.plan || planFor(id, bar, p.b), d, false, crossTxt(R))}
         <div class="pbar${R.long ? "" : " short"}"><i style="left:${pos}%"></i><span style="left:${Math.max(12, Math.min(88, pos))}%">現價 ${fmt(r.price, d)}</span></div>
@@ -886,7 +887,7 @@ function onAction(e) {
     const T = { exit: ["🚪 確認已手動出場", "已手動出場"], set: ["📌 標示我已掛這一單", "標示已掛單"], pre: ["📌 標示我已預先掛單", "標示已預先掛單"], clear: ["🧹 清除我的單標示", "清除標示"] }[act] || ["確認", "確定"];
     if (act === "exit") msg = `${head}\n${os ? os.text : ""}\n\n你已經在交易所手動平倉了嗎？\n（標示為「已手動出場」後，網頁就不再追蹤這一單的止盈止損；網頁不會替你平倉）`;
     else if (act === "set" || act === "pre") {
-      msg = `${head}\n${what(+btn.dataset.ts)}\n\n你已經在交易所${act === "pre" ? "預先掛了" : "掛了"}這一單，要在網頁上標示嗎？\n（標示只是記號，網頁會用標示之後的價格追蹤你的單有沒有成交、止盈或止損）`;
+      msg = `${head}\n${what(+btn.dataset.ts)}\n\n你已經在交易所${act === "pre" ? "預先掛了" : "掛了"}這一單，要在網頁上標示嗎？\n（標示只是記號，網頁會用標示之後的價格追蹤你的單有沒有成交、止盈或止損，記錄做為日後參考分析）`;
       if (os && os.cls !== "done") msg += `\n\n⚠ 原本的標示會被取代：\n${os.text}${os.need ? "\n（請確認舊單已經撤掉）" : ""}`;
     } else msg = `${head}\n${os ? os.text : what(+btn.dataset.ts)}\n\n要清除這個標示嗎？\n（只清除網頁上的記號，不會撤掉你在交易所的單）${os?.live ? "\n\n⚠ 你的單還在等待成交或持倉中，清除後網頁就不再追蹤它。" : ""}`;
     askBox(T[0], msg, T[1]).then(ok => { if (!ok) return;
