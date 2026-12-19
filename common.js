@@ -1141,7 +1141,8 @@ const XC = (() => {
   function drawLevels(ctx, y, lo, hi, x0, x1) {
     if (!result || result.inst !== getInst()) return;
     ctx.save(); ctx.font = "11px ui-monospace, Menlo, monospace"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
-    result.pairs.forEach((r, k) => {
+    const usedL = [];   // 左邊取值標籤：太近就錯開，不疊在一起
+    [...result.pairs].sort((p, q) => ((q.round ? q.round.e : q.latest)?.value || 0) - ((p.round ? p.round.e : p.latest)?.value || 0)).forEach((r, k) => {   // 價格高的先放，錯開時低的往下，上下順序跟價格一樣
       const LL = r.round ? r.round.e : r.latest; if (!LL) return;
       const v = LL.value, color = colorOf(r.b), text = `${result.bar} MA${r.b}取值 ${fmt(v, pxd(result.inst, v))}`;
       let yy, label = text;
@@ -1153,9 +1154,28 @@ const XC = (() => {
         const above = v > hi; label = (above ? "↑ " : "↓ ") + text;
         yy = above ? y(hi) + 10 + k * 18 : y(lo) - 10 - k * 18;
       }
+      { const dn = yy > y(lo) - 20 ? -1 : 1; while (usedL.some(u => Math.abs(u - yy) < 17)) yy += 17 * dn; usedL.push(yy); }
       ctx.fillStyle = "rgba(13,17,23,0.85)"; ctx.fillRect(x0 + 4, yy - 8, ctx.measureText(label).width + 10, 16);
       ctx.fillStyle = color; ctx.fillText(label, x0 + 9, yy);
     });
+    // 還沒結束的單（等待進場、持倉中）：止盈（綠）、止損（紅）虛線，標籤靠右；數字跟卡片的掛單資訊一樣（已固定的用固定的）
+    // 超出畫面的寫「↑／↓」放在上下邊；兩條線的標籤太近就往下錯開，不疊在一起
+    ctx.textAlign = "right"; const used = [];
+    result.pairs.flatMap(r => { const R = r.round; if (!R || !["wait", "profit", "loss"].includes(R.status) || R.result) return [];
+      return [["止盈", R.tp, "#2ea043"], ["止損", R.sl, "#f85149"]].filter(x => x[1] != null).map(x => [...x, r.b]); })
+      .sort((p, q) => p[1] < lo && q[1] < lo ? p[1] - q[1] : q[1] - p[1]).forEach(([t, v, c, b]) => {   // 價格高的先放，錯開時上下順序跟價格一樣（畫面下方超出的從最低的放起、往上錯開）
+        const inView = v >= lo && v <= hi, txt = `MA${b} ${t} ${fmt(v, pxd(result.inst, v))}`;
+        let yy = inView ? y(v) : v > hi ? y(hi) + 10 : y(lo) - 10;
+        const label = inView ? txt : (v > hi ? "↑ " : "↓ ") + txt;
+        if (inView) { ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.setLineDash([2, 4]);
+          ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x1, yy); ctx.stroke(); ctx.setLineDash([]); }
+        const dn = yy > y(lo) - 20 ? -1 : 1;
+        while (used.some(u => Math.abs(u - yy) < 17)) yy += 17 * dn;
+        used.push(yy);
+        const w = ctx.measureText(label).width + 10;
+        ctx.fillStyle = "rgba(13,17,23,0.85)"; ctx.fillRect(x1 - 4 - w, yy - 8, w, 16);
+        ctx.fillStyle = c; ctx.fillText(label, x1 - 9, yy);
+      });
     ctx.restore();
   }
   function init(opts) {
