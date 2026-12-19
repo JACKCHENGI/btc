@@ -17,9 +17,14 @@
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
-  .controls { display:grid; grid-template-columns: 1fr 1fr auto; gap:8px; align-items:end; }
-  #moreBtn { padding:7px 10px; }
-  #moreBtn[aria-expanded="true"] { border-color:var(--accent); color:var(--accent); }
+  /* 週期、排序、設定一排：週期換了會重新計算所有取值，用選單（點開再選）避免誤觸 */
+  .controls { display:grid; grid-template-columns:1fr 1.25fr auto; gap:6px; }
+  .pill { position:relative; min-width:0; display:flex; align-items:center; gap:5px; background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:8px 10px; font-size:14px; color:var(--fg); cursor:pointer; white-space:nowrap; }
+  .pill .pk { font-size:11px; color:var(--muted); }
+  .pill b { font-weight:600; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
+  .pill i { font-style:normal; font-size:11px; color:var(--muted); }
+  .pill select { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
+  #moreBtn[aria-expanded="true"] { border-color:var(--accent); color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); }
   .more { display:flex; flex-direction:column; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px; }
   .more[hidden] { display:none; }
   details.rule summary { color:var(--accent); cursor:pointer; font-size:13px; padding:4px 0; }
@@ -32,7 +37,9 @@
   .pl .pre .prebtn { margin-left:8px; background:var(--warn); color:#0d1117; border:0; border-radius:6px; padding:2px 8px; font-size:12px; font-weight:700; }
   .badge.pre { background:transparent; color:var(--warn); border:1px solid var(--warn); margin-left:6px; }
   .pl .pre.wait { color:var(--muted); border-color:var(--line); }
-  .controls label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); min-width:0; }
+  .htitle { display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .htitle h1 { font-size:19px; }
+  .htitle .status { font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .btn { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 12px; cursor:pointer; white-space:nowrap; }
   .btn.primary { background:var(--accent); border-color:var(--accent); color:#0d1117; font-weight:600; }
   #notifyBtn { white-space:normal; }
@@ -202,9 +209,13 @@
   .warnc { cursor:pointer; background:none; border:1px solid currentColor; border-radius:999px; padding:4px 10px; font:inherit; }
   .ordbtn { font-size:13px; font-weight:700; padding:7px 12px; border-radius:8px; border:1px dashed var(--accent); background:none; color:var(--accent); cursor:pointer; }
   .ordbtn.on { border-style:solid; background:var(--accent); color:#0d1117; }
-  .ordbar { display:flex; gap:6px; align-items:center; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; font-size:13px; padding:2px 0; }   /* 一排放得下，固定在上面才不佔太多畫面 */
+  .ordbar { display:flex; gap:0; align-items:stretch; font-size:13px; border:1px solid var(--accent); border-radius:999px; overflow:hidden; }   /* 篩選：一排等寬分段，固定在上面也不佔太多畫面 */
+  .ordbar button + button { border-left:1px solid color-mix(in srgb, var(--accent) 45%, transparent) !important; }
+  .ordbar button i { font-style:normal; font-family:var(--mono); opacity:.85; margin-left:2px; }
+  .jump .jneed { flex:none; font:700 13px var(--mono); color:#fff; background:var(--down); border:1px solid var(--down); border-radius:999px; padding:6px 10px; cursor:pointer; }
+  .jhot { -webkit-mask-image:linear-gradient(90deg, #000 85%, transparent); mask-image:linear-gradient(90deg, #000 85%, transparent); }   /* 右邊淡出：提示還可以往右滑 */
   .ordbar::-webkit-scrollbar { display:none; }
-  .ordbar button { flex:none; white-space:nowrap; font-size:13px; padding:5px 10px; border-radius:999px; border:1px solid var(--accent); background:none; color:var(--accent); cursor:pointer; }
+  .ordbar button { flex:1 1 0; min-width:0; white-space:nowrap; font-size:13px; padding:7px 2px; border-radius:0; border:0; background:none; color:var(--accent); cursor:pointer; }
   .ordbar button.on { background:var(--accent); color:#0d1117; font-weight:700; }
   .ordbar .warnc { color:var(--warn); font-weight:700; }
   /* 精簡模式：收合的卡片只藏「📋 掛單資訊」，其他（交叉時間、標示掛單、我的單、預告）照樣顯示；點開卡片看得到完整資訊 */
@@ -282,23 +293,19 @@
 <body>
 <main>
   <header>
-    <h1>交叉取值總覽</h1>
+    <div class="htitle"><h1>交叉取值總覽</h1><div class="status" id="status">讀取中…</div></div>
     <span class="hlinks"><a class="golink" id="goIdx" href="index.html">行情 ›</a><a class="golink" href="backtest.html">回測 ›</a></span>
   </header>
 
   <div class="controls">
-    <label>週期
-      <select id="bar">
-        <option value="30m">30 分</option><option value="1H">1 小時</option><option value="2H">2 小時</option>
-        <option value="4H">4 小時</option><option value="6H">6 小時</option><option value="12H">12 小時</option><option value="1D">日線</option>
-      </select>
-    </label>
-    <label>排序
-      <select id="sort">
+    <label class="pill"><span class="pk">週期</span><b id="barTxt"></b><i>▾</i><select id="bar" aria-label="週期">
+      <option value="30m">30 分</option><option value="1H">1 小時</option><option value="2H">2 小時</option>
+      <option value="4H">4 小時</option><option value="6H">6 小時</option><option value="12H">12 小時</option><option value="1D">日線</option>
+    </select></label>
+    <label class="pill"><span class="pk">排序</span><b id="sortTxt"></b><i>▾</i><select id="sort" aria-label="排序">
         <option value="recent">最近交叉</option><option value="near">離現價最近</option><option value="custom">自訂順序</option>
-      </select>
-    </label>
-    <button type="button" class="btn" id="moreBtn" aria-expanded="false">⚙ 設定 ▾</button>
+      </select></label>
+    <button type="button" class="pill" id="moreBtn" aria-expanded="false" aria-label="設定">⚙ 設定</button>
   </div>
   <button type="button" class="btn primary" id="notifyBtn" hidden>🔔 開啟通知（新取值、止盈止損時提醒）</button>
   <div class="more" id="more" hidden>
@@ -337,7 +344,6 @@
   <div class="stick" id="stickBar"><div class="ordbar" id="ordBar" hidden></div>
   <div class="jump" id="jumpBar" hidden></div></div>
   <div class="status" id="focusMiss" hidden></div>
-  <div class="status" id="status">讀取中…</div>
   <div class="list" id="list"></div>
 
   <details class="rule"><summary>📖 取值規則與狀態說明</summary>
@@ -444,7 +450,7 @@ async function refreshAll(full = false) {
     $("status").textContent = "無法連線 OKX：請確認手機有網路；若在 App 預覽中開啟，請改用瀏覽器開啟。";
   } else {
     $("status").className = "status";
-    $("status").textContent = `${bar} · 每 ${freq} 秒更新 · ${new Date().toLocaleTimeString("zh-TW", { hour12: false })}`;
+    statusTime = new Date().toLocaleTimeString("zh-TW", { hour12: false }); showStatus();
   }
   render();
   if (rerun !== null) { const f = rerun; rerun = null; refreshAll(f); }
@@ -466,7 +472,7 @@ function renderTabs() {
   const all = listAll(), fresh = id => { const r = results.get(id); return r && !r.error && r.bar === bar && r.pairs.some(p => p.round && p.round.e.ts === r.lastClosedTs); };
   // 清單裡沒有現貨就把「現貨」分頁藏起來
   const noSpot = !all.some(id => !/-SWAP$/.test(id));
-  $("tabSpot").hidden = noSpot;
+  $("tabSpot").hidden = noSpot; document.querySelector(".mtabs").hidden = noSpot;   // 只有一種市場：分頁列整排藏起來（數量在「選幣種」上看得到）
   if (noSpot && tab === "spot") { tab = "swap"; store.set("xTab", tab); }
   for (const [t, el] of [["spot", $("tabSpot")], ["swap", $("tabSwap")]]) {
     const ids = all.filter(id => /-SWAP$/.test(id) === (t === "swap"));
@@ -619,8 +625,9 @@ function renderOrdBar() {
     if (hasPre(r)) pres.add(id); }
   const b = (v, text) => `<button data-view="${v}" class="${ordView === v ? "on" : ""}">${text}</button>`;
   $("ordBar").hidden = false;
-  $("ordBar").innerHTML = (need ? `<button class="warnc" data-need>⚠ ${need} 筆需處理 ›</button>` : "") + b("all", "全部") + b("todo", `○ 未掛單 ${t}`) + b("ord", `📌 已掛單 ${n}`) + b("fill", `📈 已進場 ${f}`) + (pres.size || ordView === "pre" ? b("pre", `⏳ 預告 ${pres.size}`) : "");
-  return { marked, todo, pres, fill, needs };
+  // 篩選＝一排等寬分段；「需處理」放到下面跳轉列最前面（紅色）
+  $("ordBar").innerHTML = b("all", "全部") + b("todo", `未掛單 <i>${t}</i>`) + b("ord", `已掛單 <i>${n}</i>`) + b("fill", `已進場 <i>${f}</i>`) + (pres.size || ordView === "pre" ? b("pre", `預告 <i>${pres.size}</i>`) : "");
+  return { marked, todo, pres, fill, needs, need };
 }
 function render() {
   // 正在輸入時先不重畫，離開輸入框後再更新
@@ -630,7 +637,7 @@ function render() {
   if (Date.now() < holdUntil) { clearTimeout(holdT); holdT = setTimeout(render, holdUntil - Date.now() + 5); return; }   // 剛處理完、正在接著做剛才那一下：等它做完
   renderLater = false;
   renderTabs(); renderDefaults();
-  const { marked, todo, pres, fill, needs } = renderOrdBar();
+  const { marked, todo, pres, fill, needs, need } = renderOrdBar();
   let ids = listTab();
   if (ordView === "ord") ids = ids.filter(id => marked.has(id));
   if (ordView === "todo") ids = ids.filter(id => todo.has(id));
@@ -718,7 +725,7 @@ function render() {
     </details>`;
   }).join("") || `<div class="status">${ordView === "todo" ? "沒有已取值、還沒掛單的交易對。" : ordView === "ord" ? "還沒有標示已掛單的交易對。" : ordView === "fill" ? "還沒有已成交、持倉中的單（標示已掛單後，價格碰到掛單價才算進場）。" : `「${tab === "spot" ? "現貨" : "永續合約"}」還沒有交易對，按「⚙ 設定 → ✎ 編輯清單」加入。`}</div>`;
   if (ancId && !focusId) { const a = $("list").querySelector(`details.row[data-id="${CSS.escape(ancId)}"]`); if (a) { const d = a.getBoundingClientRect().top - ancTop; if (Math.abs(d) > 1) scrollBy(0, d); } }
-  renderJump(ids, marked, needs);
+  renderJump(ids, marked, needs, need);
   if (focusId) {                                                    // 從行情頁回來：捲到那張卡片（讀完資料前排序可能還會變，讀完才停）
     const el = $("list").querySelector(`details.row[data-id="${CSS.escape(focusId)}"]`);
     if (el) el.scrollIntoView({ block: "start" });
@@ -900,14 +907,14 @@ loadTicks().then(changed => { if (changed) { recomputeAll(); render(); } });
 
 // ---- 幣種跳轉：細的置頂列＝左邊「目前看的幣 ▾」（點開全部幣種面板）＋只放有狀態的幣；小色點＝紅 需處理、橘 有新取值、藍 已掛單 ----
 let jumpIds = [], jumpDots = new Map(), jumpCur = null, jumpPin = null, jumpBusy = false;
-function renderJump(ids, marked, needs) {
+function renderJump(ids, marked, needs, need = 0) {
   const jb = $("jumpBar"); if (EMBED) return;
   jumpIds = ids; jumpDots = new Map();
   ids.forEach(id => { const r = results.get(id), fresh = r?.pairs?.some(p => p.round && p.round.e.ts === r.lastClosedTs);
     const dot = needs.has(id) ? "need" : fresh ? "fresh" : marked.has(id) ? "ord" : ""; if (dot) jumpDots.set(id, dot); });
   jb.hidden = false;
   const chip = id => `<button type="button" data-jump="${esc(id)}">${esc(nameOf(id).coin)}<i class="d-${jumpDots.get(id)}"></i></button>`;
-  jb.innerHTML = `<button type="button" class="jcur" data-jpick></button><div class="jhot">${ids.filter(id => jumpDots.has(id)).map(chip).join("")}</div><button type="button" class="cmp" data-compact aria-pressed="${compact}">${compact ? "▤ 精簡中" : "▤ 精簡"}</button>`;
+  jb.innerHTML = `<button type="button" class="jcur" data-jpick></button>${need ? `<button type="button" class="jneed" data-need>⚠ ${need}</button>` : ""}<div class="jhot">${ids.filter(id => jumpDots.has(id)).map(chip).join("")}</div><button type="button" class="cmp" data-compact aria-pressed="${compact}">${compact ? "▤ 精簡中" : "▤ 精簡"}</button>`;
   jumpCur = undefined; jumpMark();
   document.documentElement.style.setProperty("--jh", `${$("stickBar").offsetHeight}px`);
 }
@@ -948,6 +955,7 @@ function toggleCompact() {
 }
 $("jumpBar").addEventListener("click", e => {
   if (e.target.closest("[data-compact]")) return toggleCompact();
+  if (e.target.closest("[data-need]")) return goNeed();
   if (e.target.closest("[data-jpick]")) return jumpPicker();
   const id = e.target.closest("[data-jump]")?.dataset.jump; if (id) jumpTo(id);
 });
@@ -990,7 +998,7 @@ $("notifyBtn").addEventListener("click", async () => {
   if (r === "denied") { lsSet("notifyDismiss", true); notify(["通知被瀏覽器封鎖，網頁開著時仍會震動並在下方顯示提醒。可到瀏覽器的網站設定重新允許。"]); }
   syncNotifyBtn();
 });
-$("moreBtn").addEventListener("click", () => { const m = $("more"), open = m.hidden; if (open) syncNotifyBtn(); m.hidden = !open; $("moreBtn").setAttribute("aria-expanded", open); $("moreBtn").textContent = open ? "⚙ 設定 ▴" : "⚙ 設定 ▾"; });
+$("moreBtn").addEventListener("click", () => { const m = $("more"), open = m.hidden; if (open) syncNotifyBtn(); m.hidden = !open; $("moreBtn").setAttribute("aria-expanded", open); });
 // 設定區每次打開頁面都是收合的；在設定區以外做其他操作（點卡片、切分頁、改週期…）就自動收回
 const closeMore = () => { if (!$("more").hidden) $("moreBtn").click(); if (editing?.id === "__default") { stashEdit(); setTimeout(render, 50); } };
 // 設定區整個捲出畫面也自動收回（設定區在卡片上面，收起來會讓下面的內容往上跑：補回捲動位置，畫面不跳）
@@ -1201,12 +1209,18 @@ let focusId = null, flashId = null, flashUntil = 0;
 
 // ---------- 控制列 ----------
 $("bar").value = bar; $("sort").value = sort; $("freq").value = freq;
+// 標題下面那行：更新頻率・時間
+let statusTime = "";
+function showStatus() { if (!statusTime || $("status").classList.contains("err")) return;
+  $("status").textContent = `每 ${freq} 秒更新・${statusTime}`; }
+function syncPills() { $("barTxt").textContent = $("bar").selectedOptions[0]?.textContent || bar; $("sortTxt").textContent = $("sort").selectedOptions[0]?.textContent || ""; }
+syncPills();
 $("bar").addEventListener("change", e => {
-  bar = e.target.value; store.set("xBar", bar); results = barMap(bar);
+  bar = e.target.value; store.set("xBar", bar); results = barMap(bar); syncPills(); showStatus();
   quiet.set(bar, new Set(listAll()));   // 切換週期：這次的結果只更新、不跳提醒
   render(); refreshAll(!listAll().some(id => results.has(id)));
 });
-$("sort").addEventListener("change", e => { sort = e.target.value; store.set("xSort", sort); render(); });
+$("sort").addEventListener("change", e => { sort = e.target.value; store.set("xSort", sort); syncPills(); render(); });
 $("freq").addEventListener("change", e => { freq = +e.target.value; store.set("xFreq", String(freq)); schedule(); refreshAll(); });
 
 // 在行情頁改了K 線顏色後回到這頁：重新套用顏色
