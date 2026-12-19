@@ -235,7 +235,7 @@
   </section>
 
   <div class="run"><button id="go">▶ 開始回測過去的結果</button><button class="sec" id="stop" hidden>停止</button></div>
-  <div id="progBox" hidden><div class="prog"><i id="prog"></i></div><div class="hint" id="progText"></div></div>
+  <div id="progBox" hidden><div class="prog"><i id="prog"></i></div><div class="hint" id="progText"></div><div class="hint" id="runNote" hidden>回測中…跑完新的結果會顯示在這裡。</div></div>
   <div id="out"></div>
 
   <details class="xrule"><summary>📖 回測規則說明</summary>
@@ -721,11 +721,11 @@ function showResult() {
   const errs = last.runs.filter(r => r.error).map(r => `${coin(r.inst)}：${r.error}`);
   const late = last.runs.filter(r => !r.error && r.first > last.s - 100 * FBAR_MS[last.bar] + FBAR_MS[last.bar] * 2).map(r => `${coin(r.inst)} 資料從 ${twd(r.first)} 起（上市較晚）`);
   const rate = R.n ? R.wins / R.n * 100 : 0, cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
-  const who = `${last.coins.map(id => coin(id)).join("、")}・${last.strat === "A" ? "策略 A" : last.lines.map(lineLab).join("、")}・${last.planMode === "custom" ? `止盈 ${last.cTp}%／止損 ${last.cSl}%` : "取值總覽的止盈止損"}`;
-  const head = `<section class="box"><div class="rwho"><b>${esc(who)}</b></div><div class="warnc" id="staleNote" ${last.snap === runKey(cfg) ? "hidden" : ""}>⚠ 上面的設定改過了：這是上次按「開始回測」的結果（${esc(who)}）。要看新設定的結果，請再按一次「開始回測」。</div><h2>結果 <small>${last.bar}・${last.from} ～ ${last.to}・${last.mode === "fine" ? "精確" : "快速"}模式${SIDE_TXT[last.side] || ""}${riskTxt(last.risk, last.strat)}${last.pen ? `・穿價 ${last.pen}% 才成交` : ""}${cfg.pnlMode !== "bet" && +cfg.slip > 0 ? `・滑價 ${+cfg.slip}%` : ""}</small></h2>
+  const who = lastWho();
+  const head = `<section class="box"><div class="rwho"><b>${esc(who)}</b></div><div class="warnc" id="staleNote" hidden></div><h2>結果 <small>${last.bar}・${last.from} ～ ${last.to}・${last.mode === "fine" ? "精確" : "快速"}模式${SIDE_TXT[last.side] || ""}${riskTxt(last.risk, last.strat)}${last.pen ? `・穿價 ${last.pen}% 才成交` : ""}${cfg.pnlMode !== "bet" && +cfg.slip > 0 ? `・滑價 ${+cfg.slip}%` : ""}</small></h2>
     ${errs.length || late.length ? `<div class="warnc">${[...errs, ...late].map(esc).join("<br>")}</div>` : ""}
     <div class="rtabs">${RTABS.map(([k, t]) => `<button data-rtab="${k}" class="${resTab === k ? "on" : ""}">${t}</button>`).join("")}</div></section>`;
-  if (resTab !== "sum") { out.innerHTML = head + TAB_HTML[resTab](R, cls); return; }
+  if (resTab !== "sum") { out.innerHTML = head + TAB_HTML[resTab](R, cls); staleMark(); return; }
   // 總覽：結果下面提示「找止盈止損」（很多人不知道有這功能、也不知道做什麼用）
   const findTip = `<section class="box findtip"><div><b>🎯 下一步：找更適合的止盈止損</b><div class="hint">同一批取值，換不同的止盈止損比例結果可能差很多。幫你在好幾個期間試一遍，挑出最穩的一組，可一鍵套用。</div></div><button data-rtab="scan">去找 ›</button></section>`;
   out.innerHTML = head + `
@@ -766,7 +766,7 @@ function showResult() {
     ${R.open.map(t => `<tr><td>${twy(t.eTs)}</td><td>${esc(coin(t.inst))} ${lineLab(t.b)}</td><td class="${t.long ? "up" : "down"}">${t.long ? "多" : "空"}</td>
       <td class="n">${fmt(t.entry, pxd(t.inst, t.entry))}</td><td class="n ${cls(t.pnlPct)}">${t.pnlPct >= 0 ? "+" : ""}${t.pnlPct.toFixed(2)}%</td></tr>`).join("")}
   </table></div></section>` : ""}`;
-  drawCurve(R.curve, R.cap0);
+  drawCurve(R.curve, R.cap0); staleMark();
   $("more")?.addEventListener("click", () => { showAll = true; showResult(); });
   $("csv").addEventListener("click", () => exportCsv(R));
 }
@@ -1023,7 +1023,9 @@ function multiHtml(cls, tps, sls, curPlan) {
     const th = M.ranges.map(r => `<th class="n${A.Q.includes(r) ? "" : " muted"}">${esc(presetLabel(r.sp))}</th>`).join("");
     const tr = list.map((r, k) => `<tr class="${r === b ? "cur" : ""}"><td>${r.c.tp}／${r.c.sl}${A.cur === r ? "<small> 目前</small>" : ""}</td>${M.ranges.map(g => { const x = r.c.st[g.sp];
       return `<td class="n ${x.n ? cls(x.exp) : ""}${A.Q.includes(g) ? "" : " muted"}">${x.n ? pctS(x.exp).replace("%", "") : "—"}<small>${x.n || 0}</small></td>`; }).join("")}<td class="n">${r.pos}/${r.cnt}</td></tr>`).join("");
-    body = `<div class="advice ${good ? "ok" : "bad"}">
+    const forWho = `${last.coins.map(id => coin(id)).join("、")}・${last.strat === "A" ? "策略 A" : last.lines.map(lineLab).join("、")}・${last.bar}`;
+    body = `<div class="rwho">建議對象：<b>${esc(forWho)}</b><br><small class="hint">比較期間：${M.ranges.map(r => esc(presetLabel(r.sp))).join("、")}（到 ${esc(last.to)}）・同一批取值試 ${M.cells.length} 組止盈止損</small></div>
+      <div class="advice ${good ? "ok" : "bad"}">
         <div class="adv-h">${good ? "建議" : "勉強要選的話"}：止盈 <b>${b.c.tp}%</b>／止損 <b>${b.c.sl}%</b></div>
         <ul>${reasons.map(x => `<li>${x}</li>`).join("")}</ul>
         ${curTxt ? `<div class="hint">${curTxt}</div>` : ""}
@@ -1101,7 +1103,12 @@ $("out").addEventListener("click", e => {
   else if (t.id === "scanStop") { stopFlag = true; return; }
   showResult();
 });
-$("out").addEventListener("click", e => { const sm = e.target.closest("details.scanadv > summary"); if (sm) scanOpen = !sm.parentElement.open; }, true);   // 進階格子圖打開／收起要記住（重畫後維持）
+$("out").addEventListener("click", e => { const sm = e.target.closest("details.scanadv > summary"); if (!sm) return; scanOpen = !sm.parentElement.open;
+  if (!scanOpen) return;
+  // 點開就直接畫：已經畫過、比例沒改就顯示上次的；另一個正在跑就先提示
+  const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.4,2.5");
+  if (last.scan && last.scan.key === `${tps}|${sls}`) return;
+  setTimeout(() => { if (running) { const p = $("scanProg"); if (p) p.textContent = "⏳ 另一個正在跑，等它跑完再按「畫格子圖」。"; } else runScan(); }, 0); }, true);   // 進階格子圖打開／收起要記住（重畫後維持）
 $("out").addEventListener("change", e => { if (e.target.id === "scanTp" || e.target.id === "scanSl") { cfg[e.target.id] = e.target.value; saveCfg(); showResult(); } });
 
 function drawCurve(pts, cap0) {
@@ -1134,7 +1141,29 @@ function exportCsv(R) {
 // 結果是哪一次設定跑出來的：上面改了會影響結果的設定（幣、週期、線、日期、止盈止損、策略、方向、高風險、模式、穿價）就提醒要重跑
 const RUN_KEYS = ["coins", "bar", "lines", "from", "to", "mode", "side", "risk", "strat", "pen", "planMode", "cTp", "cSl"];
 const runKey = o => JSON.stringify(RUN_KEYS.map(k => k === "coins" ? o.coins.filter(id => list.includes(id)) : (k === "cTp" || k === "cSl") && o.planMode !== "custom" ? "" : k === "lines" && o.strat === "A" ? "" : o[k]));
-function staleMark() { const n = $("staleNote"); if (n && last) n.hidden = last.snap === runKey(cfg); }
+const lastWho = () => `${last.coins.map(id => coin(id)).join("、")}・${last.strat === "A" ? "策略 A" : last.lines.map(lineLab).join("、")}・${last.planMode === "custom" ? `止盈 ${last.cTp}%／止損 ${last.cSl}%` : "取值總覽的止盈止損"}`;
+// 上面改了哪些（跟這份結果用的設定比）：寫出原因，並說明下面的結果內容不變
+function staleWhy() {
+  const a = last.o, b = cfg, ch = [], ar = (x, y) => `${x} → ${y}`;
+  const cs = o => o.coins.filter(id => list.includes(id)).map(coin).join("、") || "（沒選）";
+  if (cs(a) !== cs(b)) ch.push(`幣種（${ar(cs(a), cs(b))}）`);
+  if (a.strat !== b.strat) ch.push("策略");
+  if (a.bar !== b.bar) ch.push(`週期（${ar(a.bar, b.bar)}）`);
+  if (b.strat !== "A" && a.lines.join() !== b.lines.join()) ch.push(`K 線（${ar(a.lines.map(lineLab).join("、") || "（沒選）", b.lines.map(lineLab).join("、") || "（沒選）")}）`);
+  if (a.from !== b.from || a.to !== b.to) ch.push("日期");
+  const pl = o => o.planMode === "custom" ? `${o.cTp}%／${o.cSl}%` : "取值總覽的設定";
+  if (pl(a) !== pl(b)) ch.push(`止盈止損（${ar(pl(a), pl(b))}）`);
+  for (const [k, t] of [["mode", "計算模式"], ["side", "方向"], ["risk", "高風險訊號"], ["pen", "穿價"]]) if (String(a[k]) !== String(b[k])) ch.push(t);
+  return ch;
+}
+let lastHalt = "";   // 這次按開始後被停止或失敗：結果沒有更新
+function staleMark() { const n = $("staleNote"); if (!n || !last) return;
+  const ch = last.snap === runKey(cfg) ? [] : staleWhy();
+  const lines = [];
+  if (lastHalt) lines.push(`⚠ 剛才的回測${lastHalt}，沒有產生新結果。`);
+  if (ch.length) lines.push(`⚠ 你改了上面的${ch.join("、")}。`);
+  n.hidden = !lines.length;
+  if (lines.length) n.innerHTML = lines.map(esc).join("<br>") + `<br>下面的結果內容不變，仍是「${esc(lastWho())}」${ch.length ? "；要看新設定的結果，請再按「開始回測」" : ""}。`; }
 // ================= 一次只跑一個（回測、掃描、多期間、健康檢查共用停止鍵與讀取，同時跑會互相干擾） =================
 let running = null;
 const RUN_BTNS = ["go", "scanGo", "multiGo", "anaGo"], RUN_TXT = { bt: "🧪 回測正在跑", hc: "🩺 健康檢查正在跑" };
@@ -1172,6 +1201,7 @@ $("go").addEventListener("click", async () => {
   // 按下開始那一刻的設定拍下來：跑的途中改上面的設定，不會讓前後幾個幣用到不同設定
   const o = { ...cfg, coins: coins.slice(), lines: cfg.lines.slice() };
   stopFlag = false; $("stop").hidden = false; $("progBox").hidden = false; $("out").before($("progBox")); showAll = false;
+  lastHalt = ""; $("out").hidden = true; $("runNote").hidden = false; $("progText").textContent = "準備中…"; $("prog").style.width = "0%";   // 跑的時候先收起舊結果，免得以為是這次的
   const runs = [], t0 = Date.now();
   try {
     await loadTicks().catch(() => {});
@@ -1183,13 +1213,15 @@ $("go").addEventListener("click", async () => {
       catch (err) { if (stopFlag) throw err; runs.push({ inst: id, error: err instanceof TypeError ? "無法連線" : err.message, rounds: [] }); }
     }
     last = { runs, s, e, bar: o.bar, from: o.from, to: o.to, mode: o.mode, side: o.side, risk: o.risk, strat: o.strat, pen: o.strat === "A" ? 0 : Math.max(0, parseFloat(o.pen) || 0),
-      coins: o.coins, lines: o.strat === "A" ? ["A"] : o.lines, planMode: o.planMode, cTp: o.cTp, cSl: o.cSl, snap: runKey(o) }; stPick = null; scanPick = null;
-    showResult();
+      coins: o.coins, lines: o.strat === "A" ? ["A"] : o.lines, planMode: o.planMode, cTp: o.cTp, cSl: o.cSl, snap: runKey(o), o }; stPick = null; scanPick = null;
+    $("out").hidden = false; showResult();
     $("progText").textContent = `完成，用了 ${Math.round((Date.now() - t0) / 1000)} 秒。`;
   } catch (err) {
     $("progText").textContent = stopFlag ? "已停止。" : `回測失敗：${err.message}`;
+    lastHalt = stopFlag ? "被停止" : "失敗";
   } finally {
-    lockRun(null); $("stop").hidden = true; $("prog").style.width = "100%";
+    lockRun(null); $("stop").hidden = true; $("prog").style.width = "100%"; $("runNote").hidden = true;
+    if ($("out").hidden) { $("out").hidden = false; if (last) showResult(); }   // 停止或失敗：舊結果放回來，上面說明原因
   }
 });
 $("stop").addEventListener("click", () => { stopFlag = true; });
