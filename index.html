@@ -36,6 +36,8 @@
   .qside { font-size:12px; color:var(--muted); text-align:right; line-height:1.5; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .qside b { color:var(--fg); font-weight:500; }
   .chart-wrap { position:relative; }
+  /* 換了交易對／週期／價格類型，新的還沒讀到：舊的價格、圖表變淡，免得看成新的 */
+  .quote.stale, .chart-wrap.stale { opacity:.35; transition:opacity .2s; }
   canvas { width:100%; height:360px; display:block; background:var(--panel); border:1px solid var(--line); border-radius:12px;
     touch-action: pan-y; cursor:grab; user-select:none; -webkit-user-select:none; }
   .legend { position:absolute; left:9px; right:70px; top:6px; font: 11px/1.45 var(--mono); color:var(--muted);
@@ -75,10 +77,15 @@
   .ma-row input[type=checkbox] { width:20px; height:20px; accent-color: var(--accent); }
   .ma-row input[type=color] { width:40px; height:36px; padding:2px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; }
   .ma-row select { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 6px; min-width:0; }
+  .ma-row .lock { text-align:center; font-size:14px; }
+  .ma-row.rule input[type=number]:disabled, .ma-row.rule select:disabled { opacity:.55; }
+  .chkrow { display:flex; align-items:center; gap:8px; font-size:14px; }
+  .chkrow input { width:20px; height:20px; accent-color:var(--accent); }
   .icon-btn { background:var(--panel2); border:1px solid var(--line); border-radius:8px; height:36px; cursor:pointer; color:var(--muted); }
   .btns { display:flex; gap:8px; flex-wrap:wrap; }
   .btn { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 12px; cursor:pointer; }
   .xcard details summary { font-size:12px; }
+  .xnote { font-size:12px; color:var(--warn); line-height:1.5; }
   #xFrame { display:block; width:100%; height:64px; border:0; background:transparent; color-scheme:dark; }
   #xFrame.xfull { position:fixed; inset:0; height:100% !important; z-index:100; }
   .xcard { background:none; border:0; padding:0; gap:8px; }
@@ -128,6 +135,7 @@
 
   <section class="xcard" aria-label="交叉取值">
     <div class="xtop"><span class="xtitle">交叉取值</span><span class="xbar" id="xInst">--</span></div>
+    <div class="xnote" id="xNote" hidden></div>
     <div id="xGrid" hidden></div><table id="xHist" hidden></table>
     <div id="xWrap"><div id="xStick" hidden><div class="xsh"></div></div><iframe id="xFrame" title="交叉取值卡片" scrolling="no"></iframe></div>
     <details>
@@ -162,18 +170,23 @@
         </select>
         <span class="hint" id="calcHint"></span>
       </label>
-      <div class="field"><span>K 線（勾選顯示，可改週期、類型、顏色）</span>
+      <div class="field"><span>K 線（🔒 是取值規則用的 MA7／15／30／60／90，一定顯示、只能改顏色；自己加的線可勾選顯示、改週期、類型、顏色）</span>
         <div class="ma-list" id="maList"></div>
+        <span class="hint" id="maTemp" hidden>目前是網址帶的 K 線，只用在這次、不會存；改了任何一條就存成你的設定。</span>
         <div class="btns">
           <button class="btn" id="addMa">＋ 新增一條</button>
-          <button class="btn" id="resetMa">恢復 MA7/15/30/60/90</button>
+          <button class="btn" id="resetMa">恢復預設（顏色還原、移除自己加的線）</button>
         </div>
+      </div>
+      <div class="field"><span>取值點、取值虛線</span>
+        <label class="chkrow"><input type="checkbox" id="xDraw"> 在圖上畫出下面卡片的取值點、取值虛線</label>
+        <span class="hint">取值點、虛線是用最新價、取值總覽的週期算的；圖表選標記／指數價格或別的週期時，位置可能跟圖上的 K 棒對不上。</span>
       </div>
     </div>
   </details>
 </main>
 
-<script src="common.js?v=83"></script>
+<script src="common.js?v=87"></script>
 <script>
 const API = `${OKX}/market`;
 const BAR_MS = { "1m":6e4, "3m":18e4, "5m":3e5, "15m":9e5, "30m":18e5, "1H":36e5, "2H":72e5, "4H":144e5, "6H":216e5, "12H":432e5, "1D":864e5, "1W":6048e5 };
@@ -187,7 +200,21 @@ const TZ = 8 * 3600e3; // 台灣時間
 const PALETTE = ["#f2cc60", "#58a6ff", "#d2a8ff", "#ff9bce", "#56d4dd", "#7ee787", "#ffa657", "#a5d6ff"];
 // 預設 5 條：MA7 洋紅、MA15 黃、MA30 青、MA60 紅、MA90 綠
 const MA_COLORS = { 7: "#e040fb", 15: "#ffeb3b", 30: "#18ffff", 60: "#ff1744", 90: "#00e676" };
-const DEFAULT_MAS = [7, 15, 30, 60, 90].map(p => ({ on: true, period: p, type: "SMA", color: MA_COLORS[p] }));
+// 取值規則固定用這 5 條簡單均線：這 5 條鎖住（只能改顏色），不然圖上的線跟取值點會對不上
+const RULE_P = [7, 15, 30, 60, 90];
+const DEFAULT_MAS = RULE_P.map(p => ({ on: true, period: p, type: "SMA", color: MA_COLORS[p], rule: true }));
+// 整理 K 線設定：規則用的 5 條放最前面、一定顯示、一定是 MA（之前改過的改回來，顏色保留）；其他是自己加的線
+function normMas(mas) {
+  const list = Array.isArray(mas) ? mas.filter(m => m && +m.period >= 1) : [], used = new Set();
+  const pick = (p, ok) => list.findIndex((m, k) => !used.has(k) && +m.period === p && ok(m));
+  const rules = RULE_P.map(p => {
+    let i = pick(p, m => m.type !== "EMA"); if (i < 0) i = pick(p, () => true);
+    if (i >= 0) used.add(i);
+    return { on: true, period: p, type: "SMA", color: (i >= 0 && list[i].color) || MA_COLORS[p], rule: true };
+  });
+  return rules.concat(list.filter((m, k) => !used.has(k)).map((m, k) => ({ on: m.on !== false, period: Math.max(1, Math.min(500, parseInt(m.period) || 1)),
+    type: m.type === "EMA" ? "EMA" : "SMA", color: m.color || PALETTE[k % PALETTE.length] })));
+}
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -195,11 +222,12 @@ const store = {
 };
 
 let S = Object.assign({
-  inst: "BTC-USDT-SWAP", bar: "2H", source: "last", timeMode: "live", at: null, calc: "chart",
+  inst: "BTC-USDT-SWAP", bar: "2H", source: "last", timeMode: "live", at: null, calc: "chart", xDraw: true,
   mas: structuredClone(DEFAULT_MAS),   // 要複製：直接引用的話，改 K 線會連預設一起改掉
 }, store.get("maTool", {}));
 // K 線與交易對：與即時行情頁共用
-S.mas = store.get("maLines", S.mas);
+S.mas = normMas(store.get("maLines", S.mas));
+let savedMas = null;   // 網址帶 ?ma= 時：網址的 K 線只用在這次，存檔時存回原本的（自己改了 K 線才改存新的）
 try { const sharedInst = localStorage.getItem("inst"); if (sharedInst) S.inst = sharedInst; } catch {}
 let data = null, timer = null, busy = false;
 
@@ -248,13 +276,15 @@ const calcMA = (vals, m) => (m.type === "EMA" ? ema : sma)(vals, m.period);
 
 // ---------- 歷史 K 棒快取 ----------
 // 讀過的 K 棒都留著（同一個交易對、週期、價格類型），往回拖或查較早的時間時不必重讀
+// 最多留 MAX_BARS 根：到了就不再往前讀（不然最舊的被丟掉、畫面又在最左邊，會一直重讀）
+const MAX_BARS = 6000;
 let older = { key: "", candles: [], done: false }, loadingOlder = false;
 const histKey = () => `${S.source}|${S.inst.trim().toUpperCase()}|${S.bar}`;
 function mergeOlder(candles) {
   if (older.key !== histKey()) { older = { key: histKey(), candles: [], done: false }; return candles; }
   if (!older.candles.length || !candles.length) return candles;
   const first = candles[0].ts;
-  if (older.candles.at(-1).ts < first - BAR_MS[S.bar] * 1.5) { older.candles = []; older.done = false; return candles; }
+  if (older.candles.at(-1).ts < first - BAR_MS[S.bar] * 1.5) { older.candles = []; older.done = older.capped = false; return candles; }
   return older.candles.filter(c => c.ts < first).concat(candles);
 }
 // 從 oldestTs 往前讀，讀到 untilTs（或讀滿 maxPages 頁，每頁 100 根）
@@ -272,11 +302,13 @@ async function fetchOlder(oldestTs, untilTs, maxPages) {
   if (key !== histKey()) return;
   if (older.key !== key) older = { key, candles: [], done: false };
   if (done) older.done = true;
-  if (add.length) older.candles = add.concat(older.candles.filter(c => c.ts > add.at(-1).ts)).slice(-6000);
+  if (add.length) older.candles = add.concat(older.candles.filter(c => c.ts > add.at(-1).ts));
+  capOlder();
 }
+function capOlder() { if (older.candles.length >= MAX_BARS) { older.candles = older.candles.slice(-MAX_BARS); older.done = older.capped = true; } }
 async function loadOlder() {           // 拖到最左邊時呼叫
   if (loadingOlder || !data || data.detached || older.done) return;
-  loadingOlder = true; $("olderMsg").hidden = false;
+  loadingOlder = true; $("olderMsg").textContent = "載入更早的 K 棒…"; $("olderMsg").hidden = false;
   try { await fetchOlder(data.candles[0].ts, null, 3); } catch {}
   loadingOlder = false; $("olderMsg").hidden = true;
   query();
@@ -289,8 +321,31 @@ const idxOf = (candles, ts) => {
 // ---------- 查詢 ----------
 // 圖表一律讀到最新；指定時間只是在圖上選一根 K 棒計算，所以隨時可以拖回現在
 let pendingQuery = false, centerSel = false;
+const dkey = () => JSON.stringify([S.inst.trim().toUpperCase(), S.bar, S.source]);   // 畫面上的資料是哪個交易對、週期、價格類型
+const isStale = () => !!data && data.dkey !== dkey();
+const iName = id => id.replace("-USDT-SWAP", " 永續").replace(/-USDT$/, " 現貨");
+const dName = () => data ? `${iName(data.inst)} ${BAR_NAME[data.bar] || data.bar}${data.source !== "last" ? "・" + SOURCE_NAME[data.source] : ""}` : "";
+// 時間、計算方式、K 線（顏色除外）也算：改了還沒算好，畫面上的價格、K 線是舊設定的
+const vKey = () => JSON.stringify([S.timeMode, S.timeMode === "at" ? S.at : null, S.calc, S.mas.map(m => [m.on, m.period, m.type])]);
+const isOld = () => !!data && (isStale() || data.vkey !== vKey());
+const CALC_SHORT = { chart: "圖表值", instant: "當下值", closed: "已收盤" };
+// 畫面上（變淡的）是哪個設定的結果
+function shownName() {
+  if (!data) return "";
+  if (isStale()) return dName();
+  const p = [], v = JSON.parse(data.vkey), now = JSON.parse(vKey());
+  if (v[0] !== now[0] || v[1] !== now[1]) p.push(data.live ? "即時" : `指定時間 ${fmtTime(data.T)}`);
+  if (v[2] !== now[2]) p.push(CALC_SHORT[data.calc]);
+  if (JSON.stringify(v[3]) !== JSON.stringify(now[3])) p.push("舊的 K 線設定");
+  return p.join("・");
+}
+const loadingNote = () => {
+  if (!markStale()) return;
+  setStatus(isStale() ? `讀取 ${iName(S.inst.trim().toUpperCase())} ${BAR_NAME[S.bar] || S.bar}…（變淡的是 ${dName()} 的舊資料）` : `計算中…（變淡的是 ${shownName()} 的結果）`);
+};
+function markStale() { const st = isOld(); document.querySelector(".quote").classList.toggle("stale", st); document.querySelector(".chart-wrap").classList.toggle("stale", st); return st; }
 async function query() {
-  if (busy) { pendingQuery = true; return; }   // 查詢中又改了設定：結束後再查一次
+  if (busy) { pendingQuery = true; loadingNote(); return; }   // 查詢中又改了設定：結束後再查一次
   busy = true;
   const active = S.mas.filter(m => m.on && m.period >= 1);
   const maxP = Math.max(1, ...active.map(m => m.period));
@@ -299,7 +354,10 @@ async function query() {
   const live = S.timeMode === "live";
   const T = live ? null : S.at;
   const inst = S.inst.trim().toUpperCase();
+  const qKey = () => JSON.stringify([S.inst, S.bar, S.source, S.timeMode, S.at, S.calc, S.mas]);   // 查詢途中換了設定：這次的結果不畫（結束後會用新設定再查一次）
+  const k0 = qKey(), dk0 = dkey(), vk0 = vKey();
   if (!data) setStatus("讀取中…");
+  else loadingNote();
   try {
     if (!live && (T == null || isNaN(T))) throw new Error("請在設定裡選擇指定時間");
     if (!live && T > Date.now()) throw new Error("指定時間還沒到");
@@ -318,62 +376,72 @@ async function query() {
     const at = live ? Date.now() : T;
     const selClosedAtT = candles[sel].ts + BAR_MS[S.bar] <= at;
     const closes = candles.map(c => c.c);
-    let rc = closes.slice(0, sel + 1), px = candles[sel].c, label, changed = false;
+    let rc = closes.slice(0, sel + 1), px = candles[sel].c, label, changed = false, hl = sel;   // hl＝實際拿來算的那根（框起來的）
     const SRC = SOURCE_NAME[S.source];
     if (S.calc === "instant" && !live) {
       px = await priceAt(S.source, inst, T); rc[sel] = px; changed = true;
       label = `指定時間 ${fmtTime(T)} 當下的${SRC}`;
     } else if (S.calc === "closed") {
-      if (!selClosedAtT) { rc = rc.slice(0, sel); changed = true; if (!live) px = rc.at(-1); }
-      label = `指定時間 ${fmtTime(T)} · 已收盤 K 棒`;
+      if (!selClosedAtT) { rc = rc.slice(0, sel); changed = true; if (!live) { px = rc.at(-1); hl = sel - 1; } }
+      label = `指定時間 ${fmtTime(T)} · 已收盤 K 棒` + (hl !== sel && hl >= 0 ? `（${fmtTime(candles[hl].ts, false)} 那根）` : "");
     } else {
-      label = `指定時間 ${fmtTime(candles[sel].ts)} 這根 K 棒收盤`;
+      label = `指定時間 ${fmtTime(candles[sel].ts)} 這根 K 棒` + (candles[sel].confirm ? "收盤" : "（未收盤，目前價格）");
     }
-    const lines = active.map(m => ({ ...m, series: calcMA(closes, m) }));
+    const lines = active.map(m => ({ ...m, mi: S.mas.indexOf(m), series: calcMA(closes, m) }));   // mi：對應設定裡第幾條（改顏色用，同週期同類型的兩條才不會混）
     const resVals = lines.map(m => changed ? (rc.length ? calcMA(rc, m).at(-1) : null) : m.series[sel]);
     const tk = tickerP ? (await tickerP)?.[0] : null;
-    data = { candles, lines, sel, px, label, live, tk, resVals, detached };
-    if (!detached) older.candles = candles.slice(-6000);   // 記住，下次接著用
-    if (!live && (centerSel || !selVisible())) { view.off = candles.length - 1 - sel - Math.floor(view.n / 2); }
+    if (qKey() !== k0) { pendingQuery = true; return; }
+    data = { candles, lines, sel, hl, px, label, live, tk, resVals, detached, dkey: dk0, vkey: vk0, inst, bar: S.bar, source: S.source, calc: S.calc, T, got: Date.now() };
+    if (!detached) { older.candles = candles; capOlder(); }   // 記住，下次接著用
+    // 只有換了指定時間或設定才把那根 K 棒移到中間；往左拖載入更早的 K 棒時不拉回去
+    if (!live && centerSel) { view.off = candles.length - 1 - sel - Math.floor(view.n / 2); }
     centerSel = false;
     render();
-    if (pendingJump != null) { const t = pendingJump; pendingJump = null; setTimeout(() => jumpTo(t)); }
-    setStatus(live ? `${new Date().toLocaleTimeString("zh-TW", { hour12: false })} 更新` : detached ? "只顯示指定時間以前的 K 棒" : "");
+    setStatus((live ? `${new Date(data.got).toLocaleTimeString("zh-TW", { hour12: false })} 更新` : detached ? "只顯示指定時間以前的 K 棒" : "") + xErrNote(), !!xErr);
+    if (pendingJump) { const pj = pendingJump; pendingJump = null; if (pj.k === dk0) setTimeout(() => jumpTo(pj.ts, pj)); }   // 換了幣或週期：不跳
   } catch (e) {
+    if (qKey() !== k0) { pendingQuery = true; return; }   // 查詢途中換了設定：舊設定的錯誤不顯示，用新設定再查
+    if (pendingJump?.k === dk0) pendingJump = null;      // 要跳的那次讀取失敗：取消，免得之後突然跳
     const blocked = e instanceof TypeError;  // fetch 被擋（沒有網路或在不允許連網的預覽中）
-    setStatus(blocked ? "無法連線 OKX：請確認網路，或改用 Chrome / Safari 開啟" : `查詢失敗：${e.message}`, true);
+    const old = markStale() ? `（畫面上變淡的還是 ${shownName()} 的資料）` : data && data.live ? `（顯示的是 ${new Date(data.got).toLocaleTimeString("zh-TW", { hour12: false })} 的資料）` : "";
+    setStatus((blocked ? "無法連線 OKX：請確認網路，或改用 Chrome / Safari 開啟" : `查詢失敗：${e.message}`) + old, true);
   } finally {
     busy = false;
     if (pendingQuery) { pendingQuery = false; query(); }
   }
 }
+let xErr = "";   // 取值（下面卡片的交叉）讀取失敗的說明
+let tipNote = null;   // 短暫說明（例如剛幫你換了圖表週期）：接下來 8 秒的狀態列都帶著，不會馬上被「hh:mm 更新」蓋掉
+const xErrNote = () => (tipNote && Date.now() < tipNote.until ? ` · ${tipNote.text}` : "") + (xErr ? ` · ⚠ ${xErr}` : "");
 function setStatus(text, err = false) { $("status").textContent = text; $("status").className = err ? "err" : ""; }
 
 // ---------- 價格區 ----------
 const lastTick = { key: "", px: null, dir: "" };
 function render() {
   if (!data) return;
-  const { candles, sel, px, label, live, tk } = data, d = pxd(S.inst, px), c = candles[sel];
-  $("srcBadge").textContent = SOURCE_NAME[S.source];
-  $("srcBadge").className = "src " + S.source;
-  $("qlabel").textContent = live ? (S.calc === "closed" ? "K 線只用已收盤 K 棒" : "") : label;
+  markStale();
+  const { candles, sel, hl, px, label, live, tk } = data, d = pxd(data.inst, px), c = candles[hl] || candles[sel], ci0 = candles[hl] ? hl : sel;
+  $("srcBadge").textContent = SOURCE_NAME[data.source];
+  $("srcBadge").className = "src " + data.source;
+  $("qlabel").textContent = live ? (data.calc === "closed" ? "K 線只用已收盤 K 棒" : "") : label;
   $("qlabel").className = "qlabel" + (live ? "" : " at");
   // 價格跳動：比上一筆高顯示綠色、低顯示紅色，相同則維持
-  const pk = histKey();
+  const pk = `${data.source}|${data.inst}|${data.bar}`;   // 只跟同一個幣、週期、價格類型的上一筆比（新幣讀取中不會拿舊幣比）
   if (live && lastTick.key === pk && lastTick.px != null && px !== lastTick.px) lastTick.dir = px > lastTick.px ? "up" : "down";
   if (!live || lastTick.key !== pk) lastTick.dir = "";
   lastTick.key = pk; lastTick.px = px;
   $("price").textContent = fmt(px, d);
   $("price").className = "price " + lastTick.dir;
   let chg = null, side = "";
-  if (live && tk) {
+  const day = live && tk;   // 最新價即時：24 小時漲跌、高低；其他（標記／指數價格、指定時間、讀不到 24 小時資料）：這根 K 棒的
+  if (day) {
     chg = (+tk.last - +tk.open24h) / +tk.open24h * 100;
     side = `24h 高 <b>${fmt(+tk.high24h, d)}</b><br>24h 低 <b>${fmt(+tk.low24h, d)}</b>`;
   } else {
-    const p = candles[sel - 1]; if (p) chg = (c.c - p.c) / p.c * 100;
-    side = `高 <b>${fmt(c.h, d)}</b><br>低 <b>${fmt(c.l, d)}</b>`;
+    const p = candles[ci0 - 1]; if (p) chg = (c.c - p.c) / p.c * 100;
+    side = `本根 K 棒 高 <b>${fmt(c.h, d)}</b><br>本根 K 棒 低 <b>${fmt(c.l, d)}</b>`;
   }
-  $("chg").textContent = chg == null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%" + (live && tk ? "" : "");
+  $("chg").textContent = chg == null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%" + (day ? "" : " 較前一根");
   $("chg").className = "chg " + (chg == null ? "" : chg >= 0 ? "up" : "down");
   $("qside").innerHTML = side;
   drawChart();
@@ -401,11 +469,11 @@ function renderLegend(ci) {
   const { candles, lines } = data;
   const mas = lines.map((m, k) => {
     const v = ci >= 0 ? m.series[ci] : data.resVals[k];
-    return `<span style="color:${esc(m.color)}">${m.type === "EMA" ? "EMA" : "MA"}${m.period} ${v == null ? "--" : fmt(v, pxd(S.inst, v))}</span>`;
+    return `<span style="color:${esc(m.color)}">${m.type === "EMA" ? "EMA" : "MA"}${m.period} ${v == null ? "--" : fmt(v, pxd(data.inst, v))}</span>`;
   }).join("");
   let head = "";
   if (ci >= 0) {
-    const c = candles[ci], d = pxd(S.inst, c.c), p = candles[ci - 1], chg = p ? (c.c - p.c) / p.c * 100 : null;
+    const c = candles[ci], d = pxd(data.inst, c.c), p = candles[ci - 1], chg = p ? (c.c - p.c) / p.c * 100 : null;
     head = `<div class="lg-c"><span>${fmtTime(c.ts).slice(5)}</span><span>開 ${fmt(c.o, d)}</span><span>高 ${fmt(c.h, d)}</span>` +
       `<span>低 ${fmt(c.l, d)}</span><span>收 ${fmt(c.c, d)}</span>` +
       (chg == null ? "" : `<span class="${chg >= 0 ? "up" : "down"}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</span>`) + `</div>`;
@@ -440,11 +508,12 @@ function drawChart() {
   for (let k = 0; k <= 4; k++) {
     const v = min - pad + (max - min + 2 * pad) * k / 4, yy = y(v);
     ctx.strokeStyle = "#30363d"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(L, yy); ctx.lineTo(W - R, yy); ctx.stroke();
-    ctx.fillStyle = "#8b949e"; ctx.fillText(fmt(v, pxd(S.inst, v)), W - R + 6, yy);
+    ctx.fillStyle = "#8b949e"; ctx.fillText(fmt(v, pxd(data.inst, v)), W - R + 6, yy);
   }
   ctx.save(); ctx.beginPath(); ctx.rect(L, 0, W - L - R, H); ctx.clip();
   // 指定時間查詢的那根 K 棒
-  if (!live && sel >= i0 && sel < i1) { ctx.fillStyle = "rgba(210,153,34,0.16)"; ctx.fillRect(x(sel) - cw / 2, T, cw, H - T - B); }
+  const hl = data.hl ?? sel;   // 框實際拿來算的那根（「已收盤」模式、那根還沒收盤時是前一根）
+  if (!live && hl >= i0 && hl < i1) { ctx.fillStyle = "rgba(210,153,34,0.16)"; ctx.fillRect(x(hl) - cw / 2, T, cw, H - T - B); }
   vis.forEach((c, j) => {
     const i = i0 + j, col = c.c >= c.o ? "#2ea043" : "#f85149";
     ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
@@ -461,14 +530,15 @@ function drawChart() {
     ctx.stroke();
   });
   // 取值點：取值那根 K 棒、取值價格的位置畫圓點
-  if (XC.get()?.bar === S.bar) allEvents().forEach(ev => {
+  const fresh = !isStale() && S.xDraw;   // 舊資料（還沒讀到新的交易對／週期）不畫取值點、取值虛線，免得畫到別的幣上；設定裡關掉也不畫
+  if (fresh && XC.get()?.bar === S.bar) allEvents().forEach(ev => {
     const k = idxOf(candles, ev.ts);
     if (k < i0 || k >= i1) return;
     ctx.beginPath(); ctx.arc(x(k), y(ev.value), Math.max(3.5, Math.min(6, cw * 0.45)), 0, Math.PI * 2);
     ctx.fillStyle = colorOf(ev.b); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#0d1117"; ctx.stroke();
   });
   ctx.restore();
-  XC.drawLevels(ctx, y, min - pad, max + pad, L, W - R);
+  if (fresh) XC.drawLevels(ctx, y, min - pad, max + pad, L, W - R);
   // 最新價虛線與右側標籤
   const last = candles[len - 1], ly = y(last.c);
   if (!data.detached && last.c >= min - pad && last.c <= max + pad) {
@@ -476,7 +546,7 @@ function drawChart() {
     ctx.strokeStyle = col; ctx.setLineDash([2, 3]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(Math.max(L, x(len - 1)), ly); ctx.lineTo(W - R, ly); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = col; ctx.fillRect(W - R + 1, ly - 8, R - 2, 16);
-    ctx.fillStyle = "#fff"; ctx.fillText(fmt(last.c, pxd(S.inst, last.c)), W - R + 4, ly);
+    ctx.fillStyle = "#fff"; ctx.fillText(fmt(last.c, pxd(data.inst, last.c)), W - R + 4, ly);
   }
   // 十字線
   if (ci >= 0) {
@@ -485,11 +555,11 @@ function drawChart() {
     const yc = y(candles[ci].c);
     ctx.beginPath(); ctx.moveTo(L, yc); ctx.lineTo(W - R, yc); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = "#e6edf3"; ctx.fillRect(W - R + 1, yc - 8, R - 2, 16);
-    ctx.fillStyle = "#0d1117"; ctx.fillText(fmt(candles[ci].c, pxd(S.inst, candles[ci].c)), W - R + 4, yc);
+    ctx.fillStyle = "#0d1117"; ctx.fillText(fmt(candles[ci].c, pxd(data.inst, candles[ci].c)), W - R + 4, yc);
   }
   // 時間軸
   ctx.fillStyle = "#8b949e"; ctx.textAlign = "center";
-  const showDate = BAR_MS[S.bar] >= 36e5;
+  const showDate = BAR_MS[data.bar] >= 36e5;   // 用畫面上資料的週期（新週期還沒讀到時不能用新的）
   let lastX = -Infinity;   // 最新 K 棒拖到畫面中間時，標籤擠在左半邊：太近的就不畫，避免重疊
   [...new Set([i0, Math.floor((i0 + i1 - 1) / 2), i1 - 1])].forEach(i => {
     const t = showDate ? fmtTime(candles[i].ts).slice(5) : fmtTime(candles[i].ts, false), w = ctx.measureText(t).width;
@@ -501,8 +571,10 @@ function drawChart() {
   // 指定時間模式：「回到即時」；即時模式往回拖了：「回到最新」
   $("toLatest").hidden = live && view.off <= 0.5;
   $("toLatest").textContent = live ? "回到最新" : "回到即時";
+  $("zoomIn").disabled = view.n <= 15; $("zoomOut").disabled = view.n >= 300;   // 縮放到上下限：按鈕變灰
   renderStep();
   if (start <= 2 && !older.done) loadOlder();
+  else if (!loadingOlder) { const cap = start <= 2 && older.capped && older.key === histKey(); $("olderMsg").hidden = !cap; if (cap) $("olderMsg").textContent = `已到最多可載入的範圍（${MAX_BARS} 根）`; }
 }
 
 // ---------- 跳到取值點 ----------
@@ -511,18 +583,27 @@ function allEvents() {
   if (!r || r.inst !== S.inst) return [];
   return r.pairs.flatMap(p => p.events.filter(e => e.rule).map(e => ({ ...e, b: p.b }))).sort((p, q) => p.ts - q.ts);
 }
+// 等資料讀到再跳：記住是哪個幣／週期（k），換了或讀取失敗就取消；n＝往前補讀幾次，sw＝剛幫你換了圖表週期
 let pendingJump = null;
-function jumpTo(ts) {
-  if (!data) { pendingJump = ts; return; }
+function jumpTo(ts, pj = {}) {
+  const wait = more => { pendingJump = { ts, k: dkey(), n: pj.n || 0, sw: pj.sw, ...more }; };
+  if (!data || isStale()) { wait(); return; }   // 新的交易對／週期還沒讀到：讀到後再跳
   if (S.bar !== crossBar()) {                                     // 圖表週期不同：先切到交叉取值週期
-    S.bar = crossBar(); crossTs = null; save(); renderBars && renderBars();
-    pendingJump = ts; query(); return;
+    S.bar = crossBar(); crossTs = null; xNoteSync(); save(); renderBars && renderBars();
+    wait({ sw: true }); query(); return;
   }
-  if (ts < data.candles[0].ts) { pendingJump = ts; fetchOlder(data.candles[0].ts, ts, 15).then(query).catch(() => {}); return; }
+  if (data.detached) { setStatus("指定時間太早，圖上只有那段時間的 K 棒；按「回到即時」後才能跳到取值點", true); return; }
+  if (ts < data.candles[0].ts) {
+    if (older.capped || (pj.n || 0) >= 2) { setStatus(`這個取值點太早，超出最多可載入的範圍（${MAX_BARS} 根）`, true); return; }
+    wait({ n: (pj.n || 0) + 1 });
+    fetchOlder(data.candles[0].ts, ts, 15).then(query).catch(() => { pendingJump = null; setStatus("讀取較早的 K 棒失敗，沒跳到那個取值點", true); });
+    return;
+  }
   const i = idxOf(data.candles, ts); if (i < 0) return;
   crossTs = data.candles[i].ts;
   view.off = data.candles.length - 1 - i - Math.floor(view.n / 2);   // 取值點放在畫面中間
   drawChart();
+  if (pj.sw) { tipNote = { text: `已把圖表切到 ${BAR_NAME[S.bar] || S.bar}（下面卡片取值的週期），才能跳到取值點`, until: Date.now() + 8000 }; setStatus(tipNote.text); }
   $("chart").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 // 圖下方 ◀ 取值 ▶：依時間前後切換，到最早／最新就停住（不循環）
@@ -531,9 +612,12 @@ function renderStep() {
   grp.hidden = !evs.length; if (!evs.length) return;
   const cur = crossTs, k = evs.findIndex(ev => ev.ts === cur);
   const [prev, lbl, next] = grp.querySelectorAll("button");
+  const off = !!data?.detached;   // 指定時間很早：圖上只有那段時間的 K 棒，跳不到取值點
   lbl.textContent = k >= 0 ? `取值 ${k + 1}/${evs.length}` : `取值 ${evs.length}`;
-  prev.disabled = cur != null && !evs.some(ev => ev.ts < cur);    // 前面沒有了
-  next.disabled = cur == null || !evs.some(ev => ev.ts > cur);    // 後面沒有了
+  lbl.disabled = off;
+  prev.disabled = off || cur == null || !evs.some(ev => ev.ts < cur);    // 還沒選取值點、或前面沒有了（沒選時先按「取值」）
+  next.disabled = off || cur == null || !evs.some(ev => ev.ts > cur);    // 後面沒有了
+  grp.title = off ? "指定時間太早，圖上只有那段時間的 K 棒；按「回到即時」後才能跳到取值點" : "";
 }
 $("stepGrp").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -609,7 +693,15 @@ $("stepGrp").addEventListener("click", e => {
 
 function renderMaList() {
   $("resetMa").hidden = JSON.stringify(S.mas) === JSON.stringify(DEFAULT_MAS);   // 已經是預設就不顯示「恢復」
-  $("maList").innerHTML = S.mas.map((m, i) => `
+  $("maTemp").hidden = !savedMas;
+  $("maList").innerHTML = S.mas.map((m, i) => m.rule ? `
+    <div class="ma-row rule" data-i="${i}">
+      <span class="lock" title="取值規則用的線：一定顯示、不能改週期和類型">🔒</span>
+      <input type="number" value="${m.period}" disabled aria-label="週期（取值規則用，不能改）">
+      <select disabled aria-label="類型（取值規則用，不能改）"><option>MA</option></select>
+      <input type="color" id="ma-c-${i}" value="${m.color}" aria-label="MA${m.period} 顏色">
+      <span></span>
+    </div>` : `
     <div class="ma-row" data-i="${i}">
       <input type="checkbox" id="ma-on-${i}" ${m.on ? "checked" : ""} aria-label="顯示第 ${i + 1} 條">
       <input type="number" id="ma-p-${i}" min="1" max="500" inputmode="numeric" value="${m.period}" aria-label="週期">
@@ -620,40 +712,51 @@ function renderMaList() {
 }
 $("maList").addEventListener("change", e => {
   const row = e.target.closest(".ma-row"); if (!row) return;
-  const m = S.mas[+row.dataset.i];
+  const m = S.mas[+row.dataset.i]; if (!m || (m.rule && e.target.type !== "color")) return;   // 取值規則用的線只能改顏色
+  savedMas = null;   // 自己改了 K 線：存成你的設定
   if (e.target.type === "checkbox") m.on = e.target.checked;
-  else if (e.target.type === "number") m.period = Math.max(1, Math.min(500, parseInt(e.target.value) || 1));
+  else if (e.target.type === "number") { m.period = Math.max(1, Math.min(500, parseInt(e.target.value) || 1)); e.target.value = m.period; }   // 超出範圍改了，框裡也顯示改後的數字
   else if (e.target.tagName === "SELECT") m.type = e.target.value;
   else if (e.target.type === "color") m.color = e.target.value;
   save(); $("resetMa").hidden = JSON.stringify(S.mas) === JSON.stringify(DEFAULT_MAS);
-  if (e.target.type === "color" && data) { data.lines.forEach(l => { const src = S.mas.find(x => x.period === l.period && x.type === l.type); if (src) l.color = src.color; }); render(); }
+  $("maTemp").hidden = true;
+  if (e.target.type === "color" && data) { data.lines.forEach(l => { const src = S.mas[l.mi]; if (src) l.color = src.color; }); render(); }
   else query();
 });
 $("maList").addEventListener("click", e => {
-  const b = e.target.closest("[data-del]"); if (!b) return;
-  S.mas.splice(+b.dataset.del, 1); renderMaList(); save(); query();
+  const b = e.target.closest("[data-del]"); if (!b || S.mas[+b.dataset.del]?.rule) return;
+  savedMas = null; S.mas.splice(+b.dataset.del, 1); renderMaList(); save(); query();
 });
 $("addMa").onclick = () => {
-  S.mas.push({ on: true, period: 20, type: "SMA", color: PALETTE[S.mas.length % PALETTE.length] });
+  savedMas = null; S.mas.push({ on: true, period: 20, type: "SMA", color: PALETTE[S.mas.length % PALETTE.length] });
   renderMaList(); save(); query();
 };
-$("resetMa").onclick = () => { S.mas = structuredClone(DEFAULT_MAS); renderMaList(); save(); query(); };
+$("resetMa").onclick = () => { savedMas = null; S.mas = structuredClone(DEFAULT_MAS); renderMaList(); save(); query(); };
 
 function bindSeg(id, key) {
   $(id).addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
     S[key] = b.dataset.v;
     if (key === "timeMode" && S.timeMode === "at" && S.at == null) S.at = Math.floor(Date.now() / 6e4) * 6e4 - 6e4;
-    syncUI(); save(); query();
+    centerSel = true; syncUI(); save(); query();
   });
 }
 bindSeg("source", "source"); bindSeg("timeMode", "timeMode");
-$("calc").addEventListener("change", e => { S.calc = e.target.value; syncUI(); save(); query(); });
+$("calc").addEventListener("change", e => { S.calc = e.target.value; centerSel = true; syncUI(); save(); query(); });
+$("xDraw").addEventListener("change", e => { S.xDraw = e.target.checked; xNoteSync(); save(); drawChart(); });
 
 $("at").addEventListener("change", e => { S.at = fromLocalInput(e.target.value); S.timeMode = "at"; centerSel = true; syncUI(); save(); query(); });
 
+// 圖表週期跟下面卡片（取值總覽的週期）不同時提醒，免得把卡片的取值當成圖表週期的
+function xNoteSync() {
+  const n = $("xNote"), cb = crossBar(), t = [];
+  if (S.bar !== cb) t.push(`⚠ 圖表是 ${BAR_NAME[S.bar] || S.bar}，下面卡片的取值是取值總覽的 ${BAR_NAME[cb] || cb}。週期不同，圖上只畫 ${BAR_NAME[cb] || cb} 的取值虛線、不畫取值點。要改卡片的週期，請到取值總覽切換。`);
+  if (S.xDraw && S.source !== "last") t.push(`ℹ 這張是${SOURCE_NAME[S.source]}的圖；圖上的取值點、虛線是用最新價算的（取值規則固定用最新價），位置可能跟這張圖的 K 棒對不上。不想畫可在 ⚙ 設定關掉。`);
+  n.hidden = !t.length; n.innerHTML = t.map(esc).join("<br>");
+}
 function syncUI() {
-  $("calc").value = S.calc;
+  xNoteSync();
+  $("calc").value = S.calc; $("xDraw").checked = S.xDraw;
   renderBars && renderBars();
   document.querySelectorAll("#source button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.source));
   document.querySelectorAll("#timeMode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.timeMode));
@@ -664,19 +767,19 @@ function syncUI() {
   clearInterval(timer);
   if (S.timeMode === "live") timer = setInterval(() => !document.hidden && query(), 5000);
 }
-let lastXInst = null;
+let lastXInst = S.inst;
 function save() {
-  if (lastXInst !== S.inst && XC.get() && XC.get().inst !== S.inst) setTimeout(() => XC.refresh());
+  if (lastXInst !== S.inst && XC.get()?.inst !== S.inst) setTimeout(() => XC.refresh());   // 換幣一定重讀（包括第一次讀取失敗、還沒有結果時）
   syncXFrame();   // 換交易對：下面的卡片跟著換（同一個交易對不會重載）
   lastXInst = S.inst;
-  store.set("maTool", S); store.set("maLines", S.mas);
+  store.set("maTool", { ...S, mas: savedMas || S.mas }); store.set("maLines", savedMas || S.mas);   // 網址帶的 K 線不存
   try { localStorage.setItem("inst", S.inst); } catch {}
   renderChips();
 }
 function renderChips() {
-  const CALC_SHORT = { chart: "圖表值", instant: "當下值", closed: "已收盤" };
   $("optChips").innerHTML = [SOURCE_NAME[S.source], S.timeMode === "live" ? "即時" : "指定時間", CALC_SHORT[S.calc]].map(t => `<span>${t}</span>`).join("") +
-    S.mas.map(m => `<span class="${m.on ? "" : "off"}" style="color:${esc(m.color)}">${m.type === "EMA" ? "EMA" : "MA"}${m.period}</span>`).join("");
+    S.mas.map(m => `<span class="${m.on ? "" : "off"}" style="color:${esc(m.color)}">${m.type === "EMA" ? "EMA" : "MA"}${m.period}</span>`).join("") +
+    (S.xDraw ? "" : `<span>不畫取值</span>`);
 }
 let renderBars = null;
 
@@ -688,11 +791,15 @@ let renderBars = null;
   if (["last", "mark", "index"].includes(q.get("source"))) S.source = q.get("source");
   if (["chart", "instant", "closed"].includes(q.get("calc"))) S.calc = q.get("calc");
   if (q.get("at")) { S.at = fromLocalInput(q.get("at")); S.timeMode = "at"; }
-  if (q.get("ma")) S.mas = q.get("ma").split(",").map((p, i) => ({ on: true, period: +p, type: "SMA", color: PALETTE[i % PALETTE.length] }));
+  if (q.get("ma")) {   // 網址帶的 K 線只用在這次（取值規則的 5 條一定在，顏色用你的），不蓋掉存的
+    savedMas = S.mas;
+    S.mas = normMas(S.mas.filter(m => m.rule).concat(q.get("ma").split(",").map(p => parseInt(p)).filter(p => p >= 1 && !RULE_P.includes(p))
+      .map((p, i) => ({ on: true, period: p, type: "SMA", color: PALETTE[i % PALETTE.length] }))));
+  }
 })();
 
-PP.bindSelect($("inst"), () => S.inst, id => { S.inst = id; goLatest(); crossTs = null; syncUI(); save(); query(); });
-renderBars = BT.mount($("bars"), () => S.bar, b => { S.bar = b; goLatest(); crossTs = null; save(); query(); });
+PP.bindSelect($("inst"), () => S.inst, id => { S.inst = id; goLatest(); crossTs = null; centerSel = true; syncUI(); save(); query(); });
+renderBars = BT.mount($("bars"), () => S.bar, b => { S.bar = b; goLatest(); crossTs = null; centerSel = true; xNoteSync(); save(); query(); });
 centerSel = S.timeMode === "at";
 renderMaList(); syncUI(); query();
 // 「取值總覽 ›」帶著目前的幣種與週期過去，總覽會捲到那張卡片
@@ -723,9 +830,27 @@ document.addEventListener("change", e => {
 }, true);
 addEventListener("beforeunload", e => { try { if ($("xFrame").contentWindow.xEditChanged?.()) { e.preventDefault(); e.returnValue = ""; } } catch {} });
 function syncXFrame() { const f = $("xFrame"); if (f.dataset.inst === S.inst) return; f.dataset.inst = S.inst; f.src = `cross.html?embed=${encodeURIComponent(S.inst)}`; }
-window.addEventListener("storage", e => { if (e.key === "xBar") { $("xFrame").dataset.inst = ""; syncXFrame(); } });
+window.addEventListener("storage", e => {
+  if (e.key !== "xBar") return;
+  // 別的分頁換了總覽週期：下面卡片重新載入（有沒存的止盈止損修改時，先跳「還沒儲存」，處理完才載入）
+  const reload = () => { $("xFrame").dataset.inst = ""; syncXFrame(); };
+  if (!xGuard(reload)) reload();
+  xNoteSync(); setTimeout(() => { renderStep(); drawChart(); });   // 舊週期的取值點、虛線、◀▶ 立刻拿掉（新的讀到再畫）
+});
 syncXFrame();
-XC.init({ getInst: () => S.inst, onUpdate: () => { renderStep(); drawChart(); }, onPick: jumpTo });
+XC.init({ getInst: () => S.inst, onUpdate: () => { renderStep(); drawChart(); }, onPick: ts => jumpTo(ts) });
+// 取值讀取失敗：錯誤寫在這頁隱藏的區塊，改寫到圖下方的狀態列
+new MutationObserver(() => {
+  const el = $("xGrid").querySelector(".err"), t = el ? `取值${el.textContent.startsWith("讀取") ? "" : "讀取失敗："}${el.textContent}（圖上沒有取值點、虛線）` : "";
+  if (t === xErr) return;
+  xErr = t; if (t) setStatus(t, true);
+}).observe($("xGrid"), { childList: true, subtree: true });
+// 圖上取值點跟下面卡片同步：卡片週期有新 K 棒收盤後就重讀（不用等 30 秒）
+let xFollowAt = 0;
+setInterval(() => {
+  const r = XC.get(); if (!r || document.hidden || !r.lastClosedTs || !BAR_MS[r.bar]) return;
+  if (Date.now() > r.lastClosedTs + 2 * BAR_MS[r.bar] + 5000 && Date.now() - xFollowAt > 15000) { xFollowAt = Date.now(); XC.refresh(); }
+}, 5000);
 window.addEventListener("resize", drawChart);
 BK.init();
 loadTicks().then(changed => { if (changed) query(); });
