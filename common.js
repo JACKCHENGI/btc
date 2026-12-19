@@ -9,8 +9,11 @@ const digits = p => p >= 1000 ? 1 : p >= 10 ? 2 : p >= 1 ? 3 : p >= 0.01 ? 5 : 8
 // 價格小數位數：跟 OKX 的最小跳動單位（tickSz）一樣；還沒讀到時用估計
 let tickMap = (() => { try { return JSON.parse(localStorage.getItem("tickDec")); } catch { return null; } })();
 const pxd = (inst, v) => tickMap?.m?.[inst] ?? digits(v);
+// 讀不到時記下時間（tickFail），1 分鐘後才再試；取值總覽每次更新都會呼叫，第一次失敗也會自己補讀
+let tickFail = 0;
 async function loadTicks() {
   if (tickMap?.m && tickMap.q && Date.now() - tickMap.t < 864e5) return false;
+  if (Date.now() - tickFail < 6e4) return false;
   try {
     const dec = s => { const t = String(s); if (/e-/i.test(t)) return +t.split(/e-/i)[1]; const i = t.indexOf("."); return i < 0 ? 0 : t.length - i - 1; };
     const lists = await Promise.all(["SPOT", "SWAP"].map(t => getJSON(`${OKX}/public/instruments?instType=${t}`)));
@@ -21,8 +24,9 @@ async function loadTicks() {
     }
     tickMap = { t: Date.now(), m, q };
     try { localStorage.setItem("tickDec", JSON.stringify(tickMap)); } catch {}
+    tickFail = 0;
     return true;
-  } catch { return false; }
+  } catch { tickFail = Date.now(); return false; }
 }
 const fmt = (n, d) => n == null || isNaN(n) ? "--" : n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const tw = ms => { const s = new Date(ms + 8 * 3600e3).toISOString(); return `${s.slice(5, 7)}/${s.slice(8, 10)} ${s.slice(11, 16)}`; };
@@ -201,9 +205,10 @@ const planU = p => Math.max(1, Math.round(+(p?.u ?? planDefault().u) || 10));
 // 下單數量（顆）：扣掉手續費後止盈至少淨賺 U（數量往上取到 OKX 的最小單位），回傳張數與止盈淨賺、止損淨虧
 // 費用跟回測預設一樣：掛單進場 0.02%、止盈 0.02%、止損 0.05%＋滑價 0.03%（都以成交金額計）
 const ORD_FEE = { in: 0.02, tp: 0.02, sl: 0.05, slip: 0.03 };
-function orderQty(inst, L, U) {
-  const q = tickMap?.q?.[inst], dTp = Math.abs(L.tp - L.entry), dSl = Math.abs(L.sl - L.entry);
-  const tpNet = dTp - (ORD_FEE.in * L.entry + ORD_FEE.tp * L.tp) / 100, slNet = dSl + (ORD_FEE.in * L.entry + (ORD_FEE.sl + ORD_FEE.slip) * L.sl) / 100;   // 每顆
+// mkt＝市價進場（策略 A）：進場用吃單手續費 0.05%＋滑價 0.03%
+function orderQty(inst, L, U, mkt) {
+  const q = tickMap?.q?.[inst], dTp = Math.abs(L.tp - L.entry), dSl = Math.abs(L.sl - L.entry), fin = mkt ? ORD_FEE.sl + ORD_FEE.slip : ORD_FEE.in;
+  const tpNet = dTp - (fin * L.entry + ORD_FEE.tp * L.tp) / 100, slNet = dSl + (fin * L.entry + (ORD_FEE.sl + ORD_FEE.slip) * L.sl) / 100;   // 每顆
   if (!q || !q.lot || !(tpNet > 0)) return null;
   const step = q.ct * q.lot, sd = String(+step.toPrecision(12)).split(".")[1]?.length || 0;
   let n = Math.ceil(U / tpNet / step - 1e-9), atMin = false;
@@ -218,6 +223,9 @@ const PLAN_LINES = [15, 30];
 const planKey = (inst, bar, b) => `${inst}|${bar}|${b}`;
 const planOwn = (inst, bar, b) => lsJSON("plans", {})[planKey(inst, bar, b)] || null;
 // 策略 A 沒自訂時用研究報告的 1.5%／2%，不跟預設
+// 設定的來源：d＝預設、c＝自訂（自己在卡片改的）、r＝推薦（回測頁「存成取值總覽的設定」）
+// 只存了每單金額（沒有止盈止損數字）＝止盈止損仍跟預設，來源算預設
+const planSrc = (inst, bar, b) => { const o = planOwn(inst, bar, b); return !o || o.tp == null ? "d" : o.src === "bt" ? "r" : "c"; };
 const planFor = (inst, bar, b) => ({ ...(b === "A" ? A_PLAN : planDefault()), ...(planOwn(inst, bar, b) || {}) });
 const PLAN_TABS = [...PLAN_LINES, "A"];
 const lnOf = v => v === "A" ? "A" : +v;
@@ -227,8 +235,13 @@ const PLAN_SEED = {
   A: { BTC: [2.5, 1.8], ETH: [1, 1.5], SOL: [2.5, 1.5], XRP: [1.5, 1], BNB: [2.5, 1], OKB: [3, 2.5], LTC: [2, 1.5], SPCX: [2, 2.5] } };
 (() => { try { if (localStorage.getItem("plans") !== null) return;
   const all = {};
-  for (const [b, m] of Object.entries(PLAN_SEED)) for (const [c, [tp, sl]] of Object.entries(m)) all[`${c}-USDT-SWAP|2H|${b}`] = { tp, sl, unit: "%" };
+  for (const [b, m] of Object.entries(PLAN_SEED)) for (const [c, [tp, sl]] of Object.entries(m)) all[`${c}-USDT-SWAP|2H|${b}`] = { tp, sl, unit: "%", src: "bt" };
   lsSet("plans", all); } catch {} })();
+// 內建的策略 A 組合是回測挑出來的：來源標「推薦」（舊版存的沒有來源，會被標成自訂）
+(() => { try { const all = lsJSON("plans", {}); let ch = false;
+  for (const [c, [tp, sl]] of Object.entries(PLAN_SEED.A)) { const p = all[`${c}-USDT-SWAP|2H|A`];
+    if (p && !p.src && +p.tp === tp && +p.sl === sl && (p.unit || "%") === "%") { p.src = "bt"; ch = true; } }
+  if (ch) lsSet("plans", all); } catch {} })();
 // 舊格式（一個幣種全部週期共用）→ 複製到每個週期，效果不變
 (() => { const all = lsJSON("plans", {}); let changed = false;
   for (const k of Object.keys(all)) if (!k.includes("|")) { for (const b of PLAN_BARS) all[`${k}|${b}`] ??= all[k]; delete all[k]; changed = true; }
@@ -376,8 +389,11 @@ function fineGet(inst, bar, ts) {
   if (c && c[0]?.length === 4) { fineMem.set(k, { rows: c, exp: Infinity }); return c; }   // 舊格式（沒有收盤價）重讀
   return undefined;
 }
+// 讀不到（斷網、被限速、OKX 錯誤）：不當成「沒有資料」，那根 K 棒繼續算「還在確認」，1 分鐘後再試（期間不判斷、不提醒、不寫前瞻紀錄）
+const fineFail = new Map(), FINE_RETRY = 6e4;
 async function fineFetch(inst, bar, ts, confirmed) {
   const fb = fineBarOf(bar), ms = FBAR_MS[bar], k = `${inst}|${bar}|${ts}`, out = new Map();
+  if (fineFail.get(k) > Date.now() - FINE_RETRY) return false;
   const add = rows => { for (const r of rows) { const t = +r[0]; if (t >= ts && t < ts + ms) out.set(t, [t, +r[2], +r[3], +r[4]]); } };
   try {
     if (!confirmed) add(await getJSON(`${OKX}/market/candles?instId=${encodeURIComponent(inst)}&bar=${fb}&limit=300`));
@@ -391,12 +407,14 @@ async function fineFetch(inst, bar, ts, confirmed) {
         after = oldest; await sleep(120);
       }
     }
-  } catch { fineMem.set(k, { rows: null, exp: Date.now() + 6e5 }); return; }   // 讀不到：10 分鐘內用保守規則
+  } catch { fineFail.set(k, Date.now()); return false; }
+  fineFail.delete(k);
   const rows = [...out.values()].sort((a, b) => a[0] - b[0]);
   if (!rows.length) { fineMem.set(k, { rows: null, exp: confirmed ? Infinity : Date.now() + 5e4 }); return; }
   if (!confirmed) { fineMem.set(k, { rows, exp: Date.now() + 5e4 }); return; }
   fineMem.set(k, { rows, exp: Infinity });
   const c = fineStore(); delete c[k]; c[k] = rows; fineSave();
+  return true;
 }
 // 計算所有輪次；回傳還需要小週期資料的 K 棒時間
 // ---- 使用者自己的掛單：{ ts: 哪一次取值, at: 標示的時間 }，只看標示之後的價格 ----
@@ -436,29 +454,29 @@ function simOrder(all, L, at, barMs, fine, need) {
     }
     const f = fine ? fine(c.ts) : null;               // 同一根裡看不出先後
     if (f) { const done = look(c, f, !!fill); if (done) return done; fill = fill || c.ts; continue; }
-    if (f === undefined && fine) need.push(c.ts);
+    const pend = f === undefined && !!fine; if (pend) need.push(c.ts);
     fill = fill || c.ts;
-    if (hitSL) return { fill, result: { type: "sl", ts: c.ts, same: true } };
+    if (hitSL) return { fill, result: { type: "sl", ts: c.ts, same: true, pend } };   // pend：小週期 K 棒還沒讀到，先保守算止損（還在確認）
   }
   return { fill, result: null };
 }
 // ---- 每一單當時的止盈止損（planSnap）：進場、結束、或你標示掛單之後就固定，之後改設定不會改到它 ----
 // 還在等待進場、你也還沒標示掛單的那一單，照目前設定（你改設定通常就是為了這一單）
-// 格式：{ "幣種|週期|線|取值時間": [止盈, 止損, 單位, 每單盈虧U] }
+// 格式：{ "幣種|週期|線|取值時間": [止盈, 止損, 單位, 每單盈虧U, 來源 d／c／r] }（2026-12-19 以前的沒有來源）
 const SNAP_KEY = "planSnap", SNAP_DAYS = 400;
 const snapOf = s => s && { tp: s[0], sl: s[1], unit: s[2], u: s[3], snap: true };
 function planSnapSet(inst, bar, b, ts, force) {
   const all = lsJSON(SNAP_KEY, {}), k = `${inst}|${bar}|${b}|${ts}`;
   if (all[k] && !force) return;
-  const p = planFor(inst, bar, b); all[k] = [+p.tp, +p.sl, p.unit, planU(p)]; lsSet(SNAP_KEY, all);
+  const p = planFor(inst, bar, b); all[k] = [+p.tp, +p.sl, p.unit, planU(p), planSrc(inst, bar, b)]; lsSet(SNAP_KEY, all);
 }
 function computeRounds(res) {
   const dec = tickMap?.m?.[res.inst], fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
   const needs = [], snaps = lsJSON(SNAP_KEY, {}); let snapDirty = false;
   res.pairs.forEach(p => {
-    const cur = { ...planFor(res.inst, res.bar, p.b), dec }, kp = `${res.inst}|${res.bar}|${p.b}|`;
+    const cur = { ...planFor(res.inst, res.bar, p.b), dec }, src = planSrc(res.inst, res.bar, p.b), kp = `${res.inst}|${res.bar}|${p.b}|`;
     p.rounds = trackRounds(res.candles, p, e => { const s = snapOf(snaps[kp + e.ts]); return s ? { ...cur, ...s } : cur; }, res.price, fine);
-    for (const r of p.rounds) if (!snaps[kp + r.e.ts] && r.status !== "wait" && !r.need.length) { snaps[kp + r.e.ts] = [+cur.tp, +cur.sl, cur.unit, planU(cur)]; snapDirty = true; }
+    for (const r of p.rounds) if (!snaps[kp + r.e.ts] && r.status !== "wait" && !r.need.length) { snaps[kp + r.e.ts] = [+cur.tp, +cur.sl, cur.unit, planU(cur), src]; snapDirty = true; }
     p.round = p.rounds.filter(r => r.status !== "skipped").at(-1) || null;
     needs.push(...p.rounds.flatMap(r => r.need));
     let o = getOrder(res.inst, p.b, res.bar); const R = o && p.rounds.find(r => r.e.ts === o.ts);
@@ -480,12 +498,15 @@ function computeRounds(res) {
 // 每次補最多 n 根細 K 棒；新的先補（最新一輪最重要）。res.pending＝還有沒補完的
 async function refineRounds(res, n = 8) {
   const needs = computeRounds(res).sort((a, b) => b - a);
-  if (!needs.length) { res.pending = false; return false; }
+  if (!needs.length) { res.pending = false; res.fineErr = 0; return false; }
+  let bad = 0;
   for (const ts of needs.slice(0, n)) {
     const c = res.candles.find(x => x.ts === ts);
-    await fineFetch(res.inst, res.bar, ts, !!c?.confirm);
+    if ((await fineFetch(res.inst, res.bar, ts, !!c?.confirm)) === false) bad++;
   }
   res.pending = computeRounds(res).length > 0;
+  // res.fineErr：這次有幾根小週期 K 棒讀不到；res.fineRetry：之前不要再排進背景細算（免得一直重試）
+  res.fineErr = res.pending ? bad : 0; res.fineRetry = bad ? Date.now() + FINE_RETRY : 0;
   return true;
 }
 const STATUS = {
@@ -500,6 +521,8 @@ function shownStatus(inst, round) {
 }
 function statusChip(inst, round) {
   const st = shownStatus(inst, round); if (!st) return "";
+  // 同一根 K 棒碰到兩邊、小週期 K 棒還沒讀到：還沒定案，不顯示「已止盈／已止損」
+  if ((st.key === "sl" || st.key === "tp") && round.need?.length) return `<span class="st st-wait" title="同一根 K 棒裡分不出先後，正在讀小週期 K 棒確認">確認中…</span>`;
   const pnl = !st.manual && round.pnl != null ? ` ${round.pnl >= 0 ? "+" : ""}${round.pnl.toFixed(1)}%` : "";
   return `<span class="st ${st.cls}">${st.name}${pnl}${st.manual ? "·手動" : ""}</span>`;
 }
@@ -537,7 +560,7 @@ function trackBreakout(all, sigs, plan, price, fine) {
   const out = []; let freeFrom = -1, holding = false;
   for (const { i, long } of sigs) {
     const e = { ts: all[i].ts, golden: long, rule: long ? 1 : 2, value: all[i + 1]?.o ?? all[i].c };
-    const L = planLevels(e, plan), base = { e, b: "A", ...L, voidAt: null, need: [] };
+    const pl = typeof plan === "function" ? plan(e) : plan, L = { ...planLevels(e, pl), plan: pl }, base = { e, b: "A", ...L, voidAt: null, need: [] };
     if (holding || i < freeFrom) { out.push({ ...base, entryAt: null, result: null, status: "skipped", pnl: null }); continue; }
     if (i + 1 >= all.length) { out.push({ ...base, entryAt: null, result: null, status: "wait", pnl: null }); continue; }
     let result = null, endI = null;
@@ -574,7 +597,12 @@ function computeA(res) {
   const all = res.candles, closed = all.filter(c => c.confirm), daily = res.daily;
   if (!daily?.length || closed.length < 80 || closed.some(c => c.v == null)) { res.A = null; return; }
   const sigs = breakoutSignals(closed, daily, res.bar);
-  const rounds = trackBreakout(all, sigs, { ...planFor(res.inst, res.bar, "A"), dec: tickMap?.m?.[res.inst] }, res.price, null);
+  // 跟 MA 線一樣：進場（下一根開盤）之後止盈止損就固定，之後改設定不會改寫歷史、也不會因此跳假提醒
+  const cur = { ...planFor(res.inst, res.bar, "A"), dec: tickMap?.m?.[res.inst] }, src = planSrc(res.inst, res.bar, "A"), kp = `${res.inst}|${res.bar}|A|`, snaps = lsJSON(SNAP_KEY, {});
+  const rounds = trackBreakout(all, sigs, e => { const s = snapOf(snaps[kp + e.ts]); return s ? { ...cur, ...s } : cur; }, res.price, null);
+  let dirty = false;
+  for (const r of rounds) if (r.status !== "wait" && r.status !== "skipped" && !snaps[kp + r.e.ts]) { snaps[kp + r.e.ts] = [+cur.tp, +cur.sl, cur.unit, planU(cur), src]; dirty = true; }
+  if (dirty) lsSet(SNAP_KEY, snaps);
   const n = closed.length, dma = sma(daily.map(d => d.c), 50), last = daily.length - 1;
   const up = dma[last] != null ? daily[last].c > dma[last] : null;
   let hh = -Infinity, ll = Infinity, va = 0;
@@ -587,27 +615,32 @@ function computeA(res) {
 const ALERT_WORD = { new: "出現新取值", wait: "出現新取值", profit: "已進場", loss: "已進場", tp: "已止盈 🎯", sl: "已止損 ⛔", void: "K 線越過 MA90，取值作廢", expired: "未進場，改追蹤新取值" };
 // 記錄分週期（幣種|週期|線）。還在細算時先不判斷，免得先跳保守結果再改口。
 // res.silent：只記錄不提醒（切換週期後的第一次結果）
+// 提醒裡寫清楚是哪個幣、哪個週期（例：BTC 永續 1H MA15）
+const instName = inst => `${inst.split("-")[0]} ${/-SWAP$/.test(inst) ? "永續" : "現貨"}`;
+// res.only：只提醒這些線（背景檢查非畫面週期時＝有掛單標示的線）；其他線只記錄
+// 切換週期後第一次結果（silent）不提醒，但你有掛單標示的線照常提醒（切走期間的變化要補提醒）
 function checkAlerts(res) {
   checkAlertsA(res);
   if (res.pending || !res.pairs) return;
-  const seen = lsJSON("planSeen", {}), msgs = [], silent = res.silent; let risky = 0;
+  const seen = lsJSON("planSeen", {}), msgs = [], silent0 = res.silent; let risky = 0;
   res.silent = false;
   for (const k of Object.keys(seen)) if (k.split("|").length < 3) delete seen[k];   // 舊格式（沒分週期）
   res.pairs.forEach(p => {
     const r = p.round; if (!r) return;
     const key = `${res.inst}|${res.bar}|${p.b}`, now = `${r.e.ts}:${r.status}`, prev = seen[key];
     seen[key] = now;
-    if (silent || !prev || prev === now) return;
+    const mine = getOrder(res.inst, p.b, res.bar), silent = silent0 && !mine;
+    if (silent || !prev || prev === now || (res.only && !res.only.has(p.b))) return;
     const [pts, pst] = prev.split(":");
     const newRound = +pts !== r.e.ts;
     const entered = (r.status === "profit" || r.status === "loss") && (newRound || pst === "wait");
     // 成績單篩選：沒選到的線不提醒（你已標示掛單的那一單照常提醒）
-    if (!gradeOk(scoreOf(res.inst, res.bar, p.b)?.g) && getOrder(res.inst, p.b, res.bar)?.ts !== r.e.ts) return;
+    if (!gradeOk(scoreOf(res.inst, res.bar, p.b)?.g) && mine?.ts !== r.e.ts) return;
     if (newRound || entered || ((r.status === "tp" || r.status === "sl" || r.status === "void") && pst !== r.status)) {
       const word = newRound && r.status === "wait" ? ALERT_WORD.new : ALERT_WORD[r.status];
       const rk = (newRound || entered) && r.e.risk?.high ? `　${riskText(r.e.risk)}，建議略過` : "";
       if (rk) risky++;
-      msgs.push(`${res.inst.replace("-USDT", "")} MA${p.b} ${word}：取值 ${fmt(r.entry, pxd(res.inst, r.entry))}（${r.long ? "做多" : "做空"}）${rk}`);
+      msgs.push(`${instName(res.inst)} ${res.bar} MA${p.b} ${word}：取值 ${fmt(r.entry, pxd(res.inst, r.entry))}（${r.long ? "做多" : "做空"}）${rk}`);
     }
   });
   lsSet("planSeen", seen);
@@ -767,14 +800,14 @@ const SC = (() => {
     const R = scoreOf(inst, bar, b), head = `${name(inst)} ${bar} MA${b}`;
     const goA = `<a class="pp-btn primary sc-go" href="backtest.html?analyze=${encodeURIComponent(inst)}&bar=${encodeURIComponent(bar)}">🔍 到回測頁分析這個幣（${bar}）</a>`;
     if (!R) return `<h2>${esc(head)}</h2><div class="pp-note">這個幣種或週期還沒有成績單（內建的只有 2 小時週期、預設清單 8 個合約）。可以在手機上自己分析：用跟內建一樣的方法與判定規則，精確模式第一次約 2～3 分鐘（之後重跑只要幾秒）。</div>${goA}`;
-    const p = planFor(inst, bar, b), own = !!planOwn(inst, bar, b), D = scoreOf(inst, bar, b, PLAN_DEFAULT);
+    const p = planFor(inst, bar, b), srcName = { d: "預設", c: "自訂", r: "推薦" }[planSrc(inst, bar, b)], D = scoreOf(inst, bar, b, PLAN_DEFAULT);
     const core = ["1", "1.5", "2", "2.5", "3"].flatMap(tp => ["1", "1.5", "1.8", "2", "2.5"].map(sl => R.S.c[`${tp}/${sl}`])).filter(Boolean);
     const pos = core.filter(r => r[1] > 0).length, F = fwd(inst, bar, b);
     const main = R.none ? D : R, G = GRADE[main.g];
     return `<h2>${esc(head)}</h2>
       <div class="sc-big g-${main.g}">${G.ic} ${G.name}<small>${G.say}</small></div>
       ${R.none ? `<div class="pp-note">你目前的止盈止損 ＋${p.tp}${p.unit === "%" ? "%" : ""}／－${p.sl}${p.unit === "%" ? "%" : ""} 沒有預先算好的成績（只算了常見的組合），以下是預設 ＋${PLAN_DEFAULT.tp}%／－${PLAN_DEFAULT.sl}% 的成績；要看你這組請到回測頁自己跑。</div>`
-        : `<div class="pp-note">依你目前的止盈止損 <b>＋${p.tp}%／－${p.sl}%</b>（${own ? "自訂" : "預設"}）。</div>`}
+        : `<div class="pp-note">依你目前的止盈止損 <b>＋${p.tp}%／－${p.sl}%</b>（${srcName}）。</div>`}
       ${block(main, R.none ? `預設 ＋${PLAN_DEFAULT.tp}%／－${PLAN_DEFAULT.sl}%` : `＋${p.tp}%／－${p.sl}%`)}
       ${!R.none && R.k !== D.k ? `<div class="pp-note">對照預設 ＋${PLAN_DEFAULT.tp}%／－${PLAN_DEFAULT.sl}%：${GRADE[D.g].ic} 每單 <b class="${cl(D.m)}">${sg(D.m)}</b>（${D.n} 單、t ${D.t.toFixed(1)}）。</div>` : ""}
       <div class="pp-note">換其他止盈止損看看：常見的 ${core.length} 組裡有 <b>${pos}</b> 組是賺的${core.length ? (pos >= core.length * 0.8 ? "——大部分組合都賺，代表這條線本身有優勢，不是剛好挑到一組好數字。" : pos <= core.length * 0.4 ? "——大部分組合都虧，換數字救不太回來。" : "——好壞參半。") : ""}</div>
@@ -915,14 +948,15 @@ const FWD = (() => {
   return { open };
 })();
 // 策略 A：新訊號、止盈、止損時提醒（取值總覽的「📈 策略A」關掉時不提醒）；不用等細算
+// 「📈 策略A」關掉時也照樣記錄（只是不提醒），之後打開才不會一次補跳一堆舊提醒
 function checkAlertsA(res) {
-  const r = res.A?.round; if (!r || !lsJSON("showA", false)) return;
+  const r = res.A?.round; if (!r) return;
   const seen = lsJSON("planSeen", {}), key = `${res.inst}|${res.bar}|A`, now = `${r.e.ts}:${r.status}`, prev = seen[key];
   seen[key] = now; lsSet("planSeen", seen);
-  if (res.silent || !prev || prev === now) return;
-  const [pts, pst] = prev.split(":"), name = res.inst.replace("-USDT", ""), d = pxd(res.inst, r.entry), side = r.long ? "做多" : "做空";
-  if (+pts !== r.e.ts) notify([`${name} 策略A 新訊號（${res.bar}）：${side}，進場約 ${fmt(r.entry, d)}，止盈 ${fmt(r.tp, d)}、止損 ${fmt(r.sl, d)}`]);
-  else if ((r.status === "tp" || r.status === "sl") && pst !== r.status) notify([`${name} 策略A ${ALERT_WORD[r.status]}：${side}，進場 ${fmt(r.entry, d)}`]);
+  if (!lsJSON("showA", false) || res.silent || res.only || !prev || prev === now) return;
+  const [pts, pst] = prev.split(":"), name = instName(res.inst), d = pxd(res.inst, r.entry), side = r.long ? "做多" : "做空";
+  if (+pts !== r.e.ts) notify([`${name} ${res.bar} 策略A 新訊號：${side}，進場約 ${fmt(r.entry, d)}，止盈 ${fmt(r.tp, d)}、止損 ${fmt(r.sl, d)}`]);
+  else if ((r.status === "tp" || r.status === "sl") && pst !== r.status) notify([`${name} ${res.bar} 策略A ${ALERT_WORD[r.status]}：${side}，進場 ${fmt(r.entry, d)}`]);
 }
 // ---- 收盤前預告：把還沒收盤的 K 棒用現價算進 MA，交叉且符合取值條件，持續 20 秒以上就先預告 ----
 // 記錄（preSeen）：幣種|週期|線 → { ts: 哪根 K 棒, since: 第一次看到, done: 已預告 }
@@ -939,23 +973,24 @@ function liveCross(res) {
 }
 function previewCheck(res, silent) {
   if (!res.pairs || !res.candles) return;
-  const st = lsJSON("preSeen", {}), now = Date.now(), live = liveCross(res), msgs = [], name = res.inst.replace("-USDT", "");
+  const st = lsJSON("preSeen", {}), now = Date.now(), live = liveCross(res), msgs = [], name = instName(res.inst), silent0 = silent;
   const liveTs = res.candles.at(-1)?.confirm ? null : res.candles.at(-1)?.ts, closeAt = ts => tw(ts + FBAR_MS[res.bar]).split(" ")[1];
   res.preview = {};
   for (const p of res.pairs) {
     const key = `${res.inst}|${res.bar}|${p.b}`, s0 = st[key], e = live[p.b];
+    const silent = (silent0 && !getOrder(res.inst, p.b, res.bar)) || (res.only && !res.only.has(p.b));   // 有掛單標示的線：切換週期後、背景檢查時也照常提醒
     // 上一根預告過的 K 棒已收盤：收盤結果有取值＝成立（正式提醒會另外跳），沒有＝取消
     if (s0 && s0.ts !== liveTs) {
       const ok = p.events.some(x => x.ts === s0.ts && x.rule);
       const mine = getOrder(res.inst, p.b, res.bar), preOrd = mine?.pre && mine.ts === s0.ts ? "，你已預先掛單，請撤單" : "";
-      if ((s0.done || preOrd) && !ok && !silent) msgs.push(`${name} MA${p.b} 預告取消：收盤時交叉消失，沒有取值${preOrd}`);
+      if ((s0.done || preOrd) && !ok && !silent) msgs.push(`${name} ${res.bar} MA${p.b} 預告取消：收盤時交叉消失，沒有取值${preOrd}`);
       delete st[key];
     }
     const cur = st[key];
     // 系統這一輪已進場、還沒止盈止損：期間的新取值會「略過」，所以不預告
     const holding = p.round && (p.round.status === "profit" || p.round.status === "loss");
     if (e && holding) {
-      if (cur?.done && !silent) msgs.push(`${name} MA${p.b} 預告取消：這一輪已進場持倉中，新取值會略過`);
+      if (cur?.done && !silent) msgs.push(`${name} ${res.bar} MA${p.b} 預告取消：這一輪已進場持倉中，新取值會略過`);
       if (cur) delete st[key];
       continue;
     }
@@ -964,12 +999,12 @@ function previewCheck(res, silent) {
       const ready = now - c.since >= PRE_HOLD;
       if (ready && !c.done) {
         c.done = true;
-        if (!silent) msgs.push(`⏳ ${name} MA${p.b} 預告：可能取值 約 ${fmt(e.value, pxd(res.inst, e.value))}（${e.golden ? "做多" : "做空"}），${closeAt(liveTs)} 收盤確認`);
+        if (!silent) msgs.push(`⏳ ${name} ${res.bar} MA${p.b} 預告：可能取值 約 ${fmt(e.value, pxd(res.inst, e.value))}（${e.golden ? "做多" : "做空"}），${closeAt(liveTs)} 收盤確認`);
       }
       res.preview[p.b] = { ts: liveTs, value: e.value, golden: e.golden, ready: c.done, close: closeAt(liveTs) };
     } else if (cur) {
       const mine = getOrder(res.inst, p.b, res.bar), preOrd = mine?.pre && mine.ts === cur.ts ? "；你已預先掛單，請考慮撤單" : "";
-      if (cur.done && !silent) msgs.push(`${name} MA${p.b} 預告取消：交叉又消失了（K 棒還沒收盤，可能再出現）${preOrd}`);
+      if (cur.done && !silent) msgs.push(`${name} ${res.bar} MA${p.b} 預告取消：交叉又消失了（K 棒還沒收盤，可能再出現）${preOrd}`);
       delete st[key];
     }
   }
@@ -1025,6 +1060,13 @@ const SND = (() => {
 })();
 // 高風險訊號的提示音：low＝低沉兩聲（預設）、mute＝不響不震動（畫面上的提醒照常）、same＝跟一般一樣
 const riskSnd = () => lsJSON("riskSnd", "low");
+// 一般操作的短提示（已複製、已匯出…）：不響、不震動、不跳系統通知，跟交易提醒分開
+function uiToast(msg, ms = 2500) {
+  const doc = uiDoc(), t = doc.createElement("div");
+  t.setAttribute("role", "status"); t.textContent = msg;
+  t.style.cssText = "position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 24px);transform:translateX(-50%);z-index:80;background:var(--panel2,#21262d);color:var(--text,#e6edf3);border:1px solid var(--line,#30363d);border-radius:999px;padding:8px 16px;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.35);max-width:calc(100% - 32px);text-align:center;pointer-events:none";
+  doc.body.appendChild(t); setTimeout(() => t.remove(), ms);
+}
 function notify(msgs, opt = {}) {
   const rs = opt.risk ? riskSnd() : "same";
   if (rs !== "mute") {
@@ -1087,6 +1129,7 @@ const XC = (() => {
   async function refresh() {
     try {
       const res = await loadCross(getInst(), crossBar(), true);
+      if (res.inst !== getInst() || res.bar !== crossBar()) return;   // 讀的途中換了交易對或週期：這份已經過時，不蓋掉新的
       result = res; render(); onUpdate();
       for (let n = 0; n < 12 && res.pending; n++) { await refineRounds(res); if (result === res) { render(); onUpdate(); } }
       checkAlerts(res);
@@ -1189,7 +1232,15 @@ const PP = (() => {
       const act = e.target.closest("[data-act]");
       if (act && !act.disabled) {
         const l = getList(), i = +act.dataset.i;
-        if (act.dataset.act === "del") { if (l.length > 1) l.splice(i, 1); }
+        if (act.dataset.act === "del") {
+          if (l.length <= 1) return;
+          // 刪除前確認；這個幣有掛單標示（含要你撤單的）時特別提醒：刪掉後取值總覽就看不到那些標示
+          const id = l[i], nm = `${coin(id)} ${isSwap(id) ? "永續" : "現貨"}`, ords = Object.keys(lsJSON("orders", {})).filter(k => k.split("|")[0] === id);
+          const msg = ords.length ? `這個幣還有 ${ords.length} 筆「我已掛單」標示（${[...new Set(ords.map(k => k.split("|")[1]).filter(b => FBAR_MS[b]))].join("、") || "舊格式"}）。\n移除後取值總覽就看不到它們，也不會再提醒（包括「請撤單」）。\n\n請先確認交易所的單已經處理好。標示會保留，之後加回這個幣就會再出現。`
+            : `移除後取值總覽不再顯示、也不再提醒這個幣。之後可以再加回來（止盈止損設定、筆記會保留）。`;
+          uiAsk(`✕ 移除 ${nm}`, msg, "移除", "取消").then(ok => { if (!ok) return; const L2 = getList(), j = L2.indexOf(id); if (j >= 0 && L2.length > 1) { L2.splice(j, 1); setList(L2); } renderSheet(); });
+          return;
+        }
         else { const j = act.dataset.act === "up" ? i - 1 : i + 1; [l[i], l[j]] = [l[j], l[i]]; }
         setList(l); renderSheet();
       }
@@ -1331,11 +1382,18 @@ const BK = (() => {
     if (!d.plans) return;
     try {
       const all = JSON.parse(d.plans), def = planDefault();
-      for (const [k, p] of Object.entries(all)) if (samePlan(p, k.split("|")[2] === "A" ? A_PLAN : def)) delete all[k];
+      for (const [k, p] of Object.entries(all)) if (!p.src && samePlan(p, k.split("|")[2] === "A" ? A_PLAN : def)) delete all[k];   // 有來源（自訂／推薦）的照帶，到另一台標示才一樣
       if (Object.keys(all).length) d.plans = JSON.stringify(all); else delete d.plans;
     } catch {}
   }
-  const syncData = () => { const d = collect(); for (const k of LOCAL) delete d[k]; slimPlans(d); return d; };
+  // 已固定的止盈止損（planSnap）整份太大：只帶你有掛單標示的單和近 10 天的，另一台才不會用目前設定重算已進場、已標示的單
+  function snapPart() {
+    const all = lsJSON("planSnap", {}), ords = lsJSON("orders", {}), keep = {}, old = Date.now() - 10 * 864e5;
+    const mk = new Set(Object.entries(ords).map(([k, v]) => { const o = asOrder(v); return o?.ts ? `${k}|${o.ts}` : ""; }));
+    for (const [k, v] of Object.entries(all)) if (mk.has(k) || +k.split("|").pop() >= old) keep[k] = v;
+    return Object.keys(keep).length ? JSON.stringify(keep) : null;
+  }
+  const syncData = () => { const d = collect(); for (const k of LOCAL) delete d[k]; slimPlans(d); const sp = snapPart(); if (sp) d.planSnapSync = sp; return d; };
   const b64u = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
   const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
   const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
@@ -1424,7 +1482,7 @@ const BK = (() => {
   }
   async function copySync() {
     const url = sheet.querySelector("#syncBox").dataset.url; if (!url) return;
-    try { await navigator.clipboard.writeText(url); notify?.(["已複製同步連結"]); }
+    try { await navigator.clipboard.writeText(url); uiToast("已複製同步連結"); }
     catch { uiTell("📋 複製同步連結", `沒辦法自動複製，請長按下面的連結自己複製：\n\n${url}`); }
   }
   async function shareSync() {
@@ -1452,7 +1510,8 @@ const BK = (() => {
       const age = mins < 1 ? "剛剛" : mins < 60 ? `${mins} 分鐘前` : mins < 1440 ? `${Math.round(mins / 60)} 小時前` : `${Math.round(mins / 1440)} 天前`;
       if (!(await uiAsk("🔄 匯入同步資料", `產生時間：${age}${mins >= 30 ? "（有點舊，確認是最新的再匯入）" : ""}\n內容：${summary(obj.d)}\n\n這台裝置的交易對、止盈止損、已掛單、筆記會被覆蓋。`, "匯入"))) return;
       for (const k of Object.keys(collect())) if (!LOCAL.has(k)) localStorage.removeItem(k);   // 全部同步項目先清掉（止盈止損沒帶＝都用預設）
-      for (const [k, v] of Object.entries(obj.d)) if (typeof v === "string" && !SKIP.has(k) && !LOCAL.has(k)) localStorage.setItem(k, v);
+      for (const [k, v] of Object.entries(obj.d)) if (typeof v === "string" && !SKIP.has(k) && !LOCAL.has(k) && k !== "planSnapSync") localStorage.setItem(k, v);
+      try { if (obj.d.planSnapSync) lsSet("planSnap", { ...lsJSON("planSnap", {}), ...JSON.parse(obj.d.planSnapSync) }); } catch {}   // 已固定的止盈止損：合併（以傳過來的為主）
       localStorage.removeItem("planSeen");   // 提醒紀錄重新開始，避免匯入後一次跳一堆
       lsSet("bkHash", hash(collect()));
       await uiTell("✅ 已同步", "頁面將重新載入。", "重新載入"); location.reload();
@@ -1533,7 +1592,7 @@ const BK = (() => {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     lsSet("bkLast", Date.now()); lsSet("bkHash", hash(data)); localStorage.removeItem("bkSnooze");
     hideBanner(); renderSheet();
-    if (typeof notify === "function") notify(["已匯出備份檔到手機的「下載」資料夾"]);
+    uiToast("已匯出備份檔到手機的「下載」資料夾");
   }
   async function importFile(file) {
     try {
