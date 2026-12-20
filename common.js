@@ -1105,6 +1105,9 @@ function notify(msgs, opt = {}) {
 }
 
 // ================= 行情頁的交叉取值卡片（精簡：每條線一列，點一下跳到 圖表） =================
+// 卡片與圖用的取值狀態摘要（哪一單、狀態、止盈止損、策略A）：行情頁拿來比對下面卡片跟圖是否一致
+const sigOf = res => !res?.pairs ? "" : JSON.stringify([res.inst, res.bar, res.pairs.map(p => [p.b, p.round?.e.ts, p.round?.status, p.round?.tp, p.round?.sl]),
+  lsJSON("showA", false) && res.A?.round ? [res.A.round.e.ts, res.A.round.status, res.A.round.tp, res.A.round.sl] : null]);
 const XC = (() => {
   let result = null, getInst = () => "BTC-USDT", onUpdate = () => {}, onPick = null;
   function render() {
@@ -1138,44 +1141,55 @@ const XC = (() => {
     }
   }
   // 在 圖表上畫取值水平虛線；超出範圍時在上緣或下緣標示
-  function drawLevels(ctx, y, lo, hi, x0, x1) {
+  // opt.noTpSl：指定時間模式不畫止盈止損（那是「現在」的單，畫在過去的圖上會誤會）
+  const ST_NAME = { tp: "已止盈", sl: "已止損", expired: "未進場", void: "作廢", skipped: "略過" };
+  const liveR = R => R && ["wait", "profit", "loss"].includes(R.status) && !R.result;
+  function drawLevels(ctx, y, lo, hi, x0, x1, opt = {}) {
     if (!result || result.inst !== getInst()) return;
     ctx.save(); ctx.font = "11px ui-monospace, Menlo, monospace"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
-    const usedL = [];   // 左邊取值標籤：太近就錯開，不疊在一起
-    [...result.pairs].sort((p, q) => ((q.round ? q.round.e : q.latest)?.value || 0) - ((p.round ? p.round.e : p.latest)?.value || 0)).forEach((r, k) => {   // 價格高的先放，錯開時低的往下，上下順序跟價格一樣
+    // 左右的標籤共用一份「已用的位置」：同一高度、左右寬度又重疊時往下（靠近下緣時往上）錯開，不互相蓋住
+    const used = [];
+    const place = (yy, xa, xb) => { const dn = yy > y(lo) - 20 ? -1 : 1;
+      while (used.some(u => Math.abs(u.y - yy) < 17 && u.a < xb && xa < u.b)) yy += 17 * dn;
+      used.push({ y: yy, a: xa, b: xb }); return yy; };
+    const val = r => (r.round ? r.round.e : r.latest)?.value || 0;
+    [...result.pairs].sort((p, q) => val(q) - val(p)).forEach((r, k) => {   // 價格高的先放，錯開時上下順序跟價格一樣
       const LL = r.round ? r.round.e : r.latest; if (!LL) return;
-      const v = LL.value, color = colorOf(r.b), text = `${result.bar} MA${r.b}取值 ${fmt(v, pxd(result.inst, v))}`;
+      const ended = r.round && !liveR(r.round);   // 已結束的單：虛線、標籤變淡，標籤寫出狀態（跟卡片變暗一致）
+      const v = LL.value, color = colorOf(r.b), text = `${result.bar} MA${r.b}取值 ${fmt(v, pxd(result.inst, v))}${ended ? `（${ST_NAME[r.round.status] || "已結束"}）` : ""}`;
       let yy, label = text;
+      ctx.globalAlpha = ended ? 0.45 : 1;
       if (v >= lo && v <= hi) {
         yy = y(v);
         ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.setLineDash([6, 4]);
         ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x1, yy); ctx.stroke(); ctx.setLineDash([]);
       } else {
         const above = v > hi; label = (above ? "↑ " : "↓ ") + text;
-        yy = above ? y(hi) + 10 + k * 18 : y(lo) - 10 - k * 18;
+        yy = above ? y(hi) + 10 : y(lo) - 10;
       }
-      { const dn = yy > y(lo) - 20 ? -1 : 1; while (usedL.some(u => Math.abs(u - yy) < 17)) yy += 17 * dn; usedL.push(yy); }
-      ctx.fillStyle = "rgba(13,17,23,0.85)"; ctx.fillRect(x0 + 4, yy - 8, ctx.measureText(label).width + 10, 16);
+      const w = ctx.measureText(label).width + 10; yy = place(yy, x0 + 4, x0 + 4 + w);
+      ctx.fillStyle = "rgba(13,17,23,0.85)"; ctx.fillRect(x0 + 4, yy - 8, w, 16);
       ctx.fillStyle = color; ctx.fillText(label, x0 + 9, yy);
+      ctx.globalAlpha = 1;
     });
-    // 還沒結束的單（等待進場、持倉中）：止盈（綠）、止損（紅）虛線，標籤靠右；數字跟卡片的掛單資訊一樣（已固定的用固定的）
-    // 超出畫面的寫「↑／↓」放在上下邊；兩條線的標籤太近就往下錯開，不疊在一起
-    ctx.textAlign = "right"; const used = [];
-    result.pairs.flatMap(r => { const R = r.round; if (!R || !["wait", "profit", "loss"].includes(R.status) || R.result) return [];
-      return [["止盈", R.tp, "#2ea043"], ["止損", R.sl, "#f85149"]].filter(x => x[1] != null).map(x => [...x, r.b]); })
-      .sort((p, q) => p[1] < lo && q[1] < lo ? p[1] - q[1] : q[1] - p[1]).forEach(([t, v, c, b]) => {   // 價格高的先放，錯開時上下順序跟價格一樣（畫面下方超出的從最低的放起、往上錯開）
-        const inView = v >= lo && v <= hi, txt = `MA${b} ${t} ${fmt(v, pxd(result.inst, v))}`;
+    if (!opt.noTpSl) {
+      // 還沒結束的單（等待進場、持倉中）：止盈（綠）、止損（紅）虛線，標籤靠右；數字跟卡片的掛單資訊一樣（已固定的用固定的）
+      // 策略A（有打開時）也畫，連進場線；超出畫面的寫「↑／↓」放在上下邊；標籤底色半透明，不完全蓋住後面的 K 棒
+      ctx.textAlign = "right";
+      const items = result.pairs.flatMap(r => liveR(r.round) ? [["止盈", r.round.tp, "#2ea043", `MA${r.b}`], ["止損", r.round.sl, "#f85149", `MA${r.b}`]] : []);
+      const A = lsJSON("showA", false) ? result.A?.round : null;
+      if (liveR(A)) items.push(["進場", A.entry, "#f0b429", "策略A"], ["止盈", A.tp, "#2ea043", "策略A"], ["止損", A.sl, "#f85149", "策略A"]);
+      items.filter(x => x[1] != null).sort((p, q) => p[1] < lo && q[1] < lo ? p[1] - q[1] : q[1] - p[1]).forEach(([t, v, c, who]) => {
+        const inView = v >= lo && v <= hi, txt = `${result.bar} ${who} ${t} ${fmt(v, pxd(result.inst, v))}`;
         let yy = inView ? y(v) : v > hi ? y(hi) + 10 : y(lo) - 10;
         const label = inView ? txt : (v > hi ? "↑ " : "↓ ") + txt;
-        if (inView) { ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.setLineDash([2, 4]);
+        if (inView) { ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.setLineDash(t === "進場" ? [6, 4] : [2, 4]);
           ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x1, yy); ctx.stroke(); ctx.setLineDash([]); }
-        const dn = yy > y(lo) - 20 ? -1 : 1;
-        while (used.some(u => Math.abs(u - yy) < 17)) yy += 17 * dn;
-        used.push(yy);
-        const w = ctx.measureText(label).width + 10;
-        ctx.fillStyle = "rgba(13,17,23,0.85)"; ctx.fillRect(x1 - 4 - w, yy - 8, w, 16);
+        const w = ctx.measureText(label).width + 10; yy = place(yy, x1 - 4 - w, x1 - 4);
+        ctx.fillStyle = "rgba(13,17,23,0.6)"; ctx.fillRect(x1 - 4 - w, yy - 8, w, 16);
         ctx.fillStyle = c; ctx.fillText(label, x1 - 9, yy);
       });
+    }
     ctx.restore();
   }
   function init(opts) {
@@ -1186,7 +1200,7 @@ const XC = (() => {
     setInterval(() => { if (!document.hidden) refresh(); }, 30000);
     window.addEventListener("storage", e => { if (e.key === "xBar") { result = null; render(); refresh(); } });
   }
-  return { init, refresh, drawLevels, get: () => result };
+  return { init, refresh, drawLevels, get: () => result, sig: () => sigOf(result) };
 })();
 
 // ================= 共用：交易對清單（兩個頁面同一份） =================
