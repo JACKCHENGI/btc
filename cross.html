@@ -104,7 +104,11 @@
   .pl .m b { font-weight:600; font-family:var(--mono); }
   .oinfo { grid-column:1/4; display:grid; grid-template-columns: auto minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr); gap:4px 10px; align-items:baseline; padding:8px 10px; margin-top:2px; border:1px solid var(--accent); border-radius:8px; background:color-mix(in srgb, var(--accent) 7%, transparent); font-size:12px; }
   .pbox .oinfo { margin:8px 0; }
-  .oinfo.est { border-style:dashed; border-color:var(--warn); background:none; }
+  .oinfo.est { border:2px solid var(--warn); background:color-mix(in srgb, var(--warn) 12%, var(--panel)); }   /* 預告的預估掛單：亮起來，方便照抄到交易所預先掛單 */
+  .oinfo.est .ohd { color:var(--warn); }
+  .oinfo.est.pulse { animation:estPulse 1.2s ease-in-out 4; }
+  @keyframes estPulse { 50% { box-shadow:0 0 0 4px color-mix(in srgb, var(--warn) 45%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .oinfo.est.pulse { animation:none; } }
   .oinfo .ohd, .oinfo .ofoot { grid-column:1/5; font-size:11px; color:var(--muted); }
   .oinfo .ofix { grid-column:1/5; font-size:11px; color:var(--warn); }
   .oinfo .ohd { font-weight:700; color:var(--fg); margin-bottom:2px; }
@@ -118,6 +122,7 @@
   .oinfo .ou { grid-column:3/5; font-size:11px; color:var(--muted); line-height:1.3; }
   .pl.ended { padding:4px 0; }
   .dir { font-size:11px; font-weight:700; border-radius:6px; padding:1px 7px; color:#0d1117; white-space:nowrap; }
+  .odir { display:block; width:fit-content; margin-top:2px; }   /* 掛單資訊：掛單價下面標方向（放旁邊會把價差、% 擠在一起） */
   .dir.long { background:var(--up); } .dir.short { background:var(--down); color:#fff; }
   .note-sum { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .defaults { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 12px; }
@@ -241,6 +246,7 @@
   html.embed main { padding:0; margin:0; max-width:none; gap:0; }
   html.embed main > :not(.list), html.embed #notifyBtn, html.embed #more { display:none !important; }
   .htab td, .htab th { padding-left:3px; padding-right:3px; }
+  .htab .hpin { font-size:11px; margin-right:2px; }
   .htab .tpsl { font-size:11px; line-height:1.3; }
   .htab .psrc { display:block; font-size:10px; line-height:1.3; color:var(--muted); }
   .htab .psrc.p-自訂 { color:var(--accent); } .htab .psrc.p-推薦 { color:#3fb950; }
@@ -366,7 +372,7 @@
 </main>
 <button type="button" id="toTop" aria-label="回到最上面" hidden>↑</button>
 
-<script src="common.js?v=90"></script>
+<script src="common.js?v=91"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -399,7 +405,7 @@ async function loadOne(id) {
     const old = map.get(id); if (old?.silent) res.silent = true;
     res.okAt = hms();
     map.set(id, res); markQuiet(id, res);
-    previewCheck(res, res.silent); checkAlerts(res);
+    previewCheck(res, res.silent); checkAll(res);
     if (res.pending) pumpRefine();
     runOk++; return true;
   } catch (e) {
@@ -422,7 +428,7 @@ function pumpRefine() {
     refining++; r.refining = true;
     refineRounds(r, 4).catch(() => {}).then(() => {
       r.refining = false; refining--;
-      checkAlerts(r); renderSoon(); pumpRefine();
+      checkAll(r); renderSoon(); pumpRefine();
     });
   }
 }
@@ -446,7 +452,7 @@ async function quickOne(id) {
     markQuiet(id, r);
     previewCheck(r, r.silent);
     if (!r.pending && !r.refining) await refineRounds(r);
-    checkAlerts(r); if (r.pending) pumpRefine();
+    checkAll(r); if (r.pending) pumpRefine();
     runOk++;
   } catch (e) { r.loadErr = errText(e); runFail++; }
 }
@@ -548,15 +554,15 @@ function oinfo(id, L, plan, d, est, sub) {
     ? `<div class="ofix">🔒 已固定：當時的設定 ${planShort(plan)}・${U} U（目前 ${planShort(now)}・${planU(now)} U，只套用到之後的單）</div>` : "";
   const row = (name, v, cls) => { const x = v - L.entry, sg = x >= 0 ? "＋" : "－";
     return `<span class="ol">${name}</span><b class="${cls}">${fmt(v, d)}</b><b class="od ${cls}">${sg}${fmt(Math.abs(x), d)}</b><b class="op ${cls}">${sg}${Math.abs(x / L.entry * 100).toFixed(2)}%</b>`; };
-  return `<div class="oinfo${est ? " est" : ""}"><div class="ohd">${est ? "⏳ 預估掛單（收盤前價格還會變）" : "📋 掛單資訊"}${est ? `・${L.long ? "做多" : "做空"}` : ""}・每單盈虧 ${U} U${sub ? `<small>${esc(sub)}</small>` : ""}</div>
-    ${fixed}<span class="ol">${mkt ? "進場價" : "掛單價"}</span><b>${fmt(L.entry, d)}</b><span class="oh">價差</span><span class="oh">%</span>
+  return `<div class="oinfo${est ? ` est${Date.now() - (estSeen.get(`${id}|${bar}|${L.b ?? ""}|${L.ts ?? ""}`) || 0) < 5000 ? " pulse" : ""}` : ""}"><div class="ohd">${est ? "⏳ 預估掛單（收盤前價格還會變）" : "📋 掛單資訊"}${est ? `・${L.long ? "做多" : "做空"}` : ""}・每單盈虧 ${U} U${sub ? `<small>${esc(sub)}</small>` : ""}</div>
+    ${fixed}<span class="ol">${mkt ? "進場價" : "掛單價"}<span class="dir ${L.long ? "long" : "short"} odir">${L.long ? "做多" : "做空"}</span></span><b>${fmt(L.entry, d)}</b><span class="oh">價差</span><span class="oh">%</span>
     ${row("止盈", L.tp, "up")}
     ${row("止損", L.sl, "down")}
     <span class="ol">數量</span><b class="oq">${Q ? Q.coinTxt : tickMap?.q?.[id] ? "…" : "–"}</b><span class="ou">${sym}${Q?.swap ? `<br>＝${Q.ct} 張` : ""}${Q?.atMin ? "（最小量）" : ""}</span>
     <div class="ofoot">${!tickMap?.q?.[id] ? "讀不到下單規格（最小下單量），數量暫時算不出來，會自動重試。" : ""}${Q ? `止盈淨賺 <b class="up">${Q.tpU.toFixed(2)}</b>・止損淨虧 <b class="down">${Q.slU.toFixed(2)}</b> U，` : ""}已扣手續費（${mkt ? "市價進場 0.05%＋滑價 0.03%" : "掛單進場 0.02%"}、止盈 0.02%、止損 0.05%＋滑價 0.03%）${Q ? `；對應回測 1 單位 ${+Q.unit.toFixed(2)} U` : ""}</div></div>`;
 }
 // 簡短寫法：＋2.5%／－2.4%、＋1100／－1000
-const planShort = p => p.unit === "%" ? `＋${p.tp}%／－${p.sl}%` : `＋${p.tp}／－${p.sl}`;
+const planShort = p => p.unit === "%" ? `＋${p.tp}%／－${p.sl}%` : `＋${p.tp}／－${p.sl}（價差）`;
 // 每張卡片目前在看哪條線的止盈止損
 const planLine = new Map(), curLine = id => { const v = planLine.get(id); return v != null && tabsOf().includes(v) ? v : PLAN_LINES[0]; };
 // 線的切換（MA15／MA30），每條線標示自訂或預設
@@ -635,6 +641,21 @@ function orderState(id, p) {
   if (R.status === "tp" || R.status === "sl") return { cls: "warn", text: `⚠ ${who}：沒成交，這一輪價格已到${R.status === "tp" ? "止盈" : "止損"}價，請考慮撤單`, need: true, old };
   return { cls: "on", k: "wait", text: `📌 ${who}：${o.pre ? "已預先掛單" : "已掛單"}，等待成交（${tw(o.at)} 標示）`, old, live: true };
 }
+// 「我的單」需要處理（請撤單等）：一變成需處理就提醒；還沒處理又出現新取值時再提醒一次（交易所的單可能還掛著）
+function ordAlerts(res) {
+  if (res.pending || !res.pairs) return;
+  const seen = lsJSON("ordSeen", {}), msgs = [];
+  res.pairs.forEach(p => {
+    if (res.only && !res.only.has(p.b)) return;
+    const k = `${res.inst}|${res.bar}|${p.b}`, os = p.order ? orderState(res.inst, p) : null;
+    const cur = os?.need ? `${p.order.ts}|${os.text}|${p.round?.e.ts ?? ""}` : "";
+    if (cur && cur !== seen[k]) msgs.push(`📌 ${instName(res.inst)} ${res.bar} MA${p.b} ${os.text.replace(/^⚠ /, "")}`);
+    seen[k] = cur;
+  });
+  lsSet("ordSeen", seen);
+  if (msgs.length) notify(msgs);
+}
+function checkAll(res) { checkAlerts(res); ordAlerts(res); }
 // 系統這一輪已結束、但你的單比較晚成交還在持倉：卡片照系統變暗（使用者決定 O3-B），加一句說明免得以為系統怎麼了
 const lateNote = (R, os, ended) => !ended || !os?.live || !R ? "" : `<div class="late">ⓘ 系統這次取值的紀錄已結束（${{ tp: "已止盈", sl: "已止損", expired: "未進場", void: "作廢" }[R.status] || "已結束"}），所以卡片變暗；你的單比較晚成交、還在持倉中，網頁照常追蹤你的單的止盈止損，請看「📌 我的單」那一行。</div>`;
 const todoBtn = (id, p, os) => (!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${p.round.e.ts}">${todoText(p)}<em>＋ 我已掛這一單</em></button>` : "";
@@ -645,12 +666,14 @@ function ordBar(id, p, os) {
   const exitBtn = o?.fill && os.live ? `<button class="ordbtn" data-ord="exit" ${attrs}>我已手動出場</button>` : "";   // 已成交、持倉中才能手動出場
   return `<div class="obar${fc}" data-ob="${p.b}"><span class="ord ${os.cls}${os.k ? ` k-${os.k}` : ""}">${os.text}</span><span class="obtns">${exitBtn}<button class="ordbtn" data-ord="clear" ${attrs}>清除標示</button></span></div>`;
 }
+const estSeen = new Map();
 // 預告列：卡片收合也看得到；可直接標示「我已預先掛單」
 function preLine(id, p, pv, d) {
   if (!pv) return "";
   const o = getOrder(id, p.b, bar), mine = o?.pre && o.ts === pv.ts;
   const btn = pv.ready && !mine ? `<button class="prebtn" data-ord="pre" data-id="${esc(id)}" data-b="${p.b}" data-ts="${pv.ts}">＋ 我已預先掛單</button>` : "";
-  const est = pv.ready ? oinfo(id, planLevels({ golden: pv.golden, value: pv.value }, { ...planFor(id, bar, p.b), dec: tickMap?.m?.[id] }), planFor(id, bar, p.b), d, true) : "";
+  const k = `${id}|${bar}|${p.b}|${pv.ts}`; if (pv.ready && !estSeen.has(k)) estSeen.set(k, Date.now());   // 預告剛出現的前 5 秒閃一下
+  const est = pv.ready ? oinfo(id, { ...planLevels({ golden: pv.golden, value: pv.value }, { ...planFor(id, bar, p.b), dec: tickMap?.m?.[id] }), b: p.b, ts: pv.ts }, planFor(id, bar, p.b), d, true) : "";
   return `<span class="pre${pv.ready ? "" : " wait"}">⏳ ${pv.ready ? `預告取值 約 <b>${fmt(pv.value, d)}</b> ${pv.golden ? "做多" : "做空"} · ${pv.close} 收盤確認` : "交叉中，確認 20 秒…"}${btn}</span>` + est;
 }
 const hasPre = r => r?.preview && Object.values(r.preview).some(v => v.ready);
@@ -750,7 +773,7 @@ function render() {
     }).join("");
     const ht = histTab.get(id) || "all";
     const hist = r.pairs.filter(p => ht === "all" || p.b === +ht).flatMap(p => p.rounds.map(R => ({ ...R, pair: `${p.a}×${p.b}`, b: p.b }))).sort((x, y) => y.e.ts - x.e.ts).slice(0, ht === "all" ? 10 : 20);
-    const snaps = lsJSON(SNAP_KEY, {});
+    const snaps = lsJSON(SNAP_KEY, {}), ordPin = fwdOrd().k || {};
     const htabs = `<div class="htabs">${[["all", "全部"], ...r.pairs.map(p => [String(p.b), `MA${p.b}`])].map(([v, t]) =>
       `<button data-ht="${v}" data-id="${esc(id)}" class="${ht === v ? "on" : ""}">${t}</button>`).join("")}<span class="hbar">${esc([...$("bar").options].find(o => o.value === bar)?.textContent || bar)} 的取值紀錄</span></div>`;
     return `<details class="row${fresh ? " fresh" : ""}${id === flashId && Date.now() < flashUntil ? " focus" : ""}" data-id="${esc(id)}"${openRows.has(id) ? " open" : ""}>
@@ -764,7 +787,7 @@ function render() {
         </div>
         ${htabs}
         <table class="htab"><colgroup><col style="width:15%"><col style="width:19%"><col style="width:23%"><col style="width:23%"><col style="width:20%"></colgroup><tr><th>時間</th><th>線</th><th>取值</th><th><button class="hpct" data-act="hpct">${lsJSON("histPct", false) ? "止盈／損 %" : "止盈／損"} ⇄</button></th><th style="text-align:right">結果</th></tr>
-        ${hist.map(R => `<tr><td class="tw2">${tw(R.e.ts).replace(" ", "<br>")}</td><td>${R.pair} <span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span>${R.e.risk?.high ? ' <span class="risk hi" title="高風險訊號">⚠</span>' : ""}</td>
+        ${hist.map(R => `<tr><td class="tw2">${tw(R.e.ts).replace(" ", "<br>")}</td><td>${ordPin[`${id}|${bar}|${R.b}|${R.e.ts}`] || getOrder(id, R.b, bar)?.ts === R.e.ts ? '<span class="hpin" title="你標示過掛單">📌</span>' : ""}${R.pair} <span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span>${R.e.risk?.high ? ' <span class="risk hi" title="高風險訊號">⚠</span>' : ""}</td>
           <td class="num">${fmtS(R.entry, d)}</td><td class="num tpsl">${lsJSON("histPct", false)
             ? `<span class="up">＋${(Math.abs(R.tp - R.entry) / R.entry * 100).toFixed(2)}%</span><span class="down">－${(Math.abs(R.sl - R.entry) / R.entry * 100).toFixed(2)}%</span>`
             : `<span class="up">${fmtS(R.tp, d)}</span><span class="down">${fmtS(R.sl, d)}</span>`}${(t => `<small class="psrc p-${t}">${t}</small>`)(rowSrc(id, R.b, R, snaps))}</td><td style="text-align:right">${statusChip(id, R)}</td></tr>`).join("")}</table>
@@ -896,9 +919,11 @@ function onAction(e) {
     if (act === "exit") msg = `${head}\n${os ? os.text : ""}\n\n你已經在交易所手動平倉了嗎？\n（標示為「已手動出場」後，網頁就不再追蹤這一單的止盈止損；網頁不會替你平倉）`;
     else if (act === "set" || act === "pre") {
       msg = `${head}\n${what(+btn.dataset.ts)}\n\n你已經在交易所${act === "pre" ? "預先掛了" : "掛了"}這一單，要在網頁上標示嗎？\n（標示只是記號，網頁會用標示之後的價格追蹤你的單有沒有成交、止盈或止損，記錄做為日後參考分析）`;
-      if (os && os.cls !== "done") msg += `\n\n⚠ 原本的標示會被取代：\n${os.text}${os.need ? "\n（請確認舊單已經撤掉）" : ""}`;
+      if (os?.need) msg = `⚠ 這條線還有一張舊單沒處理：\n${os.text}\n\n請先到交易所撤掉舊單，再標示新單（標示新單後，舊單的提醒就不會再出現）。\n\n` + msg;
+      else if (os && os.cls !== "done") msg += `\n\n⚠ 原本的標示會被取代：\n${os.text}`;
     } else msg = `${head}\n${os ? os.text : what(+btn.dataset.ts)}\n\n要清除這個標示嗎？\n（只清除網頁上的記號，不會撤掉你在交易所的單）${os?.live ? "\n\n⚠ 你的單還在等待成交或持倉中，清除後網頁就不再追蹤它。" : ""}`;
-    askBox(T[0], msg, T[1]).then(ok => { if (!ok) return;
+    const oldNeed = (act === "set" || act === "pre") && os?.need;   // 舊單還要撤：按鈕寫清楚「已撤掉舊單」才標示新單
+    askBox(oldNeed ? "⚠ 舊單還沒處理" : T[0], msg, oldNeed ? "已撤掉舊單，標示新單" : T[1]).then(ok => { if (!ok) return;
     // 視窗開著的時候資料還在更新：按確定時預告已經取消，就不標示，並說明原因
     if (act === "pre") { const pv = results.get(id)?.preview?.[b];
       if (!(pv && pv.ready && pv.ts === +btn.dataset.ts)) return uiTell("⏳ 預告已經取消", `${head}\n剛才確認的時候，這個預告已經取消（交叉消失或已收盤沒有取值），所以沒有標示。\n\n如果你已經在交易所掛了這一單，請撤單。`); }
@@ -1121,6 +1146,9 @@ function xGuard(proceed, cancel) {
 window.xGuard = xGuard;
 window.xEditChanged = () => !!editing && editChanged();
 // 嵌在行情頁時給外面用：卡片目前的取值狀態（圖跟著更新）、需處理的單（圖下方提示，點了捲過來）
+window.xPreview = () => { const r = EMBED && results.get(EMBED); if (!r?.preview || r.bar !== bar) return [];
+  return Object.entries(r.preview).filter(([, v]) => v.ready).map(([b, v]) => { const o = getOrder(EMBED, +b, bar), L = planLevels({ golden: v.golden, value: v.value }, { ...planFor(EMBED, bar, +b), dec: tickMap?.m?.[EMBED] });
+    return { b: +b, value: L.entry, long: v.golden, tp: L.tp, sl: L.sl, close: v.close, mine: !!(o?.pre && o.ts === v.ts) }; }); };
 window.xCardSig = () => EMBED ? sigOf(results.get(EMBED)) : "";
 window.xNeedList = () => { const r = EMBED && results.get(EMBED); if (!r?.pairs || r.bar !== bar) return [];
   return r.pairs.map(p => ({ b: p.b, os: orderState(EMBED, p) })).filter(x => x.os?.need).map(x => ({ b: x.b, text: x.os.text })); };
@@ -1273,7 +1301,7 @@ async function bgOrders() {
         const res = await loadCross(inst, b2, true);
         for (let n = 0; n < 6 && res.pending && !(res.fineRetry > Date.now()); n++) await refineRounds(res, 4);
         if (b2 === bar) continue;
-        res.only = lines; previewCheck(res, false); checkAlerts(res); delete res.only;
+        res.only = lines; previewCheck(res, false); checkAll(res); delete res.only;
         barMap(b2).set(inst, res);   // 切過去時可以先顯示
       } catch {}
       await sleep(300);
