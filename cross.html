@@ -366,7 +366,7 @@
 </main>
 <button type="button" id="toTop" aria-label="回到最上面" hidden>↑</button>
 
-<script src="common.js?v=89"></script>
+<script src="common.js?v=90"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -821,7 +821,7 @@ function aDetail(id, A, price, d) {
   const R = A.round, st = roundStats(A.rounds);
   const top = R ? (() => {
     const lo = Math.min(R.sl, R.tp), hi = Math.max(R.sl, R.tp), pos = Math.max(0, Math.min(100, (price - lo) / (hi - lo) * 100));
-    const when = R.result ? `${R.result.type === "tp" ? "止盈" : "止損"}於 ${tw(R.result.ts)}${R.result.same ? "（同一根 K 棒分不出先後，保守算止損）" : ""}`
+    const when = R.result ? `${R.result.type === "tp" ? "止盈" : "止損"}於 ${tw(R.result.ts)}${R.result.fine ? "（依小週期 K 棒判斷先後）" : R.result.same ? "（同一根 K 棒分不出先後，保守算止損）" : ""}`
       : R.entryAt ? `${tw(R.entryAt.ts)} 開盤進場，持倉中` : "下一根 K 棒開盤進場";
     return `<h3><span style="display:flex;gap:6px;align-items:center"><span class="mtag atag">策略A</span><span class="dir ${R.long ? "long" : "short"}">${R.long ? "做多" : "做空"}</span></span>${statusChip(id, R)}</h3>
       ${oinfo(id, R, R.plan || A.plan, d, false, `${R.long ? "突破" : "跌破"} ${tw(R.e.ts)}・下一根開盤市價進場`)}
