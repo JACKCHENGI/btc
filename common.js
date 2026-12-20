@@ -472,7 +472,9 @@ function planSnapSet(inst, bar, b, ts, force) {
 }
 function computeRounds(res) {
   const dec = tickMap?.m?.[res.inst], fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
-  const needs = [], snaps = lsJSON(SNAP_KEY, {}); let snapDirty = false;
+  // 策略 A 也一起重算：它需要的小週期 K 棒跟 MA 線一起補讀（回測精確模式也讀，兩邊才會一致）
+  if (res.daily) { try { computeA(res); } catch { res.A = null; } }
+  const needs = [...(res.A?.need || [])], snaps = lsJSON(SNAP_KEY, {}); let snapDirty = false;
   res.pairs.forEach(p => {
     const cur = { ...planFor(res.inst, res.bar, p.b), dec }, src = planSrc(res.inst, res.bar, p.b), kp = `${res.inst}|${res.bar}|${p.b}|`;
     p.rounds = trackRounds(res.candles, p, e => { const s = snapOf(snaps[kp + e.ts]); return s ? { ...cur, ...s } : cur; }, res.price, fine);
@@ -599,16 +601,18 @@ function computeA(res) {
   const sigs = breakoutSignals(closed, daily, res.bar);
   // 跟 MA 線一樣：進場（下一根開盤）之後止盈止損就固定，之後改設定不會改寫歷史、也不會因此跳假提醒
   const cur = { ...planFor(res.inst, res.bar, "A"), dec: tickMap?.m?.[res.inst] }, src = planSrc(res.inst, res.bar, "A"), kp = `${res.inst}|${res.bar}|A|`, snaps = lsJSON(SNAP_KEY, {});
-  const rounds = trackBreakout(all, sigs, e => { const s = snapOf(snaps[kp + e.ts]); return s ? { ...cur, ...s } : cur; }, res.price, null);
+  // 同一根 K 棒同時碰到止盈和止損：跟 MA 線一樣讀小週期 K 棒看先後（computeRounds／refineRounds 會補讀 r.need），讀到之前保守算止損、顯示「確認中」
+  const fine = fineBarOf(res.bar) ? ts => fineGet(res.inst, res.bar, ts) : null;
+  const rounds = trackBreakout(all, sigs, e => { const s = snapOf(snaps[kp + e.ts]); return s ? { ...cur, ...s } : cur; }, res.price, fine);
   let dirty = false;
-  for (const r of rounds) if (r.status !== "wait" && r.status !== "skipped" && !snaps[kp + r.e.ts]) { snaps[kp + r.e.ts] = [+cur.tp, +cur.sl, cur.unit, planU(cur), src]; dirty = true; }
+  for (const r of rounds) if (r.status !== "wait" && r.status !== "skipped" && !r.need.length && !snaps[kp + r.e.ts]) { snaps[kp + r.e.ts] = [+cur.tp, +cur.sl, cur.unit, planU(cur), src]; dirty = true; }
   if (dirty) lsSet(SNAP_KEY, snaps);
   const n = closed.length, dma = sma(daily.map(d => d.c), 50), last = daily.length - 1;
   const up = dma[last] != null ? daily[last].c > dma[last] : null;
   let hh = -Infinity, ll = Infinity, va = 0;
   for (let j = n - 55; j < n; j++) { hh = Math.max(hh, closed[j].h); ll = Math.min(ll, closed[j].l); }
   for (let j = n - 20; j < n; j++) va += closed[j].v;
-  res.A = { plan: planFor(res.inst, res.bar, "A"), rounds, round: rounds.filter(r => r.status !== "skipped").at(-1) || null, up, hh, ll, vol: 1.5 * va / 20 };
+  res.A = { plan: planFor(res.inst, res.bar, "A"), rounds, round: rounds.filter(r => r.status !== "skipped").at(-1) || null, up, hh, ll, vol: 1.5 * va / 20, need: [...new Set(rounds.flatMap(r => r.need))] };
 }
 
 // ================= 網頁開著時的提醒：狀態變化時震動、通知 =================
@@ -768,6 +772,7 @@ function scoreStats(trades, tp, sl, now) {
 // 成績單來源：內建（研究程式、精確模式）或這支手機自己分析的（回測頁「🔍 分析這個幣」）
 // 兩個都有時：手機用精確模式、而且比內建新才換成手機的；快速模式偏保守（XRP 每單 +0.24% vs 精確 +0.42%），不蓋過內建
 const SC_LOCAL = "scoreLocal";
+const SCORE_K1 = "2026-12-20";   // 這天起健康檢查的高風險訊號照系統追蹤（佔住這條線、不算成績）；之前產生的內建成績單是把它們直接拿掉
 function scoreSrc(inst, bar, b) {
   const L = lsJSON(SC_LOCAL, {})[`${inst}|${bar}|${b}`], B = typeof SCORE === "undefined" ? null : SCORE.data[`${inst}|${bar}|${b}`];
   if (L && (!B || (L.mode === "fine" && L.updated >= SCORE.updated))) return { ...L, local: true };
@@ -779,10 +784,15 @@ const SC = (() => {
   const sg = v => (v > 0 ? "+" : "") + v.toFixed(2) + "%", cl = v => v > 0 ? "up" : v < 0 ? "down" : "";
   const name = inst => inst.replace("-USDT-SWAP", "").replace("-USDT", "（現貨）");
   const be = (tp, sl) => (sl + 0.02 + 0.05 + 0.03) / (tp + sl - 0.02 + 0.05 + 0.03);
-  function fwd(inst, bar, b) {
-    const xs = lsJSON(FWD_KEY, []).filter(x => x.inst === inst && x.bar === bar && x.b === b && !x.chg && (x.st === "tp" || x.st === "sl"));
-    const v = xs.map(x => x.st === "tp" ? Math.abs(x.tp - x.en) / x.en * 100 - 0.04 : -Math.abs(x.sl - x.en) / x.en * 100 - 0.10);
-    return { n: v.length, m: v.length ? v.reduce((a, c) => a + c, 0) / v.length : 0 };
+  // 前瞻紀錄的平均：跟上面的成績同樣條件——不算高風險訊號、只算這組止盈止損（plan）的單；other＝因此沒算進來的已結束單數
+  function fwd(inst, bar, b, plan) {
+    const all = lsJSON(FWD_KEY, []).filter(x => x.inst === inst && x.bar === bar && x.b === b && !x.chg && (x.st === "tp" || x.st === "sl"));
+    const pctU = (plan.unit || "%") === "%";
+    const same = x => { const tick = 10 ** -pxd(x.inst, x.en), tol = 1.5 * (pctU ? tick / x.en * 100 : tick) + 1e-9, d = v => pctU ? Math.abs(v - x.en) / x.en * 100 : Math.abs(v - x.en);
+      return Math.abs(d(x.tp) - +plan.tp) <= tol && Math.abs(d(x.sl) - +plan.sl) <= tol; };   // 止盈止損價有捨去到最小價格單位，容許 1.5 格的差
+    const xs = all.filter(x => !x.high && same(x));
+    const v = xs.map(x => x.st === "tp" ? Math.abs(x.tp - x.en) / x.en * 100 - SC_COST.tp : -Math.abs(x.sl - x.en) / x.en * 100 - SC_COST.sl);
+    return { n: v.length, m: v.length ? v.reduce((a, c) => a + c, 0) / v.length : 0, high: all.filter(x => x.high).length, other: all.filter(x => !x.high && !same(x)).length };
   }
   function block(R, title) {
     const [tp, sl] = R.k.split("/").map(Number);
@@ -802,8 +812,8 @@ const SC = (() => {
     if (!R) return `<h2>${esc(head)}</h2><div class="pp-note">這個幣種或週期還沒有成績單（內建的只有 2 小時週期、預設清單 8 個合約）。可以在手機上自己分析：用跟內建一樣的方法與判定規則，精確模式第一次約 2～3 分鐘（之後重跑只要幾秒）。</div>${goA}`;
     const p = planFor(inst, bar, b), srcName = { d: "預設", c: "自訂", r: "推薦" }[planSrc(inst, bar, b)], D = scoreOf(inst, bar, b, PLAN_DEFAULT);
     const core = ["1", "1.5", "2", "2.5", "3"].flatMap(tp => ["1", "1.5", "1.8", "2", "2.5"].map(sl => R.S.c[`${tp}/${sl}`])).filter(Boolean);
-    const pos = core.filter(r => r[1] > 0).length, F = fwd(inst, bar, b);
-    const main = R.none ? D : R, G = GRADE[main.g];
+    const pos = core.filter(r => r[1] > 0).length;
+    const main = R.none ? D : R, G = GRADE[main.g], [ftp, fsl] = main.k.split("/").map(Number), F = fwd(inst, bar, b, { tp: ftp, sl: fsl, unit: "%" });
     return `<h2>${esc(head)}</h2>
       <div class="sc-big g-${main.g}">${G.ic} ${G.name}<small>${G.say}</small></div>
       ${R.none ? `<div class="pp-note">你目前的止盈止損 ＋${p.tp}${p.unit === "%" ? "%" : ""}／－${p.sl}${p.unit === "%" ? "%" : ""} 沒有預先算好的成績（只算了常見的組合），以下是預設 ＋${PLAN_DEFAULT.tp}%／－${PLAN_DEFAULT.sl}% 的成績；要看你這組請到回測頁自己跑。</div>`
@@ -811,10 +821,10 @@ const SC = (() => {
       ${block(main, R.none ? `預設 ＋${PLAN_DEFAULT.tp}%／－${PLAN_DEFAULT.sl}%` : `＋${p.tp}%／－${p.sl}%`)}
       ${!R.none && R.k !== D.k ? `<div class="pp-note">對照預設 ＋${PLAN_DEFAULT.tp}%／－${PLAN_DEFAULT.sl}%：${GRADE[D.g].ic} 每單 <b class="${cl(D.m)}">${sg(D.m)}</b>（${D.n} 單、t ${D.t.toFixed(1)}）。</div>` : ""}
       <div class="pp-note">換其他止盈止損看看：常見的 ${core.length} 組裡有 <b>${pos}</b> 組是賺的${core.length ? (pos >= core.length * 0.8 ? "——大部分組合都賺，代表這條線本身有優勢，不是剛好挑到一組好數字。" : pos <= core.length * 0.4 ? "——大部分組合都虧，換數字救不太回來。" : "——好壞參半。") : ""}</div>
-      <div class="pp-note">📒 前瞻紀錄（開始記錄後的真實結果）：${F.n ? `<b class="${cl(F.m)}">${sg(F.m)}</b>／單（${F.n} 單${F.n < 30 ? "，還太少，先別下結論" : ""}）` : "還沒有已結束的單。"}</div>
+      <div class="pp-note">📒 前瞻紀錄（開始記錄後的真實結果，跟上面同樣不算高風險、只算 ＋${ftp}%／－${fsl}% 這組）：${F.n ? `<b class="${cl(F.m)}">${sg(F.m)}</b>／單（${F.n} 單${F.n < 30 ? "，還太少，先別下結論" : ""}）` : "還沒有符合的已結束單。"}${F.high || F.other ? `<br><small>沒算進來：${[F.high && `高風險 ${F.high} 單`, F.other && `其他止盈止損 ${F.other} 單`].filter(Boolean).join("、")}（在「📒 前瞻紀錄」面板看得到）。</small>` : ""}<br><small>前瞻紀錄跟取值總覽一樣，價格碰到取值價就算成交；上面的成績要穿過取值價 0.05% 才算，比較保守，兩者會有一點差。</small></div>
       <details class="dhelp"><summary>ⓘ 這些數字怎麼來的？</summary><div class="pp-note">
-        ${R.S.local ? `這支手機在 ${R.S.updated} 自己分析的（${R.S.mode === "fine" ? "精確" : "快速"}模式${R.S.mode === "fine" ? "" : "：交叉當根不算進場、同一根 K 棒分不出先後一律算止損，<b>數字明顯偏保守、燈號可能低一級</b>，要定案請用精確模式重新分析"}）。` : "內建資料（研究程式、精確模式）。"}
-        ${R.S.from} 起（${R.S.since} 年以前的不算）到 ${R.S.updated} 的 ${bar} K 棒，用跟回測頁一樣的規則：略過高風險訊號、價格要穿過取值價 0.05% 才算成交；每單扣手續費（進場 0.02%、止盈 0.02%、止損 0.05%）與止損滑價 0.03%。<br>
+        ${R.S.local ? `這支手機在 ${R.S.updated} 自己分析的（${R.S.mode === "fine" ? "精確" : "快速"}模式${R.S.mode === "fine" ? "" : "：交叉當根不算進場、同一根 K 棒分不出先後一律算止損，<b>數字明顯偏保守、燈號可能低一級</b>，要定案請用精確模式重新分析"}）。` : `內建資料（研究程式、精確模式）。${R.S.updated < SCORE_K1 ? "這份是舊算法：高風險訊號直接拿掉、不佔住這條線；現在回測頁的健康檢查改成跟取值總覽一樣照常追蹤（佔住這條線、只是不算成績），在手機上重新檢查的數字會有些不同。" : ""}`}
+        ${R.S.from} 起（${R.S.since} 年以前的不算）到 ${R.S.updated} 的 ${bar} K 棒，用跟回測頁健康檢查一樣的規則：略過高風險訊號（照取值總覽一樣追蹤，只是不算成績）、價格要穿過取值價 0.05% 才算成交（取值總覽碰到就算，這裡比較保守）；每單扣手續費（進場 0.02%、止盈 0.02%、止損 0.05%）與止損滑價 0.03%。<br>
         判定：⚪ 少於 100 單；🔴 每單 ≤ 0；🟢 每單 ≥ +0.10%、t ≥ 2、至少 3/4 的年份賺、近 6 個月沒有轉虧；其餘 🟡。規則固定，不會為了某個幣調整。<br>
         預設 2.5%／2.4% 是用這批資料替全部幣統一選的，數字可能略為樂觀；真正的檢驗看前瞻紀錄。<b>過去的表現不代表未來。</b>每 3 個月更新一次（資料更新：${R.S.updated}）。</div></details>${goA.replace("分析這個幣", "重新分析這個幣")}`;
   }
@@ -947,10 +957,10 @@ const FWD = (() => {
   }
   return { open };
 })();
-// 策略 A：新訊號、止盈、止損時提醒（取值總覽的「📈 策略A」關掉時不提醒）；不用等細算
+// 策略 A：新訊號、止盈、止損時提醒（取值總覽的「📈 策略A」關掉時不提醒）；同一根 K 棒分不出先後時，等小週期 K 棒讀到再判斷
 // 「📈 策略A」關掉時也照樣記錄（只是不提醒），之後打開才不會一次補跳一堆舊提醒
 function checkAlertsA(res) {
-  const r = res.A?.round; if (!r) return;
+  const r = res.A?.round; if (!r || r.need?.length) return;   // 同一根 K 棒分不出先後、小週期 K 棒還沒讀到：先不判斷，免得先跳「已止損」再改口
   const seen = lsJSON("planSeen", {}), key = `${res.inst}|${res.bar}|A`, now = `${r.e.ts}:${r.status}`, prev = seen[key];
   seen[key] = now; lsSet("planSeen", seen);
   if (!lsJSON("showA", false) || res.silent || res.only || !prev || prev === now) return;
