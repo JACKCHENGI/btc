@@ -36,6 +36,10 @@
   .qside { font-size:12px; color:var(--muted); text-align:right; line-height:1.5; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .qside b { color:var(--fg); font-weight:500; }
   .chart-wrap { position:relative; }
+  .mini.xdraw[aria-pressed="false"] { color:var(--muted); text-decoration:line-through; }
+  .xneed { display:flex; flex-direction:column; gap:4px; margin:6px 0; }
+  .xneed button { text-align:left; font-size:13px; font-weight:700; color:#0d1117; background:#f0b429; border:0; border-radius:8px; padding:6px 10px; cursor:pointer; }
+  .xneed em { font-style:normal; font-weight:400; margin-left:6px; }
   /* 換了交易對／週期／價格類型，新的還沒讀到：舊的價格、圖表變淡，免得看成新的 */
   .quote.stale, .chart-wrap.stale { opacity:.35; transition:opacity .2s; }
   canvas { width:100%; height:360px; display:block; background:var(--panel); border:1px solid var(--line); border-radius:12px;
@@ -45,13 +49,13 @@
   .legend > div { display:flex; flex-wrap:wrap; gap:0 9px; align-items:center; }
   .legend .lg-c { color:var(--fg); }
   .older { position:absolute; left:10px; bottom:28px; font-size:11px; color:var(--muted); }
-  .chart-tools { display:flex; gap:6px; align-items:center; }
+  .chart-tools { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .grp { display:inline-flex; border:1px solid var(--line); border-radius:999px; overflow:hidden; flex:none; }
   .grp button { background:var(--panel2); border:0; padding:4px 11px; font-size:12px; cursor:pointer; }
   .grp button + button { border-left:1px solid var(--line); }
   .grp button:disabled { color:var(--muted); opacity:.4; cursor:default; }
   .mini { background:var(--panel2); border:1px solid var(--accent); color:var(--accent); border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer; white-space:nowrap; flex:none; }
-  #status { flex:1; text-align:right; font-size:11px; color:var(--muted); min-width:0; }
+  #status { flex:1 1 140px; text-align:right; font-size:11px; color:var(--muted); min-width:0; }
   #status.err { color:var(--down); }
   /* 設定（收合） */
   .settings { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
@@ -130,9 +134,11 @@
     <span class="grp"><button id="zoomOut" aria-label="縮小">－</button><button id="zoomIn" aria-label="放大">＋</button></span>
     <span class="grp" id="stepGrp" hidden><button data-step="-1" aria-label="上一個取值點">◀</button><button data-step="0" id="stepLbl">取值</button><button data-step="1" aria-label="下一個取值點">▶</button></span>
     <button class="mini" id="toLatest" hidden>回到最新</button>
+    <button class="mini xdraw" id="xDraw" aria-pressed="true" title="圖上畫不畫下面卡片的取值點、取值虛線、止盈止損虛線（用最新價、取值總覽的週期算的）">取值・止盈止損線</button>
     <span id="status" role="status">讀取中…</span>
   </div>
 
+  <div class="xneed" id="xNeedBar" hidden></div>
   <section class="xcard" aria-label="交叉取值">
     <div class="xtop"><span class="xtitle">交叉取值</span><span class="xbar" id="xInst">--</span></div>
     <div class="xnote" id="xNote" hidden></div>
@@ -178,15 +184,11 @@
           <button class="btn" id="resetMa">恢復預設（顏色還原、移除自己加的線）</button>
         </div>
       </div>
-      <div class="field"><span>取值點、取值虛線</span>
-        <label class="chkrow"><input type="checkbox" id="xDraw"> 在圖上畫出下面卡片的取值點、取值虛線</label>
-        <span class="hint">取值點、虛線是用最新價、取值總覽的週期算的；圖表選標記／指數價格或別的週期時，位置可能跟圖上的 K 棒對不上。</span>
-      </div>
     </div>
   </details>
 </main>
 
-<script src="common.js?v=88"></script>
+<script src="common.js?v=89"></script>
 <script>
 const API = `${OKX}/market`;
 const BAR_MS = { "1m":6e4, "3m":18e4, "5m":3e5, "15m":9e5, "30m":18e5, "1H":36e5, "2H":72e5, "4H":144e5, "6H":216e5, "12H":432e5, "1D":864e5, "1W":6048e5 };
@@ -538,7 +540,7 @@ function drawChart() {
     ctx.fillStyle = colorOf(ev.b); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#0d1117"; ctx.stroke();
   });
   ctx.restore();
-  if (fresh) XC.drawLevels(ctx, y, min - pad, max + pad, L, W - R);
+  if (fresh) XC.drawLevels(ctx, y, min - pad, max + pad, L, W - R, { noTpSl: S.timeMode === "at" });   // 指定時間：不畫「現在」的止盈止損
   // 最新價虛線與右側標籤
   const last = candles[len - 1], ly = y(last.c);
   if (!data.detached && last.c >= min - pad && last.c <= max + pad) {
@@ -743,20 +745,20 @@ function bindSeg(id, key) {
 }
 bindSeg("source", "source"); bindSeg("timeMode", "timeMode");
 $("calc").addEventListener("change", e => { S.calc = e.target.value; centerSel = true; syncUI(); save(); query(); });
-$("xDraw").addEventListener("change", e => { S.xDraw = e.target.checked; xNoteSync(); save(); drawChart(); });
+$("xDraw").addEventListener("click", () => { S.xDraw = !S.xDraw; syncUI(); save(); drawChart(); });   // 開關放在圖表下面，隨時切換
 
 $("at").addEventListener("change", e => { S.at = fromLocalInput(e.target.value); S.timeMode = "at"; centerSel = true; syncUI(); save(); query(); });
 
 // 圖表週期跟下面卡片（取值總覽的週期）不同時提醒，免得把卡片的取值當成圖表週期的
 function xNoteSync() {
   const n = $("xNote"), cb = crossBar(), t = [];
-  if (S.bar !== cb) t.push(`⚠ 圖表是 ${BAR_NAME[S.bar] || S.bar}，下面卡片的取值是取值總覽的 ${BAR_NAME[cb] || cb}。週期不同，圖上只畫 ${BAR_NAME[cb] || cb} 的取值虛線、不畫取值點。要改卡片的週期，請到取值總覽切換。`);
-  if (S.xDraw && S.source !== "last") t.push(`ℹ 這張是${SOURCE_NAME[S.source]}的圖；圖上的取值點、虛線是用最新價算的（取值規則固定用最新價），位置可能跟這張圖的 K 棒對不上。不想畫可在 ⚙ 設定關掉。`);
+  if (S.bar !== cb) t.push(`⚠ 圖表是 ${BAR_NAME[S.bar] || S.bar}，下面卡片的取值是取值總覽的 ${BAR_NAME[cb] || cb}。週期不同，圖上只畫 ${BAR_NAME[cb] || cb} 的取值虛線、止盈止損虛線，不畫取值點。要改卡片的週期，請到取值總覽切換。`);
+  if (S.xDraw && S.source !== "last") t.push(`ℹ 這張是${SOURCE_NAME[S.source]}的圖；圖上的取值點、取值與止盈止損虛線是用最新價算的（取值規則固定用最新價），位置可能跟這張圖的 K 棒對不上。不想畫可按圖下方的「✓ 取值・止盈止損線」隱藏。`);
   n.hidden = !t.length; n.innerHTML = t.map(esc).join("<br>");
 }
 function syncUI() {
   xNoteSync();
-  $("calc").value = S.calc; $("xDraw").checked = S.xDraw;
+  $("calc").value = S.calc; $("xDraw").setAttribute("aria-pressed", S.xDraw); $("xDraw").textContent = S.xDraw ? "✓ 取值・止盈止損線" : "取值・止盈止損線（已隱藏）";
   renderBars && renderBars();
   document.querySelectorAll("#source button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.source));
   document.querySelectorAll("#timeMode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.timeMode));
@@ -779,7 +781,7 @@ function save() {
 function renderChips() {
   $("optChips").innerHTML = [SOURCE_NAME[S.source], S.timeMode === "live" ? "即時" : "指定時間", CALC_SHORT[S.calc]].map(t => `<span>${t}</span>`).join("") +
     S.mas.map(m => `<span class="${m.on ? "" : "off"}" style="color:${esc(m.color)}">${m.type === "EMA" ? "EMA" : "MA"}${m.period}</span>`).join("") +
-    (S.xDraw ? "" : `<span>不畫取值</span>`);
+    "";
 }
 let renderBars = null;
 
@@ -831,6 +833,7 @@ document.addEventListener("change", e => {
 addEventListener("beforeunload", e => { try { if ($("xFrame").contentWindow.xEditChanged?.()) { e.preventDefault(); e.returnValue = ""; } } catch {} });
 function syncXFrame() { const f = $("xFrame"); if (f.dataset.inst === S.inst) return; f.dataset.inst = S.inst; f.src = `cross.html?embed=${encodeURIComponent(S.inst)}`; }
 window.addEventListener("storage", e => {
+  if (["plans", "planDefault", "orders", "planSnap", "showA"].includes(e.key)) return xSyncSoon();   // 止盈止損設定、我的單標示改了：圖上的線跟著更新
   if (e.key !== "xBar") return;
   // 別的分頁換了總覽週期：下面卡片重新載入（有沒存的止盈止損修改時，先跳「還沒儲存」，處理完才載入）
   const reload = () => { $("xFrame").dataset.inst = ""; syncXFrame(); };
@@ -838,6 +841,21 @@ window.addEventListener("storage", e => {
   xNoteSync(); setTimeout(() => { renderStep(); drawChart(); });   // 舊週期的取值點、虛線、◀▶ 立刻拿掉（新的讀到再畫）
 });
 syncXFrame();
+// 下面卡片的狀態（止盈止損、已結束…）一變，圖就重讀一次，不用等 30 秒；同時把需處理的單提到圖下方
+let xSyncT = 0, lastCardSig = "";
+function xSyncSoon() { clearTimeout(xSyncT); xSyncT = setTimeout(() => XC.refresh(), 600); }
+function xWatch() {
+  let w; try { w = $("xFrame").contentWindow; } catch { return; }
+  const cs = w?.xCardSig?.() || "";
+  if (cs && cs !== lastCardSig) { lastCardSig = cs; if (cs !== XC.sig()) xSyncSoon(); }
+  const need = (w?.xNeedList?.() || []), bar = $("xNeedBar");
+  const html = need.map(n => `<button type="button" data-needb="${n.b}">${esc(n.text.replace(/^⚠ /, `⚠ MA${n.b} `))}<em>在下面卡片 ›</em></button>`).join("");
+  bar.hidden = !need.length; if (bar.innerHTML !== html) bar.innerHTML = html;
+}
+setInterval(xWatch, 2000);
+$("xNeedBar").addEventListener("click", e => { const b = e.target.closest("[data-needb]"); if (!b) return;
+  const f = $("xFrame"), el = f.contentWindow?.xNeedEl?.(b.dataset.needb); if (!el) return;
+  scrollTo({ top: scrollY + f.getBoundingClientRect().top + el.getBoundingClientRect().top - innerHeight / 3, behavior: "smooth" }); });
 XC.init({ getInst: () => S.inst, onUpdate: () => { renderStep(); drawChart(); }, onPick: ts => jumpTo(ts) });
 // 取值讀取失敗：錯誤寫在這頁隱藏的區塊，改寫到圖下方的狀態列
 new MutationObserver(() => {
