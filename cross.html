@@ -110,6 +110,7 @@
   @keyframes estPulse { 50% { box-shadow:0 0 0 4px color-mix(in srgb, var(--warn) 45%, transparent); } }
   @media (prefers-reduced-motion: reduce) { .oinfo.est.pulse { animation:none; } }
   .oinfo .ohd, .oinfo .ofoot { grid-column:1/5; font-size:11px; color:var(--muted); }
+  .oinfo b.oset { text-decoration:underline; text-decoration-color:var(--accent); text-underline-offset:3px; }
   .oinfo .ofix { grid-column:1/5; font-size:11px; color:var(--warn); }
   .oinfo .ohd { font-weight:700; color:var(--fg); margin-bottom:2px; }
   .oinfo .ohd small { display:block; font-weight:400; color:var(--muted); }
@@ -553,12 +554,14 @@ function oinfo(id, L, plan, d, est, sub) {
   const now = L.b != null && plan?.snap ? planFor(id, bar, L.b) : null;
   const fixed = now && (+now.tp !== +plan.tp || +now.sl !== +plan.sl || (now.unit || "%") !== (plan.unit || "%") || planU(now) !== U)
     ? `<div class="ofix">🔒 已固定：當時的設定 ${planShort(plan)}・${U} U（目前 ${planShort(now)}・${planU(now)} U，只套用到之後的單）</div>` : "";
-  const row = (name, v, cls) => { const x = v - L.entry, sg = x >= 0 ? "＋" : "－";
-    return `<span class="ol">${name}</span><b class="${cls}">${fmt(v, d)}</b><b class="od ${cls}">${sg}${fmt(Math.abs(x), d)}</b><b class="op ${cls}">${sg}${Math.abs(x / L.entry * 100).toFixed(2)}%</b>`; };
+  // 設定的單位那一欄（% 或價差）放設定值、加藍色底線（使用者照設定的單位到交易所輸入）；價格照 OKX 捨去到最小單位
+  const pct = (plan.unit || "%") === "%"; 
+  const row = (name, v, cls, setV) => { const x = v - L.entry, sg = x >= 0 ? "＋" : "－", realP = Math.abs(x / L.entry * 100);
+    return `<span class="ol">${name}</span><b class="${cls}">${fmt(v, d)}</b><b class="od ${cls}${pct ? "" : " oset"}">${sg}${pct ? fmt(Math.abs(x), d) : fmt(+setV, d)}</b><b class="op ${cls}${pct ? " oset" : ""}">${sg}${(pct ? +setV : realP).toFixed(2)}%</b>`; };
   return `<div class="oinfo${est ? ` est${Date.now() - (estSeen.get(`${id}|${bar}|${L.b ?? ""}|${L.ts ?? ""}`) || 0) < 5000 ? " pulse" : ""}` : ""}"><div class="ohd">${est ? "⏳ 預估掛單（收盤前價格還會變）" : "📋 掛單資訊"}${est ? `・${L.long ? "做多" : "做空"}` : ""}・每單盈虧 ${U} U${sub ? `<small>${esc(sub)}</small>` : ""}</div>
     ${fixed}<span class="ol">${mkt ? "進場價" : "掛單價"}<span class="dir ${L.long ? "long" : "short"} odir">${L.long ? "做多" : "做空"}</span></span><b>${fmt(L.entry, d)}</b><span class="oh">價差</span><span class="oh">%</span>
-    ${row("止盈", L.tp, "up")}
-    ${row("止損", L.sl, "down")}
+    ${row("止盈", L.tp, "up", +plan.tp)}
+    ${row("止損", L.sl, "down", +plan.sl)}
     <span class="ol">數量</span><b class="oq">${Q ? Q.coinTxt : tickMap?.q?.[id] ? "…" : "–"}</b><span class="ou">${sym}${Q?.swap ? `<br>＝${Q.ct} 張` : ""}${Q?.atMin ? "（最小量）" : ""}</span>
     <div class="ofoot">${!tickMap?.q?.[id] ? "讀不到下單規格（最小下單量），數量暫時算不出來，會自動重試。" : ""}${Q ? `止盈淨賺 <b class="up">${Q.tpU.toFixed(2)}</b>・止損淨虧 <b class="down">${Q.slU.toFixed(2)}</b> U，` : ""}已扣手續費（${mkt ? "市價進場 0.05%＋滑價 0.03%" : "掛單進場 0.02%"}、止盈 0.02%、止損 0.05%＋滑價 0.03%）${Q ? `；對應回測 1 單位 ${+Q.unit.toFixed(2)} U` : ""}</div></div>`;
 }
