@@ -36,7 +36,11 @@
   .qside { font-size:12px; color:var(--muted); text-align:right; line-height:1.5; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .qside b { color:var(--fg); font-weight:500; }
   .chart-wrap { position:relative; }
-  .mini.xdraw[aria-pressed="false"] { color:var(--muted); text-decoration:line-through; }
+  .xgo { margin-left:auto; font-size:13px; font-weight:700; color:#0d1117; background:var(--accent); border-radius:999px; padding:3px 11px; text-decoration:none; white-space:nowrap; }
+  .xlines { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 2px; }
+  .xlines button { font-size:12px; border-radius:999px; padding:4px 10px; border:1px solid var(--line); background:var(--panel2); color:var(--muted); cursor:pointer; }
+  .xlines button[aria-pressed="true"] { border-color:var(--accent); color:var(--fg); }
+  .xlines button[aria-pressed="true"]::before { content:"✓ "; color:var(--accent); }
   .xneed { display:flex; flex-direction:column; gap:4px; margin:6px 0; }
   .xneed button { text-align:left; font-size:13px; font-weight:700; color:#0d1117; background:#f0b429; border:0; border-radius:8px; padding:6px 10px; cursor:pointer; }
   .xneed em { font-style:normal; font-weight:400; margin-left:6px; }
@@ -134,13 +138,14 @@
     <span class="grp"><button id="zoomOut" aria-label="縮小">－</button><button id="zoomIn" aria-label="放大">＋</button></span>
     <span class="grp" id="stepGrp" hidden><button data-step="-1" aria-label="上一個取值點">◀</button><button data-step="0" id="stepLbl">取值</button><button data-step="1" aria-label="下一個取值點">▶</button></span>
     <button class="mini" id="toLatest" hidden>回到最新</button>
-    <button class="mini xdraw" id="xDraw" aria-pressed="true" title="圖上畫不畫下面卡片的取值點、取值虛線、止盈止損虛線（用最新價、取值總覽的週期算的）">取值・止盈止損線</button>
+    <button class="mini xdraw" id="xDraw" aria-expanded="false" aria-controls="xLinesBox" title="選擇圖上要畫哪些線（下面卡片的取值、止盈止損、預告；用最新價、取值總覽的週期算的）">線 ▾</button>
     <span id="status" role="status">讀取中…</span>
   </div>
 
+  <div class="xlines" id="xLinesBox" hidden></div>
   <div class="xneed" id="xNeedBar" hidden></div>
   <section class="xcard" aria-label="交叉取值">
-    <div class="xtop"><span class="xtitle">交叉取值</span><span class="xbar" id="xInst">--</span></div>
+    <div class="xtop"><span class="xtitle">交叉取值</span><span class="xbar" id="xInst">--</span><a class="xgo" id="xGo" href="cross.html">回取值總覽 ›</a></div>
     <div class="xnote" id="xNote" hidden></div>
     <div id="xGrid" hidden></div><table id="xHist" hidden></table>
     <div id="xWrap"><div id="xStick" hidden><div class="xsh"></div></div><iframe id="xFrame" title="交叉取值卡片" scrolling="no"></iframe></div>
@@ -188,7 +193,7 @@
   </details>
 </main>
 
-<script src="common.js?v=90"></script>
+<script src="common.js?v=91"></script>
 <script>
 const API = `${OKX}/market`;
 const BAR_MS = { "1m":6e4, "3m":18e4, "5m":3e5, "15m":9e5, "30m":18e5, "1H":36e5, "2H":72e5, "4H":144e5, "6H":216e5, "12H":432e5, "1D":864e5, "1W":6048e5 };
@@ -224,11 +229,14 @@ const store = {
 };
 
 let S = Object.assign({
-  inst: "BTC-USDT-SWAP", bar: "2H", source: "last", timeMode: "live", at: null, calc: "chart", xDraw: true,
+  inst: "BTC-USDT-SWAP", bar: "2H", source: "last", timeMode: "live", at: null, calc: "chart", xDraw: true, xLines: null,
   mas: structuredClone(DEFAULT_MAS),   // 要複製：直接引用的話，改 K 線會連預設一起改掉
 }, store.get("maTool", {}));
 // K 線與交易對：與即時行情頁共用
 S.mas = normMas(store.get("maLines", S.mas));
+// 圖上的線分開開關（舊版只有一個總開關：關著的話全部先關）
+const XL = [["pt", "取值點"], ["live", "進行中的取值線"], ["ended", "已結束的取值線"], ["tpsl", "止盈止損線"], ["pre", "預告／預掛線"], ["A", "策略A"]];
+S.xLines = Object.assign(Object.fromEntries(XL.map(([k]) => [k, S.xDraw !== false])), S.xLines || {}); S.xDraw = true;
 let savedMas = null;   // 網址帶 ?ma= 時：網址的 K 線只用在這次，存檔時存回原本的（自己改了 K 線才改存新的）
 try { const sharedInst = localStorage.getItem("inst"); if (sharedInst) S.inst = sharedInst; } catch {}
 let data = null, timer = null, busy = false;
@@ -532,15 +540,15 @@ function drawChart() {
     ctx.stroke();
   });
   // 取值點：取值那根 K 棒、取值價格的位置畫圓點
-  const fresh = !isStale() && S.xDraw;   // 舊資料（還沒讀到新的交易對／週期）不畫取值點、取值虛線，免得畫到別的幣上；設定裡關掉也不畫
-  if (fresh && XC.get()?.bar === S.bar) allEvents().forEach(ev => {
+  const fresh = !isStale();   // 舊資料（還沒讀到新的交易對／週期）不畫取值點、取值虛線，免得畫到別的幣上；每一種線可以在「線 ▾」分開關
+  if (fresh && S.xLines.pt && XC.get()?.bar === S.bar) allEvents().forEach(ev => {
     const k = idxOf(candles, ev.ts);
     if (k < i0 || k >= i1) return;
     ctx.beginPath(); ctx.arc(x(k), y(ev.value), Math.max(3.5, Math.min(6, cw * 0.45)), 0, Math.PI * 2);
     ctx.fillStyle = colorOf(ev.b); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#0d1117"; ctx.stroke();
   });
   ctx.restore();
-  if (fresh) XC.drawLevels(ctx, y, min - pad, max + pad, L, W - R, { noTpSl: S.timeMode === "at" });   // 指定時間：不畫「現在」的止盈止損
+  if (fresh) XC.drawLevels(ctx, y, min - pad, max + pad, L, W - R, { ...S.xLines, noTpSl: S.timeMode === "at", preList: S.timeMode === "at" ? [] : xPre });   // 指定時間：不畫「現在」的止盈止損、預告
   // 最新價虛線與右側標籤
   const last = candles[len - 1], ly = y(last.c);
   if (!data.detached && last.c >= min - pad && last.c <= max + pad) {
@@ -745,7 +753,8 @@ function bindSeg(id, key) {
 }
 bindSeg("source", "source"); bindSeg("timeMode", "timeMode");
 $("calc").addEventListener("change", e => { S.calc = e.target.value; centerSel = true; syncUI(); save(); query(); });
-$("xDraw").addEventListener("click", () => { S.xDraw = !S.xDraw; syncUI(); save(); drawChart(); });   // 開關放在圖表下面，隨時切換
+$("xDraw").addEventListener("click", () => { const box = $("xLinesBox"); box.hidden = !box.hidden; $("xDraw").setAttribute("aria-expanded", !box.hidden); });   // 開關放在圖表下面，隨時切換
+$("xLinesBox").addEventListener("click", e => { const b = e.target.closest("[data-xl]"); if (!b) return; S.xLines[b.dataset.xl] = !S.xLines[b.dataset.xl]; syncUI(); save(); drawChart(); });
 
 $("at").addEventListener("change", e => { S.at = fromLocalInput(e.target.value); S.timeMode = "at"; centerSel = true; syncUI(); save(); query(); });
 
@@ -753,12 +762,13 @@ $("at").addEventListener("change", e => { S.at = fromLocalInput(e.target.value);
 function xNoteSync() {
   const n = $("xNote"), cb = crossBar(), t = [];
   if (S.bar !== cb) t.push(`⚠ 圖表是 ${BAR_NAME[S.bar] || S.bar}，下面卡片的取值是取值總覽的 ${BAR_NAME[cb] || cb}。週期不同，圖上只畫 ${BAR_NAME[cb] || cb} 的取值虛線、止盈止損虛線，不畫取值點。要改卡片的週期，請到取值總覽切換。`);
-  if (S.xDraw && S.source !== "last") t.push(`ℹ 這張是${SOURCE_NAME[S.source]}的圖；圖上的取值點、取值與止盈止損虛線是用最新價算的（取值規則固定用最新價），位置可能跟這張圖的 K 棒對不上。不想畫可按圖下方的「✓ 取值・止盈止損線」隱藏。`);
+  if (XL.some(([k]) => S.xLines[k]) && S.source !== "last") t.push(`ℹ 這張是${SOURCE_NAME[S.source]}的圖；圖上的取值點、取值與止盈止損虛線是用最新價算的（取值規則固定用最新價），位置可能跟這張圖的 K 棒對不上。不想畫可按圖下方的「線 ▾」關掉。`);
   n.hidden = !t.length; n.innerHTML = t.map(esc).join("<br>");
 }
 function syncUI() {
   xNoteSync();
-  $("calc").value = S.calc; $("xDraw").setAttribute("aria-pressed", S.xDraw); $("xDraw").textContent = S.xDraw ? "✓ 取值・止盈止損線" : "取值・止盈止損線（已隱藏）";
+  $("calc").value = S.calc; const nOn = XL.filter(([k]) => S.xLines[k]).length; $("xDraw").textContent = `線 ${nOn}/${XL.length} ▾`;
+  $("xLinesBox").innerHTML = XL.map(([k, t]) => `<button type="button" data-xl="${k}" aria-pressed="${!!S.xLines[k]}">${t}</button>`).join("");
   renderBars && renderBars();
   document.querySelectorAll("#source button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.source));
   document.querySelectorAll("#timeMode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.timeMode));
@@ -831,7 +841,7 @@ document.addEventListener("change", e => {
   else selPrev.set(el, v);
 }, true);
 addEventListener("beforeunload", e => { try { if ($("xFrame").contentWindow.xEditChanged?.()) { e.preventDefault(); e.returnValue = ""; } } catch {} });
-function syncXFrame() { const f = $("xFrame"); if (f.dataset.inst === S.inst) return; f.dataset.inst = S.inst; f.src = `cross.html?embed=${encodeURIComponent(S.inst)}`; }
+function syncXFrame() { $("xGo").href = `cross.html?inst=${encodeURIComponent(S.inst)}&bar=${encodeURIComponent(crossBar())}`; const f = $("xFrame"); if (f.dataset.inst === S.inst) return; f.dataset.inst = S.inst; f.src = `cross.html?embed=${encodeURIComponent(S.inst)}`; }
 window.addEventListener("storage", e => {
   if (["plans", "planDefault", "orders", "planSnap", "showA"].includes(e.key)) return xSyncSoon();   // 止盈止損設定、我的單標示改了：圖上的線跟著更新
   if (e.key !== "xBar") return;
@@ -842,12 +852,14 @@ window.addEventListener("storage", e => {
 });
 syncXFrame();
 // 下面卡片的狀態（止盈止損、已結束…）一變，圖就重讀一次，不用等 30 秒；同時把需處理的單提到圖下方
-let xSyncT = 0, lastCardSig = "";
+let xSyncT = 0, lastCardSig = "", xPre = [], xPreSig = "";
 function xSyncSoon() { clearTimeout(xSyncT); xSyncT = setTimeout(() => XC.refresh(), 600); }
 function xWatch() {
   let w; try { w = $("xFrame").contentWindow; } catch { return; }
   const cs = w?.xCardSig?.() || "";
   if (cs && cs !== lastCardSig) { lastCardSig = cs; if (cs !== XC.sig()) xSyncSoon(); }
+  const pv = w?.xPreview?.() || [], ps = JSON.stringify(pv);   // 預告（收盤前）：圖上畫預告／預掛線和預估止盈止損
+  if (ps !== xPreSig) { xPreSig = ps; xPre = pv; drawChart(); }
   const need = (w?.xNeedList?.() || []), bar = $("xNeedBar");
   const html = need.map(n => `<button type="button" data-needb="${n.b}">${esc(n.text.replace(/^⚠ /, `⚠ MA${n.b} `))}<em>在下面卡片 ›</em></button>`).join("");
   bar.hidden = !need.length; if (bar.innerHTML !== html) bar.innerHTML = html;
