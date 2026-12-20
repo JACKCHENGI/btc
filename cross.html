@@ -92,7 +92,7 @@
   /* 每條線：取值、方向、狀態、止盈止損 */
   .pl { display:grid; grid-template-columns: auto auto minmax(0, 1fr); gap:4px 10px; align-items:center; font-size:13px; padding:6px 0; }
   .pl + .pl { border-top:1px dashed var(--line); }
-  .pl.ended > .mtag, .pl.ended > .m, .pbox.ended > h3 .mtag, .pbox.ended .oinfo { opacity:.45; filter:saturate(.5); }   /* 已結束的單：MA 標籤、掛單資訊（掛單價、止盈止損、數量、價差）一起變暗 */
+  .pl.ended > .mtag, .pl.ended > .m, .pbox.ended > h3 .mtag, .pbox.ended .oinfo:not(.est) { opacity:.45; filter:saturate(.5); }   /* 已結束的單：MA 標籤、掛單資訊（掛單價、止盈止損、數量、價差）一起變暗 */
   .pl.ended .s .dir, .pl.ended .s .st, .pbox.ended > h3 .dir, .pbox.ended > h3 .st { opacity:.45; filter:saturate(.5); }   /* 已結束的線：右上角「做空」「已止損」等標籤淡化（「等待新單」維持） */
   .mtag.atag { background:#f0b429; }
   .mtag { font-size:12px; font-weight:700; color:#0d1117; border-radius:6px; padding:2px 8px; min-width:52px; text-align:center; }
@@ -228,7 +228,8 @@
   .ordbar button.on { background:var(--accent); color:#0d1117; font-weight:700; }
   .ordbar .warnc { color:var(--warn); font-weight:700; }
   /* 精簡模式：收合的卡片只藏「📋 掛單資訊」，其他（交叉時間、標示掛單、我的單、預告）照樣顯示；點開卡片看得到完整資訊 */
-  body.compact .pl > .oinfo:not(.est) { display:none; }   /* 精簡：藏 📋 掛單資訊；預告的「⏳ 預估掛單」照樣顯示（預告時要掛單需要看數字） */
+  body.compact .pl > .oinfo { display:none; }
+  summary .oinfo.est { display:none; }   /* 收合：預告只留一行（不佔高度）；展開才顯示亮起來的預估掛單 */   /* 精簡：藏 📋 掛單資訊；預告的「⏳ 預估掛單」照樣顯示（預告時要掛單需要看數字） */
   .jump .cmp { flex:none; font-size:12px; padding:5px 10px; border-radius:999px; border:1px solid var(--line); background:none; color:var(--muted); cursor:pointer; white-space:nowrap; }
   .jump .cmp[aria-pressed="true"] { border-color:var(--warn); color:var(--warn); background:color-mix(in srgb, var(--warn) 12%, transparent); font-weight:700; }
   textarea { width:100%; min-height:60px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 10px; color:var(--fg); font:inherit; font-size:13px; resize:vertical; }
@@ -760,10 +761,11 @@ function render() {
       const when = R.result ? `${R.result.type === "tp" ? "止盈" : "止損"}於 ${tw(R.result.ts)}${R.result.fine ? "（依小週期 K 棒判斷先後）" : R.result.same ? "（同一根 K 棒裡分不出先後，保守算止損）" : ""}`
                  : R.entryAt ? `${tw(R.entryAt.ts)}${R.entryAt.inN ? "（交叉當根）" : ""} 進場，持倉中（追蹤到止盈或止損為止）` : R.voidAt ? `${tw(R.voidAt)} K 線越過 MA90，作廢` : R.status === "expired" ? "還沒碰到取值價就出現新取值，未進場" : "還沒碰到取值價";
       const ended = !(["wait", "profit", "loss"].includes(R.status) && !isDone(id, R));   // 跟收合時的判斷一樣
-      return `<div class="box pbox${ended ? " ended" : ""}" style="border-left-color:${esc(colorOf(p.b))}">
+      // 預告（下一單）獨立一塊放在這條線上方：不跟已結束的那單混在一起、也不會跟著變暗
+      const pvBox = pre ? `<div class="box pbox pvbox" style="border-left-color:${esc(colorOf(p.b))}"><h3><span style="display:flex;gap:6px;align-items:center">${mtag(p)}<span class="badge pre">⏳ 預告・下一單</span></span></h3><div class="ppre">${pre}</div></div>` : "";
+      return `${pvBox}<div class="box pbox${ended ? " ended" : ""}" style="border-left-color:${esc(colorOf(p.b))}">
         <h3><span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${mtag(p)}${dir(R)}${ended ? "" : riskChip(R)}</span><span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">${statusChip(id, R)}${isDone(id, R) ? (() => { const os = orderState(id, p); return os?.live || os?.need ? "" : NEXT; })() : ""}</span></h3>
         ${(() => { const os = orderState(id, p), t = ordBar(id, p, os) + lateNote(R, os, ended) + todoBtn(id, p, os); return t ? `<div class="pord">${t}</div>` : ""; })()}
-        ${pre ? `<div class="ppre">${pre}</div>` : ""}
         ${oinfo(id, R, R.plan || planFor(id, bar, p.b), d, false, crossTxt(R))}
         <div class="pbar${R.long ? "" : " short"}"><i style="left:${pos}%"></i><span style="left:${Math.max(12, Math.min(88, pos))}%">現價 ${fmt(r.price, d)}</span></div>
         <div class="stat">${when}</div>
