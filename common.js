@@ -900,7 +900,11 @@ const FWD = (() => {
       <table class="fwd-t"><tr><th></th><th>單數</th><th>賺</th><th>打平要</th><th>每單</th></tr>
         ${row("全部", stat(log))}${row("一般訊號", stat(log.filter(x => !x.high)))}${row("⚠ 高風險", stat(log.filter(x => x.high)))}
         ${[...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([g, xs]) => row(esc(g), stat(xs))).join("")}</table>
-      <div class="pp-note">回測（8 個合約 3 年，滑價 0.03%＋穿價 0.05%）：略過高風險後每單約 +0.19%；高風險訊號照做的話明顯較差。這裡的「高風險」那一列就是用來檢驗這件事。</div>
+      <div class="pp-note">${(() => {   // 比對基準直接從內建成績單算（成績單更新時跟著變，不會過時）
+        const k = `${PLAN_DEFAULT.tp}/${PLAN_DEFAULT.sl}`, rs = typeof SCORE === "undefined" ? [] : Object.entries(SCORE.data).filter(([, v]) => v.c[k]).map(([id, v]) => [id.split("|")[0], v.c[k]]);
+        const n = rs.reduce((a, [, r]) => a + r[0], 0); if (!n) return "";
+        const m = rs.reduce((a, [, r]) => a + r[0] * r[1], 0) / n, coins = new Set(rs.map(([id]) => id)).size;
+        return `回測基準（內建成績單：${coins} 個合約、${SCORE.since} 年起到 ${SCORE.updated}，預設 ＋${PLAN_DEFAULT.tp}%／－${PLAN_DEFAULT.sl}%、滑價 0.03%＋穿價 0.05%）：略過高風險後共 ${n} 單，平均每單約 ${m >= 0 ? "+" : ""}${m.toFixed(2)}%。`; })()}高風險訊號照做的話明顯較差，這裡的「高風險」那一列就是用來檢驗這件事。</div>
       <h3>實際成交</h3>
       <div class="pp-note">回測假設價格碰到取值價就成交（再加穿價 0.05%）。實際掛單要排隊，有沒有成交只有你在交易所看得到，所以要靠你確認：
         <br>・沒有「📌 我已掛這一單」標示的單：自動記為<b>沒下單</b>（不算進成交比例）。
