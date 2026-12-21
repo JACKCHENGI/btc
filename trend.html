@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="交叉取值">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>趨勢模式</title>
+<link rel="stylesheet" href="common.css?v=53">
+<style>
+  /* 趨勢模式：研究策略 C1（多週期時間序列動量只做多＋資金費率濾網），每天依日線收盤給各幣建議部位；只顯示，不下單 */
+  header { align-items:center; }
+  header a.golink { font-size:14px; font-weight:700; white-space:nowrap; color:#0d1117; background:var(--accent); border-radius:999px; padding:6px 14px; text-decoration:none; flex:none; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
+  .box h2 { font-size:15px; margin:0; display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .box h2 small { font-weight:400; color:var(--muted); font-size:12px; }
+  .hint { font-size:12px; color:var(--muted); line-height:1.6; }
+  .warn { color:var(--warn); }
+  .cap { display:flex; align-items:center; gap:8px; font-size:14px; }
+  .cap input { width:110px; font:inherit; font-size:16px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); color:var(--fg); }
+  .sum { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  .sum div { background:var(--panel2); border-radius:10px; padding:8px 10px; }
+  .sum small { display:block; font-size:11px; color:var(--muted); }
+  .sum b { font:700 17px var(--mono); font-variant-numeric:tabular-nums; }
+  .coins { display:flex; flex-direction:column; gap:8px; }
+  .tc { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; align-items:center; background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .tc.off { opacity:.55; }
+  .tc .nm { font-weight:800; font-size:15px; min-width:48px; }
+  .tc .tr { display:flex; flex-wrap:wrap; gap:4px; font-size:12px; grid-column:1; }
+  .tc .tr span { border-radius:6px; padding:1px 6px; background:var(--panel); color:var(--muted); white-space:nowrap; }
+  .tc .tr span.up { color:var(--up); } .tc .tr span.down { color:var(--down); }
+  .tc .pos { grid-column:2; grid-row:1 / span 2; text-align:right; font:700 16px var(--mono); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .tc .pos small { display:block; font:400 11px inherit; color:var(--muted); font-family:inherit; }
+  .tc .sig { grid-column:1; font-size:12px; color:var(--muted); }
+  .tc .chg { grid-column:2; text-align:right; font-size:12px; font-weight:700; white-space:nowrap; }
+  .chg.add { color:var(--up); } .chg.cut { color:var(--warn); } .chg.out { color:var(--down); } .chg.same { color:var(--muted); font-weight:400; }
+  .fund { font-size:11px; color:var(--warn); border:1px solid var(--warn); border-radius:999px; padding:0 6px; margin-left:4px; white-space:nowrap; }
+  details summary { cursor:pointer; font-weight:700; font-size:14px; }
+  details .hint { margin-top:6px; }
+  table.bt { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+  table.bt td, table.bt th { padding:4px 3px; border-bottom:1px solid var(--line); text-align:right; }
+  table.bt td:first-child, table.bt th:first-child { text-align:left; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>📈 趨勢模式</h1>
+    <a class="golink" href="cross.html">取值總覽 ›</a>
+  </header>
+
+  <section class="box">
+    <div class="hint">每天台灣時間 <b>早上 8:00</b>（日線收盤）後更新一次：照研究的趨勢策略，算出每個幣今天建議持有多少<b>做多</b>部位。只顯示建議，網頁不會下單。</div>
+    <label class="cap">本金<input id="cap" inputmode="decimal" value="1000"> USDT</label>
+    <div class="sum" id="sum"></div>
+    <div class="hint" id="status">讀取中…</div>
+  </section>
+
+  <section class="box">
+    <h2>今天的建議部位 <small id="asof"></small></h2>
+    <div class="coins" id="coins"></div>
+    <div class="hint">「跟昨天比」的變動很小（本金 2% 以內）可以不調，省手續費；研究裡每天或每週調整的結果差不多。</div>
+  </section>
+
+  <details class="box">
+    <summary>📖 規則（研究策略 C1）</summary>
+    <div class="hint">
+      ・每個幣看過去 <b>1 個月、3 個月、12 個月</b>漲跌：三個都漲＝全部做多；兩漲一跌＝做 1/3；其他＝空手（只做多）。<br>
+      ・部位依波動調整：波動大的幣放小（過去 63 天日波動），整體總部位上限本金 2 倍。<br>
+      ・資金費率濾網：最近 7 天的資金費率高於這個幣過去一年的前 10%（做多太擁擠），那個幣部位減半。門檻是研究資料算好內建的（2026-12-21），每季更新。<br>
+      ・14 個幣固定：BTC ETH SOL XRP BNB LTC DOGE ADA LINK AVAX TRX BCH UNI ZEC。
+    </div>
+  </details>
+
+  <details class="box">
+    <summary>📊 研究結果與限制</summary>
+    <div class="hint">2024-01 ～ 2026-11（事先登記、只檢驗一次；扣手續費、滑價、資金費率）：</div>
+    <table class="bt"><tr><th></th><th>年化</th><th>Sharpe</th><th>最大回撤</th></tr>
+      <tr><td>趨勢策略 C1</td><td>+31%</td><td>1.07</td><td>27.5%</td></tr>
+      <tr><td>14 幣等權持有</td><td>+28%</td><td>0.46</td><td>56%</td></tr>
+      <tr><td>跟取值總覽系統各半</td><td>+29%</td><td>1.65</td><td>18%</td></tr></table>
+    <table class="bt"><tr><th>每年</th><th>2022</th><th>2023</th><th>2024</th><th>2025</th><th>2026</th></tr>
+      <tr><td>C1</td><td>−11%</td><td>+25%</td><td>+87%</td><td>+17%</td><td>0%</td></tr>
+      <tr><td>14 幣持有</td><td>−67%</td><td>+113%</td><td>+100%</td><td>−4%</td><td>−32%</td></tr></table>
+    <div class="hint warn">⚠ 賺的年份集中在大趨勢（2024），盤整年小賺或持平；主要價值是空頭少虧。保留期只有約 3 年、14 個幣是事後挑的，結果可能偏樂觀。<b>過去的表現不代表未來。</b></div>
+  </details>
+
+  <section class="box">
+    <h2>📒 前瞻紀錄 <small id="logInfo"></small></h2>
+    <div class="hint">每天打開這頁時，記下當天的建議部位（存在這支手機）。累積幾個月真實結果後，再決定要不要實際投入。</div>
+  </section>
+</main>
+<script src="common.js?v=92"></script>
+<script>
+const TCOINS = ["BTC", "ETH", "SOL", "XRP", "BNB", "LTC", "DOGE", "ADA", "LINK", "AVAX", "TRX", "BCH", "UNI", "ZEC"];
+// 資金費率門檻：每個幣「每日資金費率合計的 7 日平均」過去 365 天的第 90 百分位（萬分之），2026-12-21 用研究資料算好
+const FTH = { BTC: 2.076, ETH: 1.646, SOL: 1.702, XRP: 1.701, BNB: 1.668, LTC: 2.005, DOGE: 2.082, ADA: 2.097, LINK: 2.193, AVAX: 1.649, TRX: 1.046, BCH: 1.678, UNI: 2.35, ZEC: 2.374 };
+const DAYMS = 864e5, LOGK = "trendLog";
+const capOf = () => Math.max(0, parseFloat($("cap").value) || 0);
+$("cap").value = lsJSON("trendCap", 1000);
+$("cap").addEventListener("input", () => { lsSet("trendCap", capOf()); render(); });
+
+async function loadCoin(c) {
+  const id = `${c}-USDT-SWAP`;
+  const a = await getJSON(`${OKX}/market/candles?instId=${id}&bar=1Dutc&limit=300`);
+  let rows = a, after = +a.at(-1)[0];
+  for (let k = 0; k < 2; k++) { await sleep(150); const b = await getJSON(`${OKX}/market/history-candles?instId=${id}&bar=1Dutc&limit=100&after=${after}`); if (!b.length) break; rows = rows.concat(b); after = +b.at(-1)[0]; }
+  const closed = rows.filter(r => r[8] === "1").map(r => ({ ts: +r[0], c: +r[4] })).sort((x, y) => x.ts - y.ts);
+  await sleep(150);
+  const f = await getJSON(`${OKX}/public/funding-rate-history?instId=${id}&limit=30`).catch(() => []);
+  return { c, closed, fund: f.map(x => ({ t: +x.fundingTime, r: +(x.realizedRate || x.fundingRate) })) };
+}
+// 用第 i 根（已收盤）日線算：訊號、波動、資金費率是否過熱
+function sig(d, i) {
+  const C = d.closed; if (i < 252) return null;
+  const r = L => C[i].c / C[i - L].c - 1, up = [r(21), r(63), r(252)].map(x => x > 0);
+  const s0 = up.reduce((a, x) => a + (x ? 1 : -1), 0) / 3, s = s0 < 0 ? 0 : s0;
+  const rs = []; for (let j = i - 62; j <= i; j++) rs.push(C[j].c / C[j - 1].c - 1);
+  const m = rs.reduce((a, x) => a + x, 0) / rs.length, sd = Math.sqrt(rs.reduce((a, x) => a + (x - m) ** 2, 0) / (rs.length - 1)) * Math.sqrt(365);
+  const end = C[i].ts + DAYMS, fs = d.fund.filter(x => x.t <= end && x.t > end - 7 * DAYMS);
+  const f7 = fs.length >= 18 ? fs.reduce((a, x) => a + x.r, 0) / 7 * 1e4 : null, hot = f7 != null && f7 > FTH[d.c];
+  return { up, s, sd, f7, hot, ts: C[i].ts };
+}
+function weights(data, back) {   // back=0：今天；1：昨天
+  const xs = data.map(d => ({ c: d.c, x: sig(d, d.closed.length - 1 - back) })).filter(o => o.x);
+  const N = xs.length, w = {};
+  for (const { c, x } of xs) { let v = x.s * (0.25 / Math.sqrt(N)) / x.sd; if (x.hot && v > 0) v /= 2; w[c] = v; }
+  const g = Object.values(w).reduce((a, v) => a + Math.abs(v), 0);
+  if (g > 2) for (const c in w) w[c] *= 2 / g;
+  return { w, sig: Object.fromEntries(xs.map(o => [o.c, o.x])), ts: xs[0]?.x.ts };
+}
+let DATA = null, T0 = null, T1 = null;
+function render() {
+  if (!T0) return;
+  const cap = capOf(), d = new Date(T0.ts + DAYMS), tw = new Date(d.getTime() + 8 * 3600e3);
+  $("asof").textContent = `依 ${tw.getUTCMonth() + 1}/${tw.getUTCDate()} 08:00 收盤`;
+  const tot = Object.values(T0.w).reduce((a, v) => a + v, 0), nOn = Object.values(T0.w).filter(v => v > 0).length;
+  $("sum").innerHTML = `<div><small>做多的幣</small><b>${nOn}／${TCOINS.length}</b></div><div><small>總部位</small><b>${fmt(tot * cap, 0)} U</b></div><div><small>相當於本金</small><b>${(tot * 100).toFixed(0)}%</b></div>`;
+  const order = TCOINS.slice().sort((a, b) => (T0.w[b] || 0) - (T0.w[a] || 0));
+  $("coins").innerHTML = order.map(c => {
+    const x = T0.sig[c]; if (!x) return `<div class="tc off"><span class="nm">${c}</span><span class="sig">資料不足（上市未滿一年）</span><span></span></div>`;
+    const w = T0.w[c] || 0, w1 = T1?.w[c] ?? 0, dU = (w - w1) * cap;
+    const lab = ["1 個月", "3 個月", "12 個月"].map((t, k) => `<span class="${x.up[k] ? "up" : "down"}">${t} ${x.up[k] ? "漲" : "跌"}</span>`).join("");
+    const sg = x.s === 1 ? "三個都漲：全部做多" : x.s > 0 ? "兩漲一跌：做 1/3" : "跌的比較多：空手";
+    const chg = Math.abs(dU) < Math.max(1, cap * 0.02) ? `<span class="chg same">${w1 || w ? "不變" : ""}</span>`
+      : w1 <= 0 && w > 0 ? `<span class="chg add">新開 ＋${fmt(dU, 0)} U</span>` : w <= 0 ? `<span class="chg out">全部平倉</span>`
+      : dU > 0 ? `<span class="chg add">加 ${fmt(dU, 0)} U</span>` : `<span class="chg cut">減 ${fmt(-dU, 0)} U</span>`;
+    return `<div class="tc${w > 0 ? "" : " off"}"><span class="nm">${c}</span>
+      <span class="pos">${w > 0 ? `做多 ${fmt(w * cap, 0)} U` : "空手"}<small>${w > 0 ? `本金 ${(w * 100).toFixed(1)}%` : ""}</small></span><span class="tr">${lab}</span>
+      <span class="sig">${sg}${x.hot ? '<span class="fund">資金費率過熱・減半</span>' : ""}</span>${chg}</div>`;
+  }).join("");
+  const log = lsJSON(LOGK, {}); $("logInfo").textContent = `已記錄 ${Object.keys(log).length} 天`;
+}
+async function load() {
+  $("status").textContent = "讀取 14 個幣的日線與資金費率…";
+  try {
+    const out = [];
+    for (const c of TCOINS) { out.push(await loadCoin(c)); $("status").textContent = `讀取中… ${out.length}／${TCOINS.length}`; }
+    DATA = out; T0 = weights(DATA, 0); T1 = weights(DATA, 1);
+    const log = lsJSON(LOGK, {}); if (T0.ts && !log[T0.ts]) { log[T0.ts] = T0.w; lsSet(LOGK, log); }   // 前瞻紀錄：每天記一次
+    $("status").textContent = `更新：${new Date().toLocaleTimeString("zh-TW", { hour12: false })}・下次更新：明天早上 8:00 後`;
+    render();
+  } catch (e) { $("status").textContent = `讀取失敗：${e instanceof TypeError ? "無法連線 OKX" : e.message}，稍後重新整理再試。`; }
+}
+load();
+</script>
+</body>
+</html>
