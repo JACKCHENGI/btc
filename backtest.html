@@ -176,6 +176,7 @@
       <label id="linesBox">K 線<span class="seg" id="lines">
         <button class="chip" data-b="15" aria-pressed="true">MA15</button><button class="chip" data-b="30" aria-pressed="true">MA30</button></span></label>
     </div>
+    <div class="hint warn" id="barHint" hidden></div>
     <div class="seg" id="presets"></div>
     <div class="pedit" id="presetEdit" hidden>
       <label>快捷按鈕（用逗號分隔）<input id="presetIn" data-skip placeholder="7d, 1m, 3m, 6m, 1y, 3y"></label>
@@ -288,6 +289,7 @@
     <div class="row"><label>幣種<select id="anaInst"></select></label>
       <label>週期<select id="anaBar"><option value="30m">30 分</option><option value="1H">1 小時</option><option value="2H">2 小時</option>
         <option value="4H">4 小時</option><option value="6H">6 小時</option><option value="12H">12 小時</option><option value="1D">日線</option></select></label>
+      <div class="hint warn" id="anaBarHint" style="flex-basis:100%" hidden></div>
       <label style="flex-basis:100%">模式<select id="anaMode"><option value="fine">精確（建議）</option><option value="fast">快速（只看大概，數字偏保守）</option></select></label></div>
     <div class="run"><button id="anaGo">▶ 開始健康檢查（約 2～3 分鐘）</button><button class="sec" id="anaStop" hidden>停止</button></div>
     <div id="anaProgBox" hidden><div class="prog"><i id="anaProg"></i></div><div class="hint" id="anaProgText"></div></div>
@@ -321,7 +323,7 @@
   </details>
   </div>
 </main>
-<script src="common.js?v=93"></script>
+<script src="common.js?v=96"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -331,6 +333,8 @@ const cfg = Object.assign({ coins: null, bar: PLAN_BARS.includes(crossBar()) ? c
 if (!cfg.strat) cfg.strat = "ma";
 if (!PLAN_BARS.includes(cfg.bar)) cfg.bar = PLAN_BARS.includes(crossBar()) ? crossBar() : "2H";   // 週期跟取值總覽一樣（30 分～日線）；舊的 15 分改回取值總覽的週期
 if (!["same", "plan"].includes(cfg.uSrc)) cfg.uSrc = "same";
+{ const ok = r => Array.isArray(r) && r.length === 2 && r.every(x => typeof x === "number" && x >= 0.1 && x <= 20) && r[1] > r[0];   // 找止盈止損的自訂範圍：存壞了（空白、不是數字）就回到預設
+  if (cfg.scanRng != null && !(ok(cfg.scanRng.tp) && ok(cfg.scanRng.sl))) delete cfg.scanRng; }
 // 進場手續費：均線取值是掛單（預設 0.02%）、策略 A 是市價單（預設吃單 0.05%），各記一個，切換策略不用自己改
 const feeInK = strat => strat === "A" ? "feeInA" : "feeIn";
 if (!["both", "long", "short", "trend"].includes(cfg.side)) cfg.side = "both";
@@ -341,6 +345,10 @@ if (cfg.riskV !== 2) { cfg.risk = "skip"; cfg.riskV = 2; }        // 改預設�
 const SIDE_TXT = { both: "", long: "・只做多", short: "・只做空", trend: "・空單只在日線向下" };
 const riskTxt = (r, strat) => r === "skip" && strat !== "A" ? "・略過高風險" : "";
 const isA = () => cfg.strat === "A";
+// 選的週期不是 2 小時：提醒內建成績單、交叉取值都只用 2 小時
+const BAR_ONLY = "內建成績單和交叉取值都只用 2 小時；其他週期只供參考";
+const barHintSet = (id, bar) => { const el = $(id); if (!el) return; el.hidden = bar === "2H"; el.textContent = bar === "2H" ? "" : BAR_ONLY; };
+const barName = b => (typeof BAR_NAME !== "undefined" && BAR_NAME[b]) || b;
 const lineLab = b => b === "A" ? "策略A" : `MA${b}`;
 const saveCfg = () => lsSet(CFG_KEY, cfg);
 if (cfg.winAct === "sub") cfg.winAct = "reset";   // 已取消「單位 －」
@@ -467,6 +475,7 @@ function renderForm() {
     return `<button class="chip" data-m="${esc(sp)}" aria-pressed="${f === cfg.from && t === cfg.to}">${esc(presetLabel(sp))}</button>`; }).join("")
     + `<button class="chip" data-pedit aria-pressed="${!$("presetEdit").hidden}">✎ 自訂</button>`;
   for (const k of ["strat", "side", "risk", "bar", "from", "to", "planMode", "cTp", "cSl", "mode", "pnlMode", "cap", "unit", "uSrc", "lev", "feeIn", "feeTp", "feeSl", "slip", "pen", "lossAct", "lossN", "winAct", "winN", "lossMax", "winMax", "roundMode", "stopLoss"]) { const v = cfg[k === "feeIn" ? feeInK(cfg.strat) : k]; if ($(k).value !== v) $(k).value = v; }
+  barHintSet("barHint", cfg.bar);
   $("feeInLab").textContent = isA() ? "進場手續費 %（策略 A 市價）" : "進場手續費 %";
   $("riskHint").textContent = `逆勢太強只看 ${RISK_COINS.strong.join("、")}；日線逆向只提示、不略過。略過的訊號跟取值總覽一樣照常追蹤（會佔住這條線），只是不下單、不算盈虧。`;
   $("riskHint").hidden = isA() || cfg.risk !== "skip";
@@ -806,7 +815,7 @@ function showResult() {
     <div class="tiles">
       <div class="tile"><small>總盈虧（${R.n} 筆）</small><b class="${cls(R.pnl)}">${money(R.pnl, true)}</b><em><span class="up">賺 ${R.wins} 筆 ${money(R.winSum, true)}</span><br><span class="down">虧 ${R.n - R.wins} 筆 ${money(R.lossSum, true)}</span></em></div>
       <div class="tile"><small>期末資金</small><b>${money(R.end)}</b><em>起始 ${money(R.cap0)}<br>報酬率 ${money(R.pnl / R.cap0 * 100, true)}%</em></div>
-      <div class="tile"><small>賺的比例</small><b>${rate.toFixed(1)}%</b><em>${R.n} 筆中賺 ${R.wins} 筆</em></div>
+      <div class="tile"><small>止盈比例</small><b>${rate.toFixed(1)}%</b><em>${R.n} 筆中賺 ${R.wins} 筆</em></div>
       <div class="tile"><small>最大回撤</small><b class="down">${money(-R.maxDD)}</b><em>${R.maxDDpct.toFixed(1)}%</em></div>
       <div class="tile"><small>最長連賺</small><b class="up">${R.maxWin} 次</b><em>${R.maxWinAt ? `${esc(coin(R.maxWinAt.inst))} ${lineLab(R.maxWinAt.b)}` : "單一條線"}</em></div>
       <div class="tile"><small>最長連虧</small><b class="down">${R.maxLoss} 次</b><em>${R.maxLossAt ? `${esc(coin(R.maxLossAt.inst))} ${lineLab(R.maxLossAt.b)}` : "單一條線"}</em></div>
@@ -819,7 +828,7 @@ function showResult() {
   </section>
   ${findTip}
   <section class="box"><h2>各幣種、各條線</h2><div class="tscroll"><table>
-    <tr><th>交易對</th><th>線</th><th class="n">止盈／止損</th><th class="n">賺</th><th class="n">虧</th><th class="n">賺的比例</th><th class="n">盈虧（U）</th><th class="n">最長連賺</th><th class="n">最長連虧</th><th class="n">${cfg.pnlMode === "margin" ? "最大保證金（U）" : "最大進場（U）"}</th></tr>
+    <tr><th>交易對</th><th>線</th><th class="n">止盈／止損</th><th class="n">賺</th><th class="n">虧</th><th class="n">止盈比例</th><th class="n">盈虧（U）</th><th class="n">最長連賺</th><th class="n">最長連虧</th><th class="n">${cfg.pnlMode === "margin" ? "最大保證金（U）" : "最大進場（U）"}</th></tr>
     ${R.lines.sort((a, b) => b.pnl - a.pnl).map(l => `<tr><td>${esc(coin(l.inst))}${l.noCash ? `<br><small class="down">資金不足 ${l.noCash} 筆</small>` : ""}</td><td>${lineLab(l.b)}</td>
       <td class="n">${esc(planTxtOf(l.inst, l.b))}</td><td class="n up">${l.w}</td><td class="n down">${l.n - l.w}</td>
       <td class="n">${l.n ? `${(l.w / l.n * 100).toFixed(0)}%` : "-"}</td><td class="n ${cls(l.pnl)}">${money(l.pnl, true)}</td><td class="n up">${l.maxW}</td><td class="n down">${l.maxL}</td><td class="n">${money(l.maxU)}</td></tr>`).join("")
@@ -847,12 +856,12 @@ const uNum = v => (v > 0 ? "+" : "") + +v.toFixed(2);
 const ROUND_TXT = { all: "全賺", back: "回本", cut: "認賠" };   // 顯示成「一輪全賺／一輪回本／一輪認賠」
 // 這次回測每個取值的去向（期間內）：略過的高風險／不做的方向、未進場、作廢、持倉中略過
 function roundCounts(runs) {
-  const c = { risk: 0, side: 0, expired: 0, void: 0, skipped: 0, all: 0 };
+  const c = { risk: 0, side: 0, expired: 0, void: 0, vMa: 0, vSl: 0, skipped: 0, all: 0 };
   for (const run of runs) for (const r of run.rounds) {
     c.all++;
     if (r.status === "skipped") c.skipped++;
     else if (r.excl) c[r.excl]++;
-    else if (r.status === "expired" || r.status === "void") c[r.status]++;
+    else if (r.status === "expired" || r.status === "void") { c[r.status]++; if (r.status === "void") r.cancelSL ? c.vSl++ : c.vMa++; }
   }
   return c;
 }
@@ -865,7 +874,7 @@ const costTxt = () => last.strat === "A" ? `進場（市價）${+cfg.feeInA}%＋
 // 結果上方（每個分頁都看得到）的補充說明：略過／未進場／作廢筆數、資金不足、爆倉、每單金額、爆倉警告
 function headInfo(R) {
   const c = roundCounts(last.runs), out = [], A = last.strat === "A";
-  out.push({ t: `期間內 ${c.all} 個${A ? "訊號" : "取值"}：${[!A && last.risk === "skip" && `略過高風險 ${c.risk} 筆`, last.side !== "both" && `不做的方向 ${c.side} 筆`, !A && `未進場 ${c.expired}`, !A && `作廢 ${c.void}`, `持倉中略過 ${c.skipped}`].filter(Boolean).join("・")}${c.risk + c.side ? "（略過的照取值總覽一樣追蹤、佔住這條線，只是不下單、不算盈虧）" : ""}` });
+  out.push({ t: `期間內 ${c.all} 個${A ? "訊號" : "取值"}：${[!A && last.risk === "skip" && `略過高風險 ${c.risk} 筆`, last.side !== "both" && `不做的方向 ${c.side} 筆`, !A && `未進場 ${c.expired}`, !A && `作廢 ${c.void}${c.void ? `（越過 MA90 ${c.vMa}・先到止損價 ${c.vSl}）` : ""}`, `持倉中略過 ${c.skipped}`].filter(Boolean).join("・")}${c.risk + c.side ? "（略過的照取值總覽一樣追蹤、佔住這條線，只是不下單、不算盈虧）" : ""}` });
   const ex = [R.noCash && `資金不足沒下單 ${R.noCash} 筆（已排除，不算盈虧）`, R.noCashOpen && `期末持倉中資金不足 ${R.noCashOpen} 筆`, R.liq && `爆倉 ${R.liq} 筆（整筆保證金算虧光）`].filter(Boolean);
   if (ex.length) out.push({ t: ex.join("・"), warn: true });
   if (cfg.pnlMode === "risk") out.push({ t: cfg.uSrc === "plan" ? "每單金額：照取值總覽各線的「每單 U」換算（開始回測當時的設定；止盈時賺每單 U）" : `每單金額：每條線都用 1 單位 ${+cfg.unit} U（止損時虧的金額）` });
@@ -958,10 +967,10 @@ function roundTabHtml(R, cls) {
 
 // ---- ④ 做多做空 ----
 function dirHtml(R, cls) {
-  const tile = (k, t) => { const D = R.dirs[k]; return `<div class="tile"><small>${t}（${D.n} 筆）</small><b class="${cls(D.pnl)}">${money(D.pnl, true)}</b><em>賺的比例 ${pct(D.w, D.n)}<br>賺 ${D.w}・虧 ${D.n - D.w}・最長連虧 ${D.maxL} 次</em></div>`; };
+  const tile = (k, t) => { const D = R.dirs[k]; return `<div class="tile"><small>${t}（${D.n} 筆）</small><b class="${cls(D.pnl)}">${money(D.pnl, true)}</b><em>止盈比例 ${pct(D.w, D.n)}<br>賺 ${D.w}・虧 ${D.n - D.w}・最長連虧 ${D.maxL} 次</em></div>`; };
   return `<section class="box"><h2>做多做空</h2>
     <div class="tiles t2">${tile("long", "做多")}${tile("short", "做空")}</div>
-    <div class="tscroll"><table><tr><th>線</th><th>方向</th><th class="n">筆數</th><th class="n">賺的比例</th><th class="n">盈虧（U）</th></tr>
+    <div class="tscroll"><table><tr><th>線</th><th>方向</th><th class="n">筆數</th><th class="n">止盈比例</th><th class="n">盈虧（U）</th></tr>
       ${R.dirLines.map(d => ["long", "short"].map((k, i) => `<tr${i ? ' class="sub"' : ""}><td>${i ? "" : esc(lineName(d.line))}</td><td class="${k === "long" ? "up" : "down"}">${k === "long" ? "做多" : "做空"}</td><td class="n">${d[k].n}</td><td class="n">${pct(d[k].w, d[k].n)}</td><td class="n ${cls(d[k].pnl)}">${money(d[k].pnl, true)}</td></tr>`).join("")).join("")}</table></div>
     <div class="hint">${last.strat === "A" ? "突破前 55 根最高點做多、跌破前 55 根最低點做空" : "黃金交叉做多、死亡交叉做空"}。最長連虧是同一條線、同一個方向連續虧的次數。</div></section>`;
 }
@@ -1011,9 +1020,10 @@ function cmpHtml(R, cls) {
 
 // ---- ⑥ 止盈止損掃描 ----
 const parseList = v => [...new Set(String(v).split(/[,，、\s]+/).map(parseFloat).filter(x => x > 0 && x < 100))].sort((a, b) => a - b).slice(0, 8);
-// 要試的比例：選範圍方案，系統排格子（每邊 5～6 格、總數不超過 36、間距 0.25／0.5／1、前密後疏、放進目前設定）
+// 要試的比例：選範圍方案，系統排格子（每邊大約 5～6 格、總數不超過 36、間距 0.25／0.5／1、前密後疏、放進目前設定）
 const SCAN_PRESET = { rec: ["🎯 建議", [2, 4], [1.5, 3.5]], narrow: ["🛡 偏窄", [1.5, 3], [1.5, 2.5]], wide: ["🚀 偏寬", [3, 6], [2, 4.5]], cur: ["📍 目前設定附近", null, null], custom: ["✏️ 自訂範圍", null, null] };
 const r2 = x => Math.round(x * 100) / 100;
+const SCAN_LO = 0.1, SCAN_HI = 20;   // 自訂範圍允許的數字
 function scanAxis(a, b, cur) {
   a = r2(Math.max(0.1, a)); b = r2(b); if (!(b > a)) return [];
   let pts = null;
@@ -1031,23 +1041,32 @@ function scanBuild(mode, curPlan) {
   if (mode === "cur") { if (!curPlan) return null; const lo = x => Math.max(1, Math.floor(x * 2) / 2), hi = x => Math.ceil(x * 2) / 2;   // 範圍兩端對齊到 0.5，排出來才是好抄的數字
     tr = [lo(curPlan.tp - 1), hi(curPlan.tp + 1)]; sr = [lo(curPlan.sl - 0.8), hi(curPlan.sl + 0.8)]; }
   if (mode === "custom") { const R = cfg.scanRng || {}; tr = R.tp || [2, 5]; sr = R.sl || [1.5, 4]; }
-  return { tp: scanAxis(tr[0], tr[1], curPlan?.tp), sl: scanAxis(sr[0], sr[1], curPlan?.sl), tr, sr };
+  // 目前的設定兩邊都在範圍內才放進去；只有一邊放得進去也看不到它排第幾，不要為了它把好抄的數字換掉
+  const fit = (r, v) => v != null && v >= r2(Math.max(0.1, r[0])) - 1e-9 && v <= r2(r[1]) + 1e-9, both = curPlan && fit(tr, curPlan.tp) && fit(sr, curPlan.sl);
+  return { tp: scanAxis(tr[0], tr[1], both ? curPlan.tp : null), sl: scanAxis(sr[0], sr[1], both ? curPlan.sl : null), tr, sr };
 }
+// 這次回測用的止盈止損（全部同一組百分比才有）；scanFor 記下格子是照哪一組排的，換了就重排
+const scanCurPlan = () => { const ps = usedPlans(); if (!ps.length || ps.some(p => (p.unit || "%") !== "%" || +p.tp !== +ps[0].tp || +p.sl !== +ps[0].sl)) return null; return { tp: +ps[0].tp, sl: +ps[0].sl, unit: "%" }; };
+const scanForKey = cp => cp ? `${cp.tp}/${cp.sl}` : "";
 function scanWarn(tps, sls, curPlan) {
   const w = [];
   if (tps.some(x => x < 1.5)) w.push("止盈低於 1.5%：手續費和滑價會吃掉大半，過去 5 年這幾組都偏差。");
-  if (sls.some(x => x < 1.5)) w.push("止損低於 1.5%：2H 的正常波動就容易碰到。");
+  if (sls.some(x => x < 1.5)) w.push(`止損低於 1.5%：${barName(last?.bar || cfg.bar)} K 棒的正常波動就容易碰到。`);
   if (tps.length * sls.length > 36) w.push(`共 ${tps.length * sls.length} 組：格子越多越容易挑到「剛好運氣好」的那格，也比較慢，建議 36 組以內。`);
   if (curPlan && !(tps.includes(curPlan.tp) && sls.includes(curPlan.sl))) w.push(`你目前的 ${curPlan.tp}%／${curPlan.sl}% 不在裡面，找完看不到它排第幾。`);
   return w;
 }
 function scanHtml(R, cls) {
+  const curPlan = scanCurPlan(), fk = scanForKey(curPlan);
   if (!cfg.scanMode && cfg.scanTp == null && cfg.scanSl == null) {   // 沒自己存過範圍：預設用「建議」範圍（存過的照舊，不蓋掉）
-    const ps = usedPlans(), cp = ps.length && ps.every(p => (p.unit || "%") === "%" && +p.tp === +ps[0].tp && +p.sl === +ps[0].sl) ? { tp: +ps[0].tp, sl: +ps[0].sl } : null;
-    const g = scanBuild("rec", cp); cfg.scanMode = "rec"; cfg.scanTp = g.tp.join(","); cfg.scanSl = g.sl.join(","); }
+    const g = scanBuild("rec", curPlan); cfg.scanMode = "rec"; cfg.scanTp = g.tp.join(","); cfg.scanSl = g.sl.join(","); cfg.scanFor = fk; saveCfg(); }
+  else if (SCAN_PRESET[cfg.scanMode] && cfg.scanFor !== fk) {   // 選的是範圍方案，但這次回測的止盈止損換了：照同一個方案重排（手動改過的不動）
+    const g = scanBuild(cfg.scanMode, curPlan);
+    if (g && g.tp.length && g.sl.length) { cfg.scanTp = g.tp.join(","); cfg.scanSl = g.sl.join(","); } else cfg.scanMode = "manual";   // 「目前設定附近」但這次不是同一組：格子留著，當成手動
+    cfg.scanFor = fk; saveCfg(); }
   const tps = parseList(cfg.scanTp ?? "1,1.5,2,2.5,3"), sls = parseList(cfg.scanSl ?? "1,1.5,1.8,2,2.4,2.5"), S = last.scan;
   const fresh = S && S.key === `${tps}|${sls}`;
-  const curPlan = (() => { const ps = usedPlans(); if (!ps.length || ps.some(p => (p.unit || "%") !== "%" || +p.tp !== +ps[0].tp || +p.sl !== +ps[0].sl)) return null; return { tp: +ps[0].tp, sl: +ps[0].sl, unit: "%" }; })();
+  const curIn = curPlan && tps.includes(curPlan.tp) && sls.includes(curPlan.sl);
   let grid = "";
   if (fresh) {
     const cells = S.cells.map(c => ({ ...c, r: simulate(c.runs) })), mx = Math.max(1, ...cells.map(c => Math.abs(c.r.pnl)));
@@ -1058,7 +1077,7 @@ function scanHtml(R, cls) {
     const pc = scanPick && cells.find(x => x.tp === scanPick.tp && x.sl === scanPick.sl);
     if (pc) { const r = pc.r; grid += `<div class="tiles">
       <div class="tile"><small>止盈 ${pc.tp}%／止損 ${pc.sl}%</small><b class="${cls(r.pnl)}">${money(r.pnl, true)}</b><em>${r.n} 筆・賺 ${r.wins}・虧 ${r.n - r.wins}</em></div>
-      <div class="tile"><small>賺的比例</small><b>${pct(r.wins, r.n)}</b><em>最長連賺 ${r.maxWin}・連虧 ${r.maxLoss}</em></div>
+      <div class="tile"><small>止盈比例</small><b>${pct(r.wins, r.n)}</b><em>最長連賺 ${r.maxWin}・連虧 ${r.maxLoss}</em></div>
       <div class="tile"><small>最大回撤</small><b class="down">${money(-r.maxDD)}</b><em>最低資金 ${money(r.minEq)}</em></div></div>
       <div class="hint">要用這組看完整結果：上面「止盈止損」選「這次回測用下列的自訂（百分比）」、填 ${pc.tp}／${pc.sl}，再按「開始回測」。</div>`; }
   }
@@ -1072,10 +1091,11 @@ function scanHtml(R, cls) {
     ${one && lines.length === 1 ? "" : `<div class="hint">想把建議存成取值總覽的設定：回測時只選 <b>1 個幣、1 條線</b>再跑一次（不同幣、不同線適合的比例不一樣）。</div>`}
     <div class="hint warn">⚠ 這是用過去的資料挑出來的，不保證未來；實單通常會比回測差一點。</div></section>
   <section class="box cfgbox"><h2>要試的比例 <small>共 ${tps.length * sls.length} 組</small></h2>
-    <div class="hint">先選一個範圍，系統會排好要試的格子（每邊 5～6 格、好抄的數字${curPlan ? `、一定包含你目前的 ${curPlan.tp}%／${curPlan.sl}%` : ""}）。</div>
+    <div class="hint">先選一個範圍，系統會排好要試的格子（每邊大約 5～6 格、好抄的數字${curIn ? `、包含你目前的 ${curPlan.tp}%／${curPlan.sl}%` : ""}）。</div>
     <div class="smode">${Object.entries(SCAN_PRESET).map(([k, [t, tr, sr]]) => `<button type="button" class="chip" data-smode="${k}" aria-pressed="${(cfg.scanMode || "") === k}"${k === "cur" && !curPlan ? " disabled" : ""}>${t}${tr ? `<small>盈 ${tr[0]}～${tr[1]}%・損 ${sr[0]}～${sr[1]}%</small>` : k === "cur" ? `<small>${curPlan ? `盈 ${curPlan.tp}% ±1・損 ${curPlan.sl}% ±0.8` : "這次回測不是同一組百分比"}</small>` : "<small>自己填最小～最大</small>"}</button>`).join("")}</div>
     ${cfg.scanMode === "custom" ? `<div class="srng"><span>止盈</span><input id="srTp0" inputmode="decimal" value="${(cfg.scanRng?.tp || [2, 5])[0]}">～<input id="srTp1" inputmode="decimal" value="${(cfg.scanRng?.tp || [2, 5])[1]}">%
-      <span>止損</span><input id="srSl0" inputmode="decimal" value="${(cfg.scanRng?.sl || [1.5, 4])[0]}">～<input id="srSl1" inputmode="decimal" value="${(cfg.scanRng?.sl || [1.5, 4])[1]}">%</div>` : ""}
+      <span>止損</span><input id="srSl0" inputmode="decimal" value="${(cfg.scanRng?.sl || [1.5, 4])[0]}">～<input id="srSl1" inputmode="decimal" value="${(cfg.scanRng?.sl || [1.5, 4])[1]}">%</div>
+      <div class="hint warn" id="srMsg" role="alert" hidden></div>` : ""}
     <div class="spts"><span class="sl">止盈 %</span>${tps.map(v => `<button type="button" class="chip on" data-spt="tp|${v}" title="點一下拿掉">${v}</button>`).join("")}</div>
     <div class="spts"><span class="sl">止損 %</span>${sls.map(v => `<button type="button" class="chip on" data-spt="sl|${v}" title="點一下拿掉">${v}</button>`).join("")}</div>
     <div class="hint">每個止盈都會跟每個止損配一次。點數字可以拿掉不要的格子。</div>
@@ -1091,7 +1111,7 @@ function scanHtml(R, cls) {
     <div class="hint">金額照目前的「資金與進場策略」，改策略會立刻更新、不用重畫。${last.mode === "fine" ? "精確模式第一次要讀小週期 K 棒，會比較久。" : ""}</div>
     <div class="run"><button class="sec" id="scanGo">${fresh ? "重新畫格子圖" : "畫格子圖"}（${tps.length * sls.length} 組）</button><button class="sec" id="scanStop" hidden>停止</button></div>
     <div class="hint" id="scanProg">${esc(runMsg.scan)}</div>
-    ${grid ? grid + `<div class="hint">格子：總盈虧（U），下面小字是賺的比例。綠＝賺、紅＝虧，顏色越深數字越大；${curPlan ? "藍框＝目前的設定；" : ""}點格子看那一組。</div>${(() => { const n = last.runs.reduce((a, r) => a + (r.ctx?.fineFail.size || 0), 0); return n ? `<div class="hint warn">⚠ 有 ${n} 根 K 棒讀不到小週期 K 棒，這些單照保守規則算（當成止損或未進場），格子的數字可能偏差。</div>` : ""; })()}` : S && !fresh ? `<div class="hint warn">⚠ 之前的格子圖已收起來：要試的比例改了（之前：止盈 ${esc(S.key.split("|")[0].replace(/,/g, "、"))}／止損 ${esc(S.key.split("|")[1].replace(/,/g, "、"))}）。之前的內容不變，請按「畫格子圖」重新畫。</div>` : ""}
+    ${grid ? grid + `<div class="hint">格子：總盈虧（U），下面小字是止盈比例。綠＝賺、紅＝虧，顏色越深數字越大；${curPlan ? "藍框＝目前的設定；" : ""}點格子看那一組。</div>${(() => { const n = last.runs.reduce((a, r) => a + (r.ctx?.fineFail.size || 0), 0); return n ? `<div class="hint warn">⚠ 有 ${n} 根 K 棒讀不到小週期 K 棒，這些單照保守規則算（當成止損或未進場），格子的數字可能偏差。</div>` : ""; })()}` : S && !fresh ? `<div class="hint warn">⚠ 之前的格子圖已收起來：要試的比例改了（之前：止盈 ${esc(S.key.split("|")[0].replace(/,/g, "、"))}／止損 ${esc(S.key.split("|")[1].replace(/,/g, "、"))}）。之前的內容不變，請按「畫格子圖」重新畫。</div>` : ""}
   </details>`;
 }
 async function runScan() {
@@ -1154,7 +1174,7 @@ function multiHtml(cls, tps, sls, curPlan) {
     const conf = L.t >= 2 ? "優勢比較明顯（t≈" + L.t.toFixed(1) + "）" : L.t >= 1 ? "有一點優勢，但仍可能是運氣（t≈" + L.t.toFixed(1) + "）" : "優勢很小，跟運氣差不多（t≈" + (L.t || 0).toFixed(1) + "）";
     const topWin = A.rows.slice().sort((x, y) => (y.L.win || 0) - (x.L.win || 0))[0];
     const reasons = [
-      `最長的 ${presetLabel(A.longest.sp)}：${L.n} 單，每單 <b class="${cls(L.exp)}">${pctS(L.exp)}</b>（賺的比例 ${(L.win * 100).toFixed(0)}%，打平要 ${(b.be * 100).toFixed(0)}%）`,
+      `最長的 ${presetLabel(A.longest.sp)}：${L.n} 單，每單 <b class="${cls(L.exp)}">${pctS(L.exp)}</b>（止盈比例 ${(L.win * 100).toFixed(0)}%，打平要 ${(b.be * 100).toFixed(0)}%）`,
       `${b.cnt} 個可信的期間（至少 ${MIN_N} 單）中有 <b>${b.pos}</b> 個賺，平均每單 ${pctS(b.mean)}`,
       `周圍的組合平均每單 ${pctS(b.nbAvg)}${b.nbAvg > 0 ? "：這一區整體都不錯，不是剛好一個幸運的數字" : "：周圍的組合不好，這組可能只是運氣"}`,
       `最多連虧 ${L.maxL} 單${L.maxL >= 8 ? "：連虧會很久，加碼的上限要設低" : ""}`,
@@ -1260,7 +1280,8 @@ $("out").addEventListener("click", e => {
       uiAsk("🧪 改成這組止盈止損回測", `把上面的「止盈止損」改成「這次回測用下列的自訂」：止盈 ${tp}%、止損 ${sl}%。\n改完要再按「開始回測」才會用新設定重跑。${note}`, "改成這組").then(ok => {
       if (ok) { Object.assign(cfg, { planMode: "custom", cTp: String(tp), cSl: String(sl) }); saveCfg(); renderForm(); } }); return; }
     const run = last.runs.find(r => r.ctx), ln = last.lines[0], name = `${coin(run.inst)} ${last.bar} ${lineLab(ln)}`;
-    uiAsk("💾 存成取值總覽的止盈止損", `把「${name}」在取值總覽的止盈止損存成：止盈 ${tp}%、止損 ${sl}%。\n（會取代原本的設定，取值總覽的止盈止損價和提醒都會改用這組）`, "存檔").then(ok => { if (!ok) return;
+    const noSc = scoreOf(run.inst, last.bar, ln, { tp, sl, unit: "%" })?.none ? `\n\n⚠ 內建成績單沒有算過 ${tp}%／${sl}%，存了之後卡片的燈號會變成「這組沒算過」；可以到健康檢查用精確模式重算。` : "";
+    uiAsk("💾 存成取值總覽的止盈止損", `把「${name}」在取值總覽的止盈止損存成：止盈 ${tp}%、止損 ${sl}%。\n（會取代原本的設定，取值總覽的止盈止損價和提醒都會改用這組）${noSc}`, "存檔").then(ok => { if (!ok) return;
     const plans = lsJSON("plans", {}), pk = planKey(run.inst, last.bar, ln); plans[pk] = { ...(plans[pk] || {}), tp, sl, unit: "%", src: "bt" }; lsSet("plans", plans);   // src＝回測存過來的（取值總覽標「推薦」），每單盈虧金額保留
     staleMark(); uiTell("✅ 已存檔", `已存成 ${name} 的止盈止損。${last.planMode === "custom" ? "" : "\n上面的回測結果是用原本的設定算的，要看新設定的結果請再按「開始回測」。"}`); }); return; }
   else if (t.id === "scanStop") { stopFlag = true; return; }
@@ -1273,21 +1294,24 @@ $("out").addEventListener("click", e => { const sm = e.target.closest("details.s
   if (last.scan && last.scan.key === `${tps}|${sls}`) return;
   setTimeout(() => { if (running) { const p = $("scanProg"); if (p) p.textContent = "⏳ 另一個正在跑，等它跑完再按「畫格子圖」。"; } else runScan(); }, 0); }, true);   // 進階格子圖打開／收起要記住（重畫後維持）
 $("out").addEventListener("change", e => { if (e.target.id === "scanTp" || e.target.id === "scanSl") { cfg[e.target.id] = e.target.value; cfg.scanMode = "manual"; saveCfg(); showResult(); }
-  if (/^sr(Tp|Sl)[01]$/.test(e.target.id)) { const v = id => parseFloat($(id).value);   // 自訂範圍：改了就重排格子
-    cfg.scanRng = { tp: [v("srTp0"), v("srTp1")], sl: [v("srSl0"), v("srSl1")] }; scanApply("custom"); } });
+  if (/^sr(Tp|Sl)[01]$/.test(e.target.id)) {   // 自訂範圍：改了就重排格子；填錯先提示，不存、格子維持原本的
+    const v = ["srTp0", "srTp1", "srSl0", "srSl1"].map(id => { const t = $(id).value.trim(); return /^(\d+\.?\d*|\.\d+)$/.test(t) ? +t : NaN; });
+    const bad = v.some(x => !isFinite(x)) ? "請填數字" : v.some(x => x < SCAN_LO || x > SCAN_HI) ? `範圍要在 ${SCAN_LO}～${SCAN_HI}% 之間` : !(v[1] > v[0] && v[3] > v[2]) ? "最大值要比最小值大" : "";
+    const m = $("srMsg"); if (bad) { if (m) { m.textContent = `⚠ ${bad}（還沒套用，要試的比例維持原本的）`; m.hidden = false; } return; }
+    cfg.scanRng = { tp: [v[0], v[1]], sl: [v[2], v[3]] }; scanApply("custom"); } });
 // 選範圍方案：照規則排格子，寫進要試的比例
 function scanApply(mode) {
-  const curPlan = (() => { const ps = usedPlans(); if (!ps.length || ps.some(p => (p.unit || "%") !== "%" || +p.tp !== +ps[0].tp || +p.sl !== +ps[0].sl)) return null; return { tp: +ps[0].tp, sl: +ps[0].sl }; })();
+  const curPlan = scanCurPlan();
   const g = scanBuild(mode, curPlan); if (!g) return;
   if (!g.tp.length || !g.sl.length) { uiTell("⚠ 範圍不對", "最大值要比最小值大，請改一下範圍。"); return; }
-  cfg.scanMode = mode; cfg.scanTp = g.tp.join(","); cfg.scanSl = g.sl.join(","); saveCfg(); showResult();
+  cfg.scanMode = mode; cfg.scanTp = g.tp.join(","); cfg.scanSl = g.sl.join(","); cfg.scanFor = scanForKey(curPlan); saveCfg(); showResult();
 }
 $("out").addEventListener("click", e => {
   const m = e.target.closest("[data-smode]"); if (m && !m.disabled) return scanApply(m.dataset.smode);
   const t = e.target.closest("[data-spt]"); if (!t) return;
   const [ax, v] = t.dataset.spt.split("|"), key = ax === "tp" ? "scanTp" : "scanSl", list = parseList(cfg[key] ?? "").filter(x => String(x) !== v);
   if (list.length < 1) return uiTell("⚠ 至少要留一格", `${ax === "tp" ? "止盈" : "止損"}至少要留一個數字。`);
-  cfg[key] = list.join(","); saveCfg(); showResult();
+  cfg[key] = list.join(","); cfg.scanMode = "manual"; saveCfg(); showResult();   // 自己拿掉格子＝手動，不再是哪個範圍方案
 });
 
 function drawCurve(pts, cap0) {
@@ -1502,8 +1526,8 @@ async function analyzeCoin(inst, bar, mode, prog) {
     // 快速模式不蓋過這支手機之前用精確模式算的結果
     const all = lsJSON(SC_LOCAL, {}), kept = [];
     PLAN_LINES.forEach(b => { const key = `${inst}|${bar}|${b}`;
-      if (mode === "fast" && all[key]?.mode === "fine") { kept.push(b); return; }
-      all[key] = { from, updated: upd, since, mode, c: out[b] }; });
+      if (mode === "fast" && all[key]?.mode === "fine" && (all[key].rv || 0) >= SC_RV) { kept.push(b); return; }   // 舊規則算的精確結果不保留
+      all[key] = { from, updated: upd, since, mode, rv: SC_RV, c: out[b] }; });
     lsSet(SC_LOCAL, all);
     return { ok: true, kept };
   }
@@ -1518,14 +1542,14 @@ function anaInit() {
   const goTxt = () => { $("anaGo").textContent = $("anaMode").value === "fast" ? "▶ 開始健康檢查（快速：只看大概）" : "▶ 開始健康檢查（約 2～3 分鐘）"; };
   const show = () => {
     const inst = $("anaInst").value, bar = $("anaBar").value, rows = PLAN_LINES.map(b => { const R = scoreOf(inst, bar, b), g = R && !R.none ? R.g : "n";
-      return `MA${b} ${R && !R.none ? GRADE[g].ic : "－"} ${R?.S ? (R.S.local ? `手機自算 ${R.S.updated}` : `內建 ${R.S.updated}`) : "還沒做過健康檢查"}`; });
+      return `MA${b} ${R && !R.none ? GRADE[g].ic : "－"} ${R?.S ? (R.S.local ? `手機自算 ${R.S.updated}` : `內建 ${R.S.updated}`) : "還沒做過健康檢查"}${scoreLocalOld(inst, bar, b) ? "（手機的結果是舊規則算的，請重新檢查）" : ""}`; });
     $("anaOut").innerHTML = `目前 ${esc(coin(inst))} ${bar}${running === "hc" ? "（檢查中，完成後會更新）" : ""}：${rows.join("　")}${PLAN_LINES.some(b => scoreOf(inst, bar, b)?.S) ? ` <button class="chip" id="anaSee">📋 看成績單</button>` : ""}`;
     $("anaSee")?.addEventListener("click", () => SC.open({ bar, ids: [inst] }));
   };
   // 換了幣種／週期：上一次的「完成：○○」收起來，免得以為是新選的那個的結果
-  const pick = () => { if (running !== "hc") $("anaProgBox").hidden = true; show(); };
+  const pick = () => { if (running !== "hc") $("anaProgBox").hidden = true; barHintSet("anaBarHint", $("anaBar").value); show(); };
   $("anaInst").addEventListener("change", pick); $("anaBar").addEventListener("change", pick); $("anaMode").addEventListener("change", goTxt);
-  show(); goTxt(); hcRefresh = show;
+  show(); goTxt(); barHintSet("anaBarHint", $("anaBar").value); hcRefresh = show;
   // 別的分頁改了止盈止損、預設或健康檢查結果：健康檢查頁跟著重新顯示
   addEventListener("storage", e => { if (["plans", "planDefault", SC_LOCAL].includes(e.key)) show(); });
   $("anaGo").addEventListener("click", async () => {
