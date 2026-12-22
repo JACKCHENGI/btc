@@ -92,6 +92,14 @@
   /* 每條線：取值、方向、狀態、止盈止損 */
   .pl { display:grid; grid-template-columns: auto auto minmax(0, 1fr); gap:4px 10px; align-items:center; font-size:13px; padding:6px 0; }
   .pl + .pl { border-top:1px dashed var(--line); }
+  .ltag { display:inline-flex; align-items:center; gap:2px; cursor:pointer; }
+  .ltag .lchev { font-style:normal; font-size:11px; color:var(--muted); }
+  .pl.prerow { border-left:3px solid var(--warn); padding-left:6px; border-radius:4px; background:color-mix(in srgb, var(--warn) 8%, transparent); }
+  .pl.prerow .badge.pre.on { background:var(--warn); color:#0d1117; margin-left:0; }
+  .pl.prerow + .pl { border-top:0; }
+  .ldet { padding:4px 0 8px; } .ldet .box { margin:0; }
+  details.row[open] > summary .ldet { display:none; }
+  html.embed summary .oinfo.est { display:grid; }   /* 行情頁：有預告時預估掛單直接打開，方便照抄（總覽頁收合時不打開） */
   .pl.ended > .mtag, .pl.ended > .m, .pbox.ended > h3 .mtag, .pbox.ended .oinfo:not(.est) { opacity:.45; filter:saturate(.5); }   /* 已結束的單：MA 標籤、掛單資訊（掛單價、止盈止損、數量、價差）一起變暗 */
   .pl.ended .s .dir, .pl.ended .s .st, .pbox.ended > h3 .dir, .pbox.ended > h3 .st { opacity:.45; filter:saturate(.5); }   /* 已結束的線：右上角「做空」「已止損」等標籤淡化（「等待新單」維持） */
   .mtag.atag { background:#f0b429; }
@@ -378,7 +386,7 @@
 </main>
 <button type="button" id="toTop" aria-label="回到最上面" hidden>↑</button>
 
-<script src="common.js?v=96"></script>
+<script src="common.js?v=98"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -709,7 +717,7 @@ function ordBar(id, p, os) {
 }
 const estSeen = new Map();
 // 預告列：卡片收合也看得到；可直接標示「我已預先掛單」
-function preLine(id, p, pv, d) {
+function preLine(id, p, pv, d, compact = false) {   // compact：收合時的預告列（價格、方向已經寫在列上，這裡只寫收盤確認和按鈕）
   if (!pv) return "";
   const o = getOrder(id, p.b, bar), mine = o?.pre && o.ts === pv.ts;
   const btn = pv.ready && !mine ? `<button class="prebtn" data-ord="pre" data-id="${esc(id)}" data-b="${p.b}" data-ts="${pv.ts}">＋ 我已預先掛單</button>` : "";
@@ -717,9 +725,11 @@ function preLine(id, p, pv, d) {
   const EL = pv.ready ? { ...planLevels({ golden: pv.golden, value: pv.value }, { ...planFor(id, bar, p.b), dec: tickMap?.m?.[id] }), b: p.b, ts: pv.ts } : null;
   const est = EL ? oinfo(id, EL, planFor(id, bar, p.b), d, true) : "";
   const trig = EL ? trigHtml(id, EL, d, true, true) : "";   // 收合時預估掛單藏起來：紅色提醒的精簡版放在預告列下面（展開時藏起來，看預估掛單裡的完整版）
-  return `<span class="pre${pv.ready ? "" : " wait"}">⏳ ${pv.ready ? `預告取值 約 <b>${fmt(pv.value, d)}</b> ${pv.golden ? "做多" : "做空"} · ${pv.close} 收盤確認` : "交叉中，確認 20 秒…"}${btn}</span>` + trig + est;
+  const txt = !pv.ready ? "交叉中，確認 20 秒…" : compact ? `${pv.close} 收盤確認・收盤前價格還會變` : `預告取值 約 <b>${fmt(pv.value, d)}</b> ${pv.golden ? "做多" : "做空"} · ${pv.close} 收盤確認`;
+  return `<span class="pre${pv.ready ? "" : " wait"}">${compact ? "" : "⏳ "}${txt}${btn}</span>` + trig + est;
 }
 const hasPre = r => r?.preview && Object.values(r.preview).some(v => v.ready);
+const lineOpen = new Set();   // 只展開某一條線（幣|線）
 const histTab = new Map();   // 每張卡片的取值清單要看全部、MA15 或 MA30
 function renderOrdBar() {
   let n = 0, need = 0, t = 0, f = 0; const marked = new Set(), todo = new Set(), pres = new Set(), fill = new Set(), needs = new Set();
@@ -771,16 +781,6 @@ function render() {
     const grade = p => { const R = scoreOf(id, bar, p.b); return R && !R.none ? `<button class="grade" data-sc="${esc(id)}" data-b="${p.b}" title="策略成績單：${GRADE[R.g].name}">${GRADE[R.g].ic}</button>` : ""; };
     const mtag = p => { const c = colorOf(p.b); return `<span class="mtag" style="background:${esc(c)};color:${textOn(c)}">MA${p.b}${grade(p)}</span>`; };
     const dir = R => `<span class="dir ${R.long ? "long" : "short"}">${R.long ? "做多" : "做空"}</span>`;
-    const lines = r.pairs.map(p => {
-      const R = p.round;
-      if (!R) { const os = orderState(id, p);
-        return `<div class="pl" style="--mc:${esc(colorOf(p.b))}">${mtag(p)}<span class="none">近期沒有符合規則的交叉</span>${ordBar(id, p, os)}${preLine(id, p, r.preview?.[p.b], d)}</div>`; }
-      R.inst = id;
-      const os = orderState(id, p), pre = preLine(id, p, r.preview?.[p.b], d);
-      const live = ["wait", "profit", "loss"].includes(R.status) && !isDone(id, R);   // 還沒結束的單：直接顯示掛單資訊；結束的單只留一行
-      return `<div class="pl${live ? "" : " ended"}" style="--mc:${esc(colorOf(p.b))}">${mtag(p)}<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}${isDone(id, R) ? (os?.live || os?.need ? "" : NEXT) : riskChip(R)}</span>
-        ${live ? `<span class="m">${crossTxt(R)}${R.status === "wait" ? "" : "・價格已碰過取值價"}</span>` : ""}${ordBar(id, p, os)}${lateNote(R, os, !live, p.order)}${todoBtn(id, p, os)}${live ? oinfo(id, R, R.plan || planFor(id, bar, p.b), d) : ""}${pre}</div>`;
-    }).join("");
     const A = showA() ? r.A : null, aTag = `<span class="mtag atag">策略A</span>`;
     const aLine = !showA() ? "" : !A ? `<div class="pl">${aTag}<span class="none">讀不到日線或成交量</span></div>`
       : A.round ? `<div class="pl${["wait", "profit", "loss"].includes(A.round.status) && !isDone(id, A.round) ? "" : " ended"}">${aTag}<span class="v${isDone(id, A.round) ? " done" : ""}">${fmt(A.round.entry, d)}</span><span class="s">${dir(A.round)}${statusChip(id, A.round)}${isDone(id, A.round) ? NEXT : ""}</span>
@@ -792,7 +792,7 @@ function render() {
     const planBox = `<div class="box planbox"><button class="setbtn${edThis ? " on" : ""}" data-act="${edThis ? "cancel" : "edit"}" data-id="${esc(id)}" data-b="${ln}">⚙ 止盈止損、每單盈虧 設定${edThis ? " ▴" : " ▾"}</button>
       <div class="plsum1">${tabsOf().map(x => { const q = planFor(id, bar, x); return `${lineName2(x)} ${q.tp}/${q.sl}${q.unit === "%" ? "%" : ""} ${planU(q)}U <i>${planTag(id, x)}</i>`; }).join("｜")}</div>
       ${edThis ? editForm(id, false) : ""}</div>`;
-    const detail = r.pairs.map(p => {
+    const dBox = p => {   // 每條線展開後的區塊（整張卡片展開、或只展開這條線時共用）
       const R = p.round, pre = preLine(id, p, r.preview?.[p.b], d);
       if (!R) { const os = orderState(id, p), ob = ordBar(id, p, os);   // 沒有本輪取值：展開也留一塊，我的單（請撤單）、預告才看得到
         return `<div class="box pbox" style="border-left-color:${esc(colorOf(p.b))}"><h3><span style="display:flex;gap:6px;align-items:center">${mtag(p)}</span></h3>
@@ -816,6 +816,24 @@ function render() {
         ${riskBox(R, isDone(id, R))}
         <div class="stat">近 ${stats.n} 次取值：止盈 ${stats.tp}、止損 ${stats.sl}、未進場 ${stats.out}${stats.void ? `、作廢 ${stats.void}` : ""}${stats.skip ? `（持倉中略過 ${stats.skip}）` : ""}${stats.rate == null ? "" : ` · 止盈比例 ${stats.rate}%`}</div>
       </div>`;
+    };
+    const detail = r.pairs.map(p => dBox(p)).join("");
+    // 收合時每條線一列；有預告時預告列放在這條線最上面（亮起的 MA 標籤＋「預告取值」）；點 MA 標籤可以只展開這條線
+    const lines = r.pairs.map(p => {
+      const R = p.round, pv = r.preview?.[p.b], pre = preLine(id, p, pv, d, true), lk = `${id}|${p.b}`, lop = lineOpen.has(lk);
+      const tag = `<span class="ltag" data-lopen="${esc(lk)}" title="${lop ? "收起這條線" : "只展開這條線"}">${mtag(p)}<i class="lchev">${lop ? "▴" : "▾"}</i></span>`;
+      const preRow = pre && !lop ? `<div class="pl prerow" style="--mc:${esc(colorOf(p.b))}">${tag}<span class="v">${pv.ready ? `約 ${fmt(pv.value, d)}` : ""}</span><span class="s">${pv.ready ? `<span class="dir ${pv.golden ? "long" : "short"}">${pv.golden ? "做多" : "做空"}</span>` : ""}<span class="badge pre on">⏳ 預告取值</span></span>${pre}</div>` : "";
+      if (lop) {   // 只展開這條線：標題列＋這條線的完整區塊（含預告區塊）
+        const st = R ? `<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}</span>` : `<span class="none">近期沒有符合規則的交叉</span>`;
+        return `<div class="pl lop" style="--mc:${esc(colorOf(p.b))}">${tag}${st}</div><div class="ldet">${dBox(p)}</div>`;
+      }
+      if (!R) { const os = orderState(id, p);
+        return `${preRow}<div class="pl" style="--mc:${esc(colorOf(p.b))}">${tag}<span class="none">近期沒有符合規則的交叉</span>${ordBar(id, p, os)}</div>`; }
+      R.inst = id;
+      const os = orderState(id, p);
+      const live = ["wait", "profit", "loss"].includes(R.status) && !isDone(id, R);   // 還沒結束的單：直接顯示掛單資訊；結束的單只留一行
+      return `${preRow}<div class="pl${live ? "" : " ended"}" style="--mc:${esc(colorOf(p.b))}">${tag}<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}${isDone(id, R) ? (os?.live || os?.need ? "" : NEXT) : riskChip(R)}</span>
+        ${live ? `<span class="m">${crossTxt(R)}${R.status === "wait" ? "" : "・價格已碰過取值價"}</span>` : ""}${ordBar(id, p, os)}${lateNote(R, os, !live, p.order)}${todoBtn(id, p, os)}${live ? oinfo(id, R, R.plan || planFor(id, bar, p.b), d) : ""}</div>`;
     }).join("");
     const ht = histTab.get(id) || "all";
     const hist = r.pairs.filter(p => ht === "all" || p.b === +ht).flatMap(p => p.rounds.map(R => ({ ...R, pair: `${p.a}×${p.b}`, b: p.b }))).sort((x, y) => y.e.ts - x.e.ts).slice(0, ht === "all" ? 10 : 20);
@@ -1044,6 +1062,8 @@ $("list").addEventListener("click", e => {
   if (e.target.closest("summary [data-ord]")) e.preventDefault();         // 卡片收合時也能標示，不展開卡片
   const sc = e.target.closest("[data-sc]");                                 // 點燈號：打開這條線的成績單，不展開卡片
   if (sc) { e.preventDefault(); (EMBED && parent.XSC ? parent.XSC : SC).open({ d: true, inst: sc.dataset.sc, bar, b: +sc.dataset.b }); return; }
+  const lo = e.target.closest("[data-lopen]");
+  if (lo && !e.target.closest("[data-sc]")) { e.preventDefault(); const k = lo.dataset.lopen; lineOpen.has(k) ? lineOpen.delete(k) : lineOpen.add(k); render(); return; }   // 點 MA 標籤：只展開／收起這條線
   const h = e.target.closest("[data-ht]");
   if (h) { histTab.set(h.dataset.id, h.dataset.ht); render(); return; }
   onAction(e);
@@ -1223,7 +1243,7 @@ window.xEditChanged = () => !!editing && editChanged();
 // 嵌在行情頁時給外面用：卡片目前的取值狀態（圖跟著更新）、需處理的單（圖下方提示，點了捲過來）
 window.xPreview = () => { const r = EMBED && results.get(EMBED); if (!r?.preview || r.bar !== bar) return [];
   return Object.entries(r.preview).filter(([, v]) => v.ready).map(([b, v]) => { const o = getOrder(EMBED, +b, bar), L = planLevels({ golden: v.golden, value: v.value }, { ...planFor(EMBED, bar, +b), dec: tickMap?.m?.[EMBED] });
-    return { b: +b, value: L.entry, long: v.golden, tp: L.tp, sl: L.sl, close: v.close, mine: !!(o?.pre && o.ts === v.ts) }; }); };
+    return { b: +b, value: L.entry, long: v.golden, tp: L.tp, sl: L.sl, close: v.close, mine: !!(o?.pre && o.ts === v.ts), filled: !!(o?.pre && o.ts === v.ts && o.mf) }; }); };
 window.xCardSig = () => EMBED ? sigOf(results.get(EMBED)) : "";
 window.xNeedList = () => { const r = EMBED && results.get(EMBED); if (!r?.pairs || r.bar !== bar) return [];
   return r.pairs.map(p => ({ b: p.b, os: orderState(EMBED, p) })).filter(x => x.os?.need).map(x => ({ b: x.b, text: x.os.text })); };
@@ -1402,7 +1422,7 @@ document.querySelector(".mtabs").addEventListener("click", e => {
   tab = b.dataset.tab; store.set("xTab", tab); render();
 });
 
-$("goIdx").addEventListener("click", e => { e.currentTarget.href = `index.html?bar=${encodeURIComponent(bar)}`; });   // 到行情頁：帶目前的週期過去
+$("goIdx").addEventListener("click", e => { e.currentTarget.href = `index.html?bar=${encodeURIComponent(bar)}${jumpCur ? `&inst=${encodeURIComponent(jumpCur)}` : ""}`; });   // 到行情頁：帶目前的週期和畫面上正在看的那張卡片（左上角選幣種顯示的幣），跟卡片上的「行情 ›」一致
 // 從行情頁回來（cross.html?inst=SOL-USDT-SWAP&bar=2H）：切到同一個週期與分頁，展開並捲到那張卡片
 let focusId = null, flashId = null, flashUntil = 0;
 (() => {
