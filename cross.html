@@ -111,6 +111,7 @@
   @media (prefers-reduced-motion: reduce) { .oinfo.est.pulse { animation:none; } }
   .oinfo .ohd, .oinfo .ofoot { grid-column:1/5; font-size:11px; color:var(--muted); }
   .oinfo b.oset { text-decoration:underline; text-decoration-color:var(--accent); text-underline-offset:3px; }
+  .oinfo .otrig { grid-column:1/5; font-size:12px; color:var(--warn); border:1px dashed var(--warn); border-radius:8px; padding:4px 8px; margin-bottom:2px; }
   .oinfo .ofix { grid-column:1/5; font-size:11px; color:var(--warn); }
   .oinfo .ohd { font-weight:700; color:var(--fg); margin-bottom:2px; }
   .oinfo .ohd small { display:block; font-weight:400; color:var(--muted); }
@@ -366,7 +367,7 @@
     狀態自動判斷：價格碰到取值價＝進場（黃金交叉做多、死亡交叉做空）。交叉那根 K 棒用小週期 K 棒（30 分～4 小時用 1 分鐘、6 小時和 12 小時用 3 分鐘、日線用 5 分鐘）找出交叉的時間，交叉之後碰到才算；
     之後每根 K 棒看最低價 ≤ 取值價 ≤ 最高價。
     進場後一直追蹤到碰到止盈或止損才結束，持倉期間出現的取值「略過」；同一根 K 棒裡分不出先後時改看小週期 K 棒，仍分不出才保守算止損（小週期 K 棒暫時讀不到時顯示「確認中」，讀到才判斷、才提醒）。
-    還沒進場時：出現新的取值＝未進場；已收盤 K 棒的兩條 K 線都越過 MA90（做多在上、做空在下）＝作廢。<br>
+    還沒進場時：出現新的取值＝未進場；已收盤 K 棒的兩條 K 線都越過 MA90（做多在上、做空在下）＝作廢；沒碰到取值價、價格就先到止損價＝作廢。<br>
     收盤前預告：還沒收盤的 K 棒用現價算 MA，交叉且符合條件持續 20 秒就預告（約略取值價），交叉消失或收盤沒有取值會跳「預告取消」；這條線的系統這一輪已進場持倉中時不預告。可按「我已預先掛單」，收盤確認後自動變成一般的已掛單。<br>
     止盈止損、筆記存在這支手機。網頁開著時狀態變化會震動提醒；有「我已掛單」標示的週期，就算畫面切到別的週期也會在背景檢查並提醒。<br>
     「📌 我已掛這一單」只是網頁上的記號，用來追蹤你自己的單；網頁不會、也不能替你下單或撤單。顯示「請撤單」時，請到交易所撤單後再清除標示。已成交、持倉中的單如果你在交易所自己平倉了，按「我已手動出場」，網頁就不再追蹤它的止盈止損。
@@ -374,7 +375,7 @@
 </main>
 <button type="button" id="toTop" aria-label="回到最上面" hidden>↑</button>
 
-<script src="common.js?v=92"></script>
+<script src="common.js?v=93"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -554,12 +555,16 @@ function oinfo(id, L, plan, d, est, sub) {
   const now = L.b != null && plan?.snap ? planFor(id, bar, L.b) : null;
   const fixed = now && (+now.tp !== +plan.tp || +now.sl !== +plan.sl || (now.unit || "%") !== (plan.unit || "%") || planU(now) !== U)
     ? `<div class="ofix">🔒 已固定：當時的設定 ${planShort(plan)}・${U} U（目前 ${planShort(now)}・${planU(now)} U，只套用到之後的單）</div>` : "";
+  // 還沒進場、取值價在現價「錯的那一邊」（做空：取值價比現價低；做多：比現價高）：一般限價單會立刻用市價成交，提醒用條件單
+  const px = results.get(id)?.price, waiting = !mkt && (est || L.status === "wait");
+  const wrong = waiting && px && (L.long ? L.entry > px : L.entry < px);
+  const trigNote = wrong ? `<div class="otrig">⚠ 現價 ${fmt(px, d)} 已在取值價 ${fmt(L.entry, d)} ${L.long ? "下方" : "上方"}，一般限價${L.long ? "買" : "賣"}單會立刻用市價成交；請用<b>條件單／計畫委託</b>，價格${L.long ? "漲" : "跌"}到 ${fmt(L.entry, d)} 才觸發。</div>` : "";
   // 設定的單位那一欄（% 或價差）放設定值、加藍色底線（使用者照設定的單位到交易所輸入）；價格照 OKX 捨去到最小單位
   const pct = (plan.unit || "%") === "%"; 
   const row = (name, v, cls, setV) => { const x = v - L.entry, sg = x >= 0 ? "＋" : "－", realP = Math.abs(x / L.entry * 100);
     return `<span class="ol">${name}</span><b class="${cls}">${fmt(v, d)}</b><b class="od ${cls}${pct ? "" : " oset"}">${sg}${pct ? fmt(Math.abs(x), d) : fmt(+setV, d)}</b><b class="op ${cls}${pct ? " oset" : ""}">${sg}${(pct ? +setV : realP).toFixed(2)}%</b>`; };
   return `<div class="oinfo${est ? ` est${Date.now() - (estSeen.get(`${id}|${bar}|${L.b ?? ""}|${L.ts ?? ""}`) || 0) < 5000 ? " pulse" : ""}` : ""}"><div class="ohd">${est ? "⏳ 預估掛單（收盤前價格還會變）" : "📋 掛單資訊"}${est ? `・${L.long ? "做多" : "做空"}` : ""}・每單盈虧 ${U} U${sub ? `<small>${esc(sub)}</small>` : ""}</div>
-    ${fixed}<span class="ol">${mkt ? "進場價" : "掛單價"}<span class="dir ${L.long ? "long" : "short"} odir">${L.long ? "做多" : "做空"}</span></span><b>${fmt(L.entry, d)}</b><span class="oh">價差</span><span class="oh">%</span>
+    ${fixed}${trigNote}<span class="ol">${mkt ? "進場價" : "掛單價"}<span class="dir ${L.long ? "long" : "short"} odir">${L.long ? "做多" : "做空"}</span></span><b>${fmt(L.entry, d)}</b><span class="oh">價差</span><span class="oh">%</span>
     ${row("止盈", L.tp, "up", +plan.tp)}
     ${row("止損", L.sl, "down", +plan.sl)}
     <span class="ol">數量</span><b class="oq">${Q ? Q.coinTxt : tickMap?.q?.[id] ? "…" : "–"}</b><span class="ou">${sym}${Q?.swap ? `<br>＝${Q.ct} 張` : ""}${Q?.atMin ? "（最小量）" : ""}</span>
@@ -640,7 +645,7 @@ function orderState(id, p) {
   if (o.result) return { cls: "done", k: o.result.type === "tp" ? "tp" : "sl", text: `✔ ${who}：${o.result.type === "tp" ? "已止盈" : "已止損"}，可清除標示`, old, end: true };
   if (o.exit) return { cls: "done", k: "out", text: `✔ ${who}：${tw(o.exit)} 已手動出場，可清除標示`, old, end: true };
   if (o.fill) return { cls: "on", k: o.pnl >= 0 ? "profit" : "loss", text: `📌 ${who}：${tw(o.fill)} 已成交，持倉中 ${o.pnl >= 0 ? "+" : ""}${o.pnl.toFixed(1)}%`, old, live: true };
-  if (R.status === "void") return { cls: "warn", text: `⚠ ${who}：沒成交，取值已作廢，請撤單後清除標示`, need: true, old };
+  if (R.status === "void") return { cls: "warn", text: `⚠ ${who}：沒成交，取值已作廢（${R.cancelSL ? "沒進場就到止損價" : "K 線越過 MA90"}），請撤單後清除標示`, need: true, old };
   if (R.status === "expired") return { cls: "warn", text: `⚠ ${who}：沒成交，已有新取值，請撤單後清除標示`, need: true, old };
   if (R.status === "tp" || R.status === "sl") return { cls: "warn", text: `⚠ ${who}：沒成交，這一輪價格已到${R.status === "tp" ? "止盈" : "止損"}價，請考慮撤單`, need: true, old };
   return { cls: "on", k: "wait", text: `📌 ${who}：${o.pre ? "已預先掛單" : "已掛單"}，等待成交（${tw(o.at)} 標示）`, old, live: true };
@@ -762,7 +767,7 @@ function render() {
       const stats = roundStats(p.rounds);
       const lo = Math.min(R.sl, R.tp), hi = Math.max(R.sl, R.tp), pos = Math.max(0, Math.min(100, (r.price - lo) / (hi - lo) * 100));
       const when = R.result ? `${R.result.type === "tp" ? "止盈" : "止損"}於 ${tw(R.result.ts)}${R.result.fine ? "（依小週期 K 棒判斷先後）" : R.result.same ? "（同一根 K 棒裡分不出先後，保守算止損）" : ""}`
-                 : R.entryAt ? `${tw(R.entryAt.ts)}${R.entryAt.inN ? "（交叉當根）" : ""} 進場，持倉中（追蹤到止盈或止損為止）` : R.voidAt ? `${tw(R.voidAt)} K 線越過 MA90，作廢` : R.status === "expired" ? "還沒碰到取值價就出現新取值，未進場" : "還沒碰到取值價";
+                 : R.entryAt ? `${tw(R.entryAt.ts)}${R.entryAt.inN ? "（交叉當根）" : ""} 進場，持倉中（追蹤到止盈或止損為止）` : R.voidAt ? `${tw(R.voidAt)} ${R.cancelSL ? "沒碰到取值價就先到止損價" : "K 線越過 MA90"}，作廢` : R.status === "expired" ? "還沒碰到取值價就出現新取值，未進場" : "還沒碰到取值價";
       const ended = !(["wait", "profit", "loss"].includes(R.status) && !isDone(id, R));   // 跟收合時的判斷一樣
       // 預告（下一單）獨立一塊放在這條線上方：不跟已結束的那單混在一起、也不會跟著變暗
       const pvBox = pre ? `<div class="box pbox pvbox" style="border-left-color:${esc(colorOf(p.b))}"><h3><span style="display:flex;gap:6px;align-items:center">${mtag(p)}<span class="badge pre">⏳ 預告・下一單</span></span></h3><div class="ppre">${pre}</div></div>` : "";
@@ -935,7 +940,7 @@ function onAction(e) {
     // 「我已掛這一單」也一樣：視窗開著時新 K 棒收盤（出新取值、作廢、已到止盈止損），就不標示舊單
     if (act === "set") { const R2 = results.get(id)?.pairs?.find(x => x.b === b)?.rounds?.find(x => x.e.ts === +btn.dataset.ts);
       if (!R2 || !["wait", "profit", "loss"].includes(R2.status)) {
-        const why = !R2 ? "這一筆取值已經不在資料範圍裡" : { expired: "已經出現新的取值", void: "K 線越過 MA90，這筆取值已作廢", tp: "這一輪價格已經到止盈價", sl: "這一輪價格已經到止損價" }[R2.status] || "這一筆的狀態變了";
+        const why = !R2 ? "這一筆取值已經不在資料範圍裡" : { expired: "已經出現新的取值", void: R2?.cancelSL ? "價格沒碰到取值價就先到止損價，這筆取值已作廢" : "K 線越過 MA90，這筆取值已作廢", tp: "這一輪價格已經到止盈價", sl: "這一輪價格已經到止損價" }[R2.status] || "這一筆的狀態變了";
         return uiTell("⏳ 這一單的狀態變了", `${head}\n剛才確認的時候，${why}，所以沒有標示。\n\n如果你已經在交易所掛了這一單，請確認後撤單。`); } }
     const all = lsJSON("orders", {});
     { const lk = `${btn.dataset.id}|${btn.dataset.b}`, lo = asOrder(all[lk]); if (lo && (!lo.bar || lo.bar === bar)) delete all[lk]; }
