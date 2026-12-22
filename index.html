@@ -193,7 +193,7 @@
   </details>
 </main>
 
-<script src="common.js?v=96"></script>
+<script src="common.js?v=98"></script>
 <script>
 const API = `${OKX}/market`;
 const BAR_MS = { "1m":6e4, "3m":18e4, "5m":3e5, "15m":9e5, "30m":18e5, "1H":36e5, "2H":72e5, "4H":144e5, "6H":216e5, "12H":432e5, "1D":864e5, "1W":6048e5 };
@@ -761,8 +761,8 @@ $("at").addEventListener("change", e => { S.at = fromLocalInput(e.target.value);
 // 圖表週期跟下面卡片（取值總覽的週期）不同時提醒，免得把卡片的取值當成圖表週期的
 function xNoteSync() {
   const n = $("xNote"), cb = crossBar(), t = [];
-  if (S.bar !== cb) t.push(`⚠ 圖表是 ${BAR_NAME[S.bar] || S.bar}，下面卡片的取值是取值總覽的 ${BAR_NAME[cb] || cb}。週期不同，圖上只畫 ${BAR_NAME[cb] || cb} 的取值虛線、止盈止損虛線，不畫取值點。要改卡片的週期，請到取值總覽切換。`);
-  if (XL.some(([k]) => S.xLines[k]) && S.source !== "last") t.push(`ℹ 這張是${SOURCE_NAME[S.source]}的圖；圖上的取值點、取值與止盈止損虛線是用最新價算的（取值規則固定用最新價），位置可能跟這張圖的 K 棒對不上。不想畫可按圖下方的「線 ▾」關掉。`);
+  if (S.bar !== cb) t.push(`⚠ 圖表是 ${BAR_NAME[S.bar] || S.bar}，下面卡片的取值是取值總覽的 ${BAR_NAME[cb] || cb}。週期不同，圖上只畫 ${BAR_NAME[cb] || cb} 的取值虛線、止盈止損虛線、預告／預掛線和策略A線，不畫取值點。要改卡片的週期，請到取值總覽切換。`);
+  if (XL.some(([k]) => S.xLines[k]) && S.source !== "last") t.push(`ℹ 這張是${SOURCE_NAME[S.source]}的圖；圖上的取值點、取值、止盈止損、預告／預掛和策略A虛線是用最新價算的（取值規則固定用最新價），位置可能跟這張圖的 K 棒對不上。不想畫可按圖下方的「線 ▾」關掉。`);
   n.hidden = !t.length; n.innerHTML = t.map(esc).join("<br>");
 }
 function syncUI() {
