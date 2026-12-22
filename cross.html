@@ -697,7 +697,12 @@ function ordBar(id, p, os) {
   const o = p.order, attrs = `data-id="${esc(id)}" data-b="${p.b}" data-ts="${o?.ts ?? ""}"`, fc = ordFocus && ordFocus.id === id && ordFocus.b === p.b && Date.now() < ordFocus.until ? " focus" : "";
   const exitBtn = (o?.fill || o?.mf) && os.live ? `<button class="ordbtn" data-ord="exit" ${attrs}>我已手動出場</button>` : "";
   // 交易所已經成交（例如一般限價單直接用市價成交）；已成交、持倉中才能手動出場
-  const fillBtn = o && !o.fill && !o.mf && !o.exit && !o.result && !os.end ? `<button class="ordbtn" data-ord="fill" ${attrs}>✅ 我已成交</button>` : "";
+  // 「✅ 我已成交」只在系統判斷不到成交時才出現：取值價在現價「錯的那一邊」（一般限價單會直接用市價成交），
+  // 或預先掛單的預告已經消失／取消（可能已經成交）。一般掛單價格碰到掛單價，系統會自動算成交，不用按
+  const r0 = results.get(id), px0 = r0?.price, pv0 = r0?.preview?.[p.b], R0 = o?.R;
+  const wrongSide = px0 && (R0 ? (R0.long ? R0.entry > px0 : R0.entry < px0) : pv0 && pv0.ts === o?.ts ? (pv0.golden ? pv0.value > px0 : pv0.value < px0) : false);
+  const preGone = o?.pre && !R0 && !(pv0 && pv0.ts === o.ts);
+  const fillBtn = o && !o.fill && !o.mf && !o.exit && !o.result && !os.end && (wrongSide || preGone) ? `<button class="ordbtn" data-ord="fill" ${attrs}>✅ 我已成交</button>` : "";
   const unfillBtn = o?.mf && !o.exit && !o.result && !os.end ? `<button class="ordbtn" data-ord="unfill" ${attrs}>取消已成交</button>` : "";   // 按錯「我已成交」：改回已掛單
   // 需處理（橘底）照樣用橘底；k 只用來算「已進場」
   return `<div class="obar${fc}" data-ob="${p.b}"><span class="ord ${os.cls}${os.k && os.cls !== "warn" ? ` k-${os.k}` : ""}">${os.text}</span><span class="obtns">${fillBtn}${exitBtn}${unfillBtn}<button class="ordbtn" data-ord="clear" ${attrs}>清除標示</button></span></div>`;
