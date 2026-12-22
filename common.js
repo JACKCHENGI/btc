@@ -177,6 +177,19 @@ const PLAN_MIN = 0.5, PLAN_MAX = 15;
 // ---- 網頁自己的提示／確認視窗（取代瀏覽器內建的 alert／confirm：內建的標題固定是網址，不能改） ----
 // 回傳 Promise：按確定＝true、取消或點背景＝false。cancel 給空字串＝只有一個按鈕的提示。嵌在行情頁時開在行情頁上
 const uiDoc = () => { try { if (window.frameElement && parent.document.body) return parent.document; } catch {} return document; };
+// 跟 uiAsk 一樣的視窗，多一個輸入框：回傳 null（取消）或輸入的文字
+function uiAskInput(title, msg, label, placeholder = "", ok = "確定") {
+  return new Promise(res => {
+    const doc = uiDoc(), m = doc.createElement("div"), html = doc.documentElement, locked = html.classList.contains("pp-lock");
+    m.className = "pp-mask ui-ask";
+    m.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="ua-t">${esc(title)}</div><div class="ua-m">${esc(msg)}</div>
+      <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;margin:4px 0 10px">${esc(label)}<input class="ua-in" inputmode="decimal" placeholder="${esc(placeholder)}" style="font-size:16px;padding:8px 10px;border-radius:8px;border:1px solid var(--line,#444);background:var(--panel2,#222);color:inherit"></label>
+      <div class="ua-b"><button class="pp-btn" data-a="0">取消</button><button class="pp-btn primary" data-a="1">${esc(ok)}</button></div></div>`;
+    const done = v => { m.remove(); if (!locked) html.classList.remove("pp-lock"); res(v); };
+    m.addEventListener("click", e => { const a = e.target.closest("[data-a]")?.dataset.a; if (a) done(a === "1" ? m.querySelector(".ua-in").value.trim() : null); else if (e.target === m) done(null); });
+    doc.body.appendChild(m); html.classList.add("pp-lock"); setTimeout(() => m.querySelector(".ua-in")?.focus(), 50);
+  });
+}
 function uiAsk(title, msg, ok = "確定", cancel = "取消", head = "") {
   return new Promise(res => {
     const doc = uiDoc();
@@ -431,8 +444,8 @@ const getOrder = (inst, b, bar) => {
   return old && (!old.bar || old.bar === bar) ? { ...old, legacy: true } : null;
 };
 // 掛單後：價格回到取值價＝成交；成交後碰到止盈或止損＝結束（同一根看不出先後時改看小週期 K 棒，仍不行就算止損）
-function simOrder(all, L, at, barMs, fine, need) {
-  let fill = null;
+function simOrder(all, L, at, barMs, fine, need, preFill = false) {
+  let fill = preFill ? at : null;   // 使用者按了「我已成交」：從那一刻起就算持倉
   const look = (c, rows, entered) => {
     const r = fineSim(rows, L, entered);
     if (!entered && r.entered) fill = c.ts;
@@ -490,8 +503,10 @@ function computeRounds(res) {
       const { legacy, ...rest } = o; o = { ...rest, bar: res.bar }; all[orderKey(res.inst, res.bar, p.b)] = o; lsSet("orders", all);
     }
     // 手動出場：只追蹤到出場那一刻；之前沒碰到止盈止損就是「已手動出場」
-    p.order = R ? { ...o, R, ...simOrder(o.exit ? res.candles.filter(c => c.ts < o.exit) : res.candles, R, o.at, FBAR_MS[res.bar], fine, needs) } : o ? { ...o, R: null } : null;
-    if (p.order?.fill && !p.order.result && !p.order.exit) p.order.pnl = (R.long ? res.price - R.entry : R.entry - res.price) / R.entry * 100;
+    // 「我已成交」（mf）：從按下那一刻起算持倉；止盈止損照系統用取值價算的價格（使用者決定），成交價只用來算盈虧
+    const mf = o?.mf, OL = R && mf ? { ...R, entry: mf.px || R.entry } : R;
+    p.order = R ? { ...o, R, L: OL, ...simOrder(o.exit ? res.candles.filter(c => c.ts < o.exit) : res.candles, OL, mf ? mf.at : o.at, FBAR_MS[res.bar], fine, needs, !!mf) } : o ? { ...o, R: null } : null;
+    if (p.order?.fill && !p.order.result && !p.order.exit) p.order.pnl = (R.long ? res.price - OL.entry : OL.entry - res.price) / OL.entry * 100;
   });
   if (snapDirty) {
     const old = Date.now() - SNAP_DAYS * 864e5;
@@ -648,7 +663,11 @@ function checkAlerts(res) {
       const word = newRound && r.status === "wait" ? ALERT_WORD.new : r.status === "void" && r.cancelSL ? "沒進場就到止損價，取值作廢" : ALERT_WORD[r.status];
       const rk = (newRound || entered) && r.e.risk?.high ? `　${riskText(r.e.risk)}，建議略過` : "";
       if (rk) risky++;
-      msgs.push(`${instName(res.inst)} ${res.bar} MA${p.b} ${word}：取值 ${fmt(r.entry, pxd(res.inst, r.entry))}（${r.long ? "做多" : "做空"}）${rk}`);
+      // 系統這一輪作廢／被新取值取代（未進場），但你的單已成交、還在持倉：寫清楚網頁照常追蹤你的單
+      const o = p.order, held = o?.R && (o.mf || o.fill) && !o.exit && !o.result;
+      const mineHeld = held && r.status === "void" && o.ts === r.e.ts ? "（你的單已成交、仍在持倉，網頁照常追蹤）"
+        : held && newRound && o.ts !== r.e.ts && o.R.status === "expired" ? "（你的上一單已成交、仍在持倉，網頁照常追蹤）" : "";
+      msgs.push(`${instName(res.inst)} ${res.bar} MA${p.b} ${word}：取值 ${fmt(r.entry, pxd(res.inst, r.entry))}（${r.long ? "做多" : "做空"}）${rk}${mineHeld}`);
     }
   });
   lsSet("planSeen", seen);
@@ -695,6 +714,9 @@ function fwdMerge(cur, other) {
   return [...m.values()].sort((a, b) => a.ts - b.ts).slice(-FWD_MAX);
 }
 const fwdStat = r => r.status === "profit" || r.status === "loss" ? "open" : r.status;
+// 作廢的原因：sl＝沒碰到取值價就先到止損價；ma90＝兩條 K 線越過 MA90（舊紀錄沒有這欄＝不知道）
+const fwdVr = r => r.cancelSL ? "sl" : "ma90";
+const FWD_VR = { sl: "先到止損價", ma90: "越過 MA90" };
 // 掛單標示寫進前瞻紀錄：標示的那一刻就記住（之後清除標示也不會不見）。since＝開始自動判斷的時間，之前的取值不自動標「沒下單」
 const FWD_ORD = "fwdOrd";
 function fwdOrd() {
@@ -705,6 +727,23 @@ function fwdOrd() {
     lsSet(FWD_ORD, O);
   }
   return O;
+}
+// 「我已成交」：前瞻紀錄的實際成交自動記成「有成交」（之後建立的紀錄也一樣）
+// mAuto＝這個「有成交」是按「我已成交」自動記的（取消已成交時才拿得掉；你自己點的不動）
+// mkt＝市價直接成交（按下時現價已在取值價錯的那一邊）：記 mk="market"，不算進「碰到沒成交」比例
+function fwdMarkFill(inst, bar, b, ts, mkt) {
+  const O = fwdOrd(), k = `${inst}|${bar}|${b}|${ts}`; O.k[k] = 2;
+  O.mk = O.mk || {}; if (mkt) O.mk[k] = 1; else delete O.mk[k];
+  lsSet(FWD_ORD, O);
+  const log = lsJSON(FWD_KEY, []), x = log.find(y => y.k === k);
+  if (x) { x.ord = 1; if (!x.m) { x.m = "fill"; x.mAuto = 1; } if (x.mAuto) { if (mkt) x.mk = "market"; else delete x.mk; } lsSet(FWD_KEY, log); }
+}
+// 取消已成交（或還沒結束就清除標示）：回到「有掛單」，自動記的「有成交」拿掉
+function fwdUnfill(inst, bar, b, ts) {
+  const O = fwdOrd(), k = `${inst}|${bar}|${b}|${ts}`;
+  if (O.k[k] === 2) O.k[k] = 1; if (O.mk) delete O.mk[k]; lsSet(FWD_ORD, O);
+  const log = lsJSON(FWD_KEY, []), x = log.find(y => y.k === k);
+  if (x?.mAuto) { delete x.m; delete x.mAuto; delete x.mk; lsSet(FWD_KEY, log); }
 }
 function fwdMarkOrd(inst, bar, b, ts) {
   const O = fwdOrd(), k = `${inst}|${bar}|${b}|${ts}`; O.k[k] = 1; lsSet(FWD_ORD, O);
@@ -724,14 +763,16 @@ function fwdLog(res) {
     if (i == null) {
       const rk = r.e.risk;
       log.push({ k, inst: res.inst, bar: res.bar, b: p.b, ts: r.e.ts, long: r.long ? 1 : 0, en: r.entry, tp: r.tp, sl: r.sl, seen: Date.now(),
-        high: rk?.high ? 1 : 0, risk: rk ? [...rk.tags, ...(rk.against ? ["日線逆向"] : [])] : [], st, at, rt, ...(ord.k[k] ? { ord: 1 } : {}) });
+        high: rk?.high ? 1 : 0, risk: rk ? [...rk.tags, ...(rk.against ? ["日線逆向"] : [])] : [], st, at, rt, ...(ord.k[k] ? { ord: 1 } : {}), ...(ord.k[k] === 2 ? { m: "fill", mAuto: 1, ...(ord.mk?.[k] ? { mk: "market" } : {}) } : {}), ...(st === "void" ? { vr: fwdVr(r) } : {}) });
       idx.set(k, log.length - 1); ch = true; continue;
     }
     const x = log[i];
     if (!x.ord && ord.k[k]) { x.ord = 1; ch = true; }
+    if (ord.k[k] === 2 && !x.m) { x.m = "fill"; x.mAuto = 1; if (ord.mk?.[k]) x.mk = "market"; ch = true; }   // 使用者按了「我已成交」＝實際成交
     if (FWD_DONE.has(x.st) || x.chg) continue;
     if (x.en !== r.entry || x.tp !== r.tp || x.sl !== r.sl) { x.chg = 1; ch = true; continue; }
     if (x.st !== st || x.at !== at || x.rt !== rt) { Object.assign(x, { st, at, rt }); ch = true; }
+    if (st === "void" && x.vr !== fwdVr(r)) { x.vr = fwdVr(r); ch = true; }
   }
   if (!ch) return;
   log.sort((a, b) => a.ts - b.ts);
@@ -777,9 +818,12 @@ function scoreStats(trades, tp, sl, now) {
 // 兩個都有時：手機用精確模式、而且比內建新才換成手機的；快速模式偏保守（XRP 每單 +0.24% vs 精確 +0.42%），不蓋過內建
 const SC_LOCAL = "scoreLocal";
 const SCORE_K1 = "2026-12-20";   // 這天起健康檢查的高風險訊號照系統追蹤（佔住這條線、不算成績）；之前產生的內建成績單是把它們直接拿掉
+// 規則版本：2＝加了「沒碰到取值價就先到止損價＝作廢」；手機上舊版本算的結果不蓋過內建（沒有內建時照用，詳細頁會提醒重新檢查）
+const SC_RV = 2;
+const scoreLocalOld = (inst, bar, b) => { const L = lsJSON(SC_LOCAL, {})[`${inst}|${bar}|${b}`]; return !!L && !((L.rv || 0) >= SC_RV); };
 function scoreSrc(inst, bar, b) {
   const L = lsJSON(SC_LOCAL, {})[`${inst}|${bar}|${b}`], B = typeof SCORE === "undefined" ? null : SCORE.data[`${inst}|${bar}|${b}`];
-  if (L && (!B || (L.mode === "fine" && L.updated >= SCORE.updated))) return { ...L, local: true };
+  if (L && (!B || (L.mode === "fine" && (L.rv || 0) >= SC_RV && L.updated >= SCORE.updated))) return { ...L, local: true };
   return B ? { ...B, updated: SCORE.updated, since: SCORE.since, mode: "fine" } : null;
 }
 const gradeOk = g => { const f = lsJSON("alertGrade", "all"); return !g || f === "all" || g === "g" || (f === "gy" && g === "y"); };
@@ -804,7 +848,7 @@ const SC = (() => {
       <tr><td>單數</td><td class="num">${R.n}</td></tr>
       <tr><td>每單（扣成本）</td><td class="num ${cl(R.m)}"><b>${sg(R.m)}</b></td></tr>
       <tr><td>t 值（≥ 2 才算明顯）</td><td class="num">${R.t.toFixed(1)}</td></tr>
-      <tr><td>賺的比例／打平要</td><td class="num">${(R.w * 100).toFixed(0)}%／${(be(tp, sl) * 100).toFixed(0)}%</td></tr>
+      <tr><td>止盈比例／打平要</td><td class="num">${(R.w * 100).toFixed(0)}%／${(be(tp, sl) * 100).toFixed(0)}%</td></tr>
       <tr><td>逐年</td><td class="num">${R.ys.map((v, i) => `<span class="${cl(v)}">${String(R.y0 + i).slice(2)}年 ${sg(v)}</span>`).join("<br>")}</td></tr>
       <tr><td>近 6 個月</td><td class="num ${cl(R.l6m)}">${R.l6n ? `${sg(R.l6m)}（${R.l6n} 單）` : "—"}</td></tr>
       <tr><td>最多連虧</td><td class="num">${R.mx} 單</td></tr>
@@ -819,6 +863,7 @@ const SC = (() => {
     const pos = core.filter(r => r[1] > 0).length;
     const main = R.none ? D : R, G = GRADE[main.g], [ftp, fsl] = main.k.split("/").map(Number), F = fwd(inst, bar, b, { tp: ftp, sl: fsl, unit: "%" });
     return `<h2>${esc(head)}</h2>
+      ${scoreLocalOld(inst, bar, b) ? `<div class="pp-note err">⚠ 這支手機的結果是舊規則算的，規則已改，請重新健康檢查。${R.S.local ? "" : "（目前先顯示內建成績單）"}</div>` : ""}
       <div class="sc-big g-${main.g}">${G.ic} ${G.name}<small>${G.say}</small></div>
       ${R.none ? `<div class="pp-note">你目前的止盈止損 ＋${p.tp}${p.unit === "%" ? "%" : ""}／－${p.sl}${p.unit === "%" ? "%" : ""} 沒有預先算好的成績（只算了常見的組合），以下是預設 ＋${PLAN_DEFAULT.tp}%／－${PLAN_DEFAULT.sl}% 的成績；要看你這組請到回測頁自己跑。</div>`
         : `<div class="pp-note">依你目前的止盈止損 <b>＋${p.tp}%／－${p.sl}%</b>（${srcName}）。</div>`}
@@ -890,7 +935,7 @@ const FWD = (() => {
     const body = sheet.querySelector("#fwdBody"), days = isFinite(start) ? Math.max(0, (Date.now() - start) / 864e5) : 0;
     const groups = new Map(); for (const x of log) { const g = `${x.inst.replace("-USDT-SWAP", "").replace("-USDT", "（現貨）")} ${x.bar} MA${x.b}`; groups.has(g) || groups.set(g, []); groups.get(g).push(x); }
     const cnt = k => log.filter(x => x.st === k).length;
-    const O = fwdOrd(), ent = log.filter(x => x.at != null), mk = k => ent.filter(x => fwdMk(x, O) === k).length, mf = mk("fill"), mm = mk("miss"), mn = mk("none");
+    const O = fwdOrd(), ent = log.filter(x => x.at != null), mk = k => ent.filter(x => fwdMk(x, O) === k).length, mkt = ent.filter(x => fwdMk(x, O) === "fill" && x.mk === "market").length, mf = mk("fill") - mkt, mm = mk("miss"), mn = mk("none");
     const todo = ent.filter(x => !fwdMk(x, O));
     const shown = (filter === "high" ? log.filter(x => x.high) : filter === "mark" ? todo : log).slice(-40).reverse();
     body.innerHTML = `
@@ -912,16 +957,18 @@ const FWD = (() => {
       <h3>實際成交</h3>
       <div class="pp-note">回測假設價格碰到取值價就成交（再加穿價 0.05%）。實際掛單要排隊，有沒有成交只有你在交易所看得到，所以要靠你確認：
         <br>・沒有「📌 我已掛這一單」標示的單：自動記為<b>沒下單</b>（不算進成交比例）。
-        <br>・有標示、價格也碰到的單：列在「待確認」，請點<b>有成交</b>或<b>碰到沒成交</b>。網頁不會自動當成有成交，否則就驗證不了穿價的假設。
-        <br>${mf + mm ? `目前 <b>${mm}</b>／${mf + mm} 單碰到沒成交（${(mm / (mf + mm) * 100).toFixed(0)}%）` : "還沒有確認的單"}${mn ? `；沒下單 ${mn} 單` : ""}${todo.length ? `；<b>待確認 ${todo.length} 單</b>` : ""}。</div>
+        <br>・在取值總覽按過「✅ 我已成交」的單：自動記成<b>有成交</b>（按「取消已成交」會拿掉）。按的時候現價已在取值價錯的那一邊（一般限價單直接用市價成交）的，記成<b>市價直接成交</b>，不算進「碰到沒成交」的比例。
+        <br>・其他有標示、價格也碰到的單：列在「待確認」，請點<b>有成交</b>或<b>碰到沒成交</b>。網頁不會自動當成有成交，否則就驗證不了穿價的假設。
+        <br>${mf + mm ? `目前 <b>${mm}</b>／${mf + mm} 單碰到沒成交（${(mm / (mf + mm) * 100).toFixed(0)}%）` : "還沒有確認的單"}${mkt ? `；市價直接成交 ${mkt} 單（不算進比例）` : ""}${mn ? `；沒下單 ${mn} 單` : ""}${todo.length ? `；<b>待確認 ${todo.length} 單</b>` : ""}。</div>
       <div class="pp-seg">${[["all", "全部"], ["high", "⚠ 高風險"], ["mark", `待確認${todo.length ? ` ${todo.length}` : ""}`]].map(([k, t]) => `<button data-fwdf="${k}" aria-pressed="${filter === k}">${t}</button>`).join("")}</div>
       <div class="fwd-list">${shown.length ? shown.map(x => {
         const d = pxd(x.inst, x.en), nm = `${x.inst.replace("-USDT-SWAP", "").replace("-USDT", "（現貨）")} ${x.bar} MA${x.b}`;
         const res = x.st === "tp" || x.st === "sl" ? ` <b class="${cls(net(x))}">${sgn(net(x))}</b>` : "";
         return `<div class="fwd-i"><div><b>${esc(nm)}</b> <span class="${x.long ? "up" : "down"}">${x.long ? "做多" : "做空"}</span> ${fmt(x.en, d)}
           <small>${tw(x.ts)}</small></div>
-          <div>${ST[x.st] || x.st}${res}${x.high ? ` <span class="risk">⚠ ${esc(x.risk.join("、"))}</span>` : ""}</div>
+          <div>${ST[x.st] || x.st}${x.st === "void" && FWD_VR[x.vr] ? `（${FWD_VR[x.vr]}）` : ""}${res}${x.high ? ` <span class="risk">⚠ ${esc(x.risk.join("、"))}</span>` : ""}</div>
           ${x.at != null ? `${fwdAuto(x, O) ? `<div class="pp-note">自動：這一單沒有掛單標示 → 沒下單（有下單的話請點「有成交」或「碰到沒成交」）</div>`
+            : x.m === "fill" && x.mk === "market" ? `<div class="pp-note">市價直接成交：你按「✅ 我已成交」時現價已在取值價錯的那一邊，不算進「碰到沒成交」比例</div>`
             : x.m ? "" : x.ord || O.k[x.k] ? `<div class="pp-note">📌 你有標示掛單，網頁推算價格已碰到取值價，請確認：</div>`
             : `<div class="pp-note">這一單在開始自動判斷之前，請自己標記：</div>`}
             <div class="pp-seg fwd-m">${MK.map(([k, t]) => `<button data-fwdm="${esc(x.k)}" data-v="${k}" aria-pressed="${fwdMk(x, O) === k}">${t}</button>`).join("")}</div>` : ""}</div>`;
@@ -930,9 +977,9 @@ const FWD = (() => {
   }
   function csv() {
     const all = lsJSON(FWD_KEY, []), O = fwdOrd(), t = v => v == null ? "" : new Date(v).toISOString();
-    const head = ["inst", "bar", "line", "signal_utc", "side", "entry", "tp", "sl", "high_risk", "risk", "status", "entered_utc", "end_utc", "net_pct", "manual", "order_marked", "plan_changed", "first_seen_utc"];
-    const rows = all.map(x => [x.inst, x.bar, x.b, t(x.ts), x.long ? "long" : "short", x.en, x.tp, x.sl, x.high, x.risk.join("/"), x.st, t(x.at), t(x.rt),
-      x.st === "tp" || x.st === "sl" ? net(x).toFixed(4) : "", x.m || (fwdAuto(x, O) ? "none(auto)" : ""), x.ord ? 1 : "", x.chg ? 1 : "", t(x.seen)]);
+    const head = ["inst", "bar", "line", "signal_utc", "side", "entry", "tp", "sl", "high_risk", "risk", "status", "void_reason", "entered_utc", "end_utc", "net_pct", "manual", "order_marked", "plan_changed", "first_seen_utc"];
+    const rows = all.map(x => [x.inst, x.bar, x.b, t(x.ts), x.long ? "long" : "short", x.en, x.tp, x.sl, x.high, x.risk.join("/"), x.st, x.st === "void" ? x.vr || "" : "", t(x.at), t(x.rt),
+      x.st === "tp" || x.st === "sl" ? net(x).toFixed(4) : "", x.m ? x.m + (x.mk === "market" ? "(market)" : "") : fwdAuto(x, O) ? "none(auto)" : "", x.ord ? 1 : "", x.chg ? 1 : "", t(x.seen)]);
     const blob = new Blob(["\ufeff" + [head, ...rows].map(r => r.join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a"), d = new Date();
     a.href = URL.createObjectURL(blob); a.download = `forward-log-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}.csv`;
@@ -958,7 +1005,7 @@ const FWD = (() => {
           else apply();
           return; }
         const m = e.target.closest("[data-fwdm]");
-        if (m) { const log = lsJSON(FWD_KEY, []), x = log.find(y => y.k === m.dataset.fwdm); if (x) { x.m = x.m === m.dataset.v ? undefined : m.dataset.v; lsSet(FWD_KEY, log); } render(); }
+        if (m) { const log = lsJSON(FWD_KEY, []), x = log.find(y => y.k === m.dataset.fwdm); if (x) { x.m = x.m === m.dataset.v ? undefined : m.dataset.v; delete x.mAuto; if (x.m !== "fill") delete x.mk; lsSet(FWD_KEY, log); } render(); }
       });
     }
     sheet.hidden = false; document.documentElement.classList.add("pp-lock"); render();
@@ -1000,8 +1047,8 @@ function previewCheck(res, silent) {
     // 上一根預告過的 K 棒已收盤：收盤結果有取值＝成立（正式提醒會另外跳），沒有＝取消
     if (s0 && s0.ts !== liveTs) {
       const ok = p.events.some(x => x.ts === s0.ts && x.rule);
-      const mine = getOrder(res.inst, p.b, res.bar), preOrd = mine?.pre && mine.ts === s0.ts ? "，你已預先掛單，請撤單" : "";
-      if ((s0.done || preOrd) && !ok && !silent) msgs.push(`${name} ${res.bar} MA${p.b} 預告取消：收盤時交叉消失，沒有取值${preOrd}`);
+      const mine = getOrder(res.inst, p.b, res.bar), my = mine?.pre && mine.ts === s0.ts, preOrd = !my ? "" : mine.mf ? "，你的單已成交，請考慮平倉，平倉後按「我已手動出場」" : "，你已預先掛單，請撤單";
+      if ((s0.done || preOrd) && !ok && !silent) { msgs.push(`${name} ${res.bar} MA${p.b} 預告取消：收盤時交叉消失，沒有取值${preOrd}`); if (my) (res.preMsg = res.preMsg || new Set()).add(p.b); }   // 「我的單」的提醒（ordAlerts）同一件事不再跳
       delete st[key];
     }
     const cur = st[key];
@@ -1021,8 +1068,9 @@ function previewCheck(res, silent) {
       }
       res.preview[p.b] = { ts: liveTs, value: e.value, golden: e.golden, ready: c.done, close: closeAt(liveTs) };
     } else if (cur) {
-      const mine = getOrder(res.inst, p.b, res.bar), preOrd = mine?.pre && mine.ts === cur.ts ? "；你已預先掛單，請考慮撤單" : "";
-      if (cur.done && !silent) msgs.push(`${name} ${res.bar} MA${p.b} 預告取消：交叉又消失了（K 棒還沒收盤，可能再出現）${preOrd}`);
+      const mine = getOrder(res.inst, p.b, res.bar), my = mine?.pre && mine.ts === cur.ts;
+      const preOrd = !my ? "" : mine.mf ? "；你的單已成交，K 棒還沒收盤，交叉可能再出現；收盤後沒有取值再考慮平倉" : "；你已預先掛單，請考慮撤單";
+      if (cur.done && !silent) { msgs.push(`${name} ${res.bar} MA${p.b} 預告取消：交叉又消失了（K 棒還沒收盤，可能再出現）${preOrd}`); if (my) (res.preMsg = res.preMsg || new Set()).add(p.b); }
       delete st[key];
     }
   }
