@@ -317,13 +317,13 @@
       <li>🟢 有優勢：四個條件都要符合 — 平均每單 ≥ +0.10%；統計 t 值 ≥ 2（賺不是運氣）；至少 3／4 的年份是賺的；最近 6 個月平均沒有轉虧。</li>
       <li>🟡 微弱：每單平均是正的，但上面 🟢 的條件沒有全部符合。</li>
       <li>卡片上的燈號，看的是「你目前設定的那組止盈止損」的成績；換了止盈止損，燈號也會跟著換。設定不在測過的組合裡時，成績單會顯示「這組沒算過」。</li>
-      <li>手機自算（精確模式）比內建成績單新的時候，會用手機自算的；快速模式的結果不會蓋過內建成績單，也不會蓋過這支手機之前精確模式的結果。精確模式有小週期 K 棒讀不到時（網路或 OKX 限速），結果不存。</li>
+      <li>手機自算（精確模式）比內建成績單新的時候，會用手機自算的；快速模式的結果不會蓋過內建成績單，也不會蓋過這支手機之前精確模式的結果（舊規則算的精確結果除外，會被新的結果取代）。精確模式有小週期 K 棒讀不到時（網路或 OKX 限速），結果不存。</li>
       <li>燈號是過去資料的統計，不保證未來會賺。</li>
     </ul>
   </details>
   </div>
 </main>
-<script src="common.js?v=96"></script>
+<script src="common.js?v=98"></script>
 <script>
 "use strict";
 // ================= 設定 =================
@@ -346,7 +346,7 @@ const SIDE_TXT = { both: "", long: "・只做多", short: "・只做空", trend:
 const riskTxt = (r, strat) => r === "skip" && strat !== "A" ? "・略過高風險" : "";
 const isA = () => cfg.strat === "A";
 // 選的週期不是 2 小時：提醒內建成績單、交叉取值都只用 2 小時
-const BAR_ONLY = "內建成績單和交叉取值都只用 2 小時；其他週期只供參考";
+const BAR_ONLY = "內建成績單只有 2 小時；你平常交易用 2 小時，其他週期只供參考";
 const barHintSet = (id, bar) => { const el = $(id); if (!el) return; el.hidden = bar === "2H"; el.textContent = bar === "2H" ? "" : BAR_ONLY; };
 const barName = b => (typeof BAR_NAME !== "undefined" && BAR_NAME[b]) || b;
 const lineLab = b => b === "A" ? "策略A" : `MA${b}`;
@@ -1050,7 +1050,7 @@ const scanCurPlan = () => { const ps = usedPlans(); if (!ps.length || ps.some(p 
 const scanForKey = cp => cp ? `${cp.tp}/${cp.sl}` : "";
 function scanWarn(tps, sls, curPlan) {
   const w = [];
-  if (tps.some(x => x < 1.5)) w.push("止盈低於 1.5%：手續費和滑價會吃掉大半，過去 5 年這幾組都偏差。");
+  if (tps.some(x => x < 1.5)) w.push("止盈低於 1.5%：手續費和滑價佔的比例較高，每單賺得少，結果對成本很敏感（內建成績單裡這幾組平均比 2.5／2.4 差）。");
   if (sls.some(x => x < 1.5)) w.push(`止損低於 1.5%：${barName(last?.bar || cfg.bar)} K 棒的正常波動就容易碰到。`);
   if (tps.length * sls.length > 36) w.push(`共 ${tps.length * sls.length} 組：格子越多越容易挑到「剛好運氣好」的那格，也比較慢，建議 36 組以內。`);
   if (curPlan && !(tps.includes(curPlan.tp) && sls.includes(curPlan.sl))) w.push(`你目前的 ${curPlan.tp}%／${curPlan.sl}% 不在裡面，找完看不到它排第幾。`);
