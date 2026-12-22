@@ -809,7 +809,8 @@ function render() {
       const ended = !(["wait", "profit", "loss"].includes(R.status) && !isDone(id, R));   // 跟收合時的判斷一樣
       // 預告（下一單）獨立一塊放在這條線上方：不跟已結束的那單混在一起、也不會跟著變暗
       // 預先掛單（還沒收盤確認）的「📌 我的單」放在預告區塊裡，不放在下面已結束的那一單
-      const preOrd = p.order?.pre && !p.order.R && p.order.ts !== R?.e.ts, pvOb = pre && preOrd ? ordBar(id, p, orderState(id, p)) : "";
+      const pvD = r.preview?.[p.b], preOrd = p.order?.pre && !p.order.R && pvD && p.order.ts === pvD.ts,   // 跟收合列同一個判斷：只有這次預告的預先掛單才放進預告區塊
+        pvOb = pre && preOrd ? ordBar(id, p, orderState(id, p)) : "";
       const pvBox = pre ? `<div class="box pbox pvbox" style="border-left-color:${esc(colorOf(p.b))}"><h3><span style="display:flex;gap:6px;align-items:center">${mtag(p)}<span class="badge pre">⏳ 預告・下一單</span></span></h3>${pvOb ? `<div class="pord">${pvOb}</div>` : ""}<div class="ppre">${pre}</div></div>` : "";
       return `${pvBox}<div class="box pbox${ended ? " ended" : ""}" style="border-left-color:${esc(colorOf(p.b))}">
         <h3><span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${mtag(p)}${dir(R)}${ended ? "" : riskChip(R)}</span><span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">${statusChip(id, R)}${isDone(id, R) ? (() => { const os = orderState(id, p); return os?.live || os?.need ? "" : NEXT; })() : ""}</span></h3>
@@ -822,7 +823,7 @@ function render() {
       </div>`;
     };
     const detail = r.pairs.map(p => dBox(p)).join("");
-    // 收合時每條線一列；有預告時預告列放在這條線最上面（亮起的 MA 標籤＋「預告取值」）；點 MA 標籤可以只展開這條線
+    // 收合時每條線一列；有預告時預告列放在這條線最上面（亮起的 MA 標籤＋「預告取值」）；點那一條線的整列可以只展開這條線
     const lines = r.pairs.map(p => {
       const R = p.round, pv = r.preview?.[p.b], pre = preLine(id, p, pv, d, true), lk = `${id}|${p.b}`, lop = lineOpen.has(lk);
       // 預先掛單（還沒收盤確認）的「📌 我的單」放在預告列，不放在下面舊的那一輪（跟展開時一樣）
@@ -830,9 +831,11 @@ function render() {
       const tag = `<span class="ltag" data-lopen="${esc(lk)}" role="button" tabindex="0" aria-expanded="${lop}" title="${lop ? "收起這條線" : "只展開這條線"}">${mtag(p)}<i class="lchev">${lop ? "▴" : "▾"}</i></span>`, LK = ` data-lk="${esc(lk)}"`;
       const preRow = pre && !lop ? `<div class="pl prerow"${LK} style="--mc:${esc(colorOf(p.b))}">${tag}<span class="v">${pv.ready ? `約 ${fmt(pv.value, d)}` : ""}</span><span class="s">${pv.ready ? `<span class="dir ${pv.golden ? "long" : "short"}">${pv.golden ? "做多" : "做空"}</span>` : ""}${pv.ready ? '<span class="badge pre on">⏳ 預告取值</span>' : '<span class="badge pre">確認中</span>'}</span>${preOb}${pre}</div>` : "";
       if (lop) {   // 只展開這條線：標題列＋這條線的完整區塊（含預告區塊）
-        const st = R ? `<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}</span>` : `<span class="none">近期沒有符合規則的交叉</span>`;
+        // 有預告：標題列顯示預告（跟收合時一樣，預告在這條線最上面、標籤亮起）；沒有才顯示這一輪
+        const st = pre ? `<span class="v">${pv.ready ? `約 ${fmt(pv.value, d)}` : ""}</span><span class="s">${pv.ready ? `<span class="dir ${pv.golden ? "long" : "short"}">${pv.golden ? "做多" : "做空"}</span><span class="badge pre on">⏳ 預告取值</span>` : '<span class="badge pre">確認中</span>'}</span>`
+          : R ? `<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}</span>` : `<span class="none">近期沒有符合規則的交叉</span>`;
         const endedL = R && !(["wait", "profit", "loss"].includes(R.status) && !isDone(id, R));   // 已結束的線：標題列也變暗（跟下面的區塊一致）
-        return `<div class="pl lop${endedL ? " ended" : ""}"${LK} style="--mc:${esc(colorOf(p.b))}">${tag}${st}</div><div class="ldet">${dBox(p)}</div>`;
+        return `<div class="pl lop${pre ? " prerow" : endedL ? " ended" : ""}"${LK} style="--mc:${esc(colorOf(p.b))}">${tag}${st}</div><div class="ldet">${dBox(p)}</div>`;
       }
       if (!R) { const os = orderState(id, p);
         return `${preRow}<div class="pl"${LK} style="--mc:${esc(colorOf(p.b))}">${tag}<span class="none">近期沒有符合規則的交叉</span>${preOb ? "" : ordBar(id, p, os)}</div>`; }
@@ -1363,6 +1366,7 @@ $("list").addEventListener("toggle", e => {
     return;
   }
   openRows.delete(id);
+  if ([...lineOpen].some(k => k.startsWith(id + "|"))) { [...lineOpen].forEach(k => { if (k.startsWith(id + "|")) lineOpen.delete(k); }); render(); }   // 收合整張卡片：單獨展開的線也一起收起
   if (editing?.id === id) { stashEdit(); render(); }               // 收合卡片：止盈止損設定也收起來
   if (row.dataset.auto) { delete row.dataset.auto; return; }
   // 在黏住的標題列按下收合時，把畫面拉回這張卡片
