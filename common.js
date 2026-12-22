@@ -840,7 +840,9 @@ const SC = (() => {
       return Math.abs(d(x.tp) - +plan.tp) <= tol && Math.abs(d(x.sl) - +plan.sl) <= tol; };   // 止盈止損價有捨去到最小價格單位，容許 1.5 格的差
     const xs = all.filter(x => !x.high && same(x));
     const v = xs.map(x => x.st === "tp" ? Math.abs(x.tp - x.en) / x.en * 100 - SC_COST.tp : -Math.abs(x.sl - x.en) / x.en * 100 - SC_COST.sl);
-    return { n: v.length, m: v.length ? v.reduce((a, c) => a + c, 0) / v.length : 0, high: all.filter(x => x.high).length, other: all.filter(x => !x.high && !same(x)).length };
+    // 市價直接成交、之後先到止損價而作廢的單：系統記作廢（不算進平均），但你實際是虧了一次止損，另外寫出筆數
+    const mkv = lsJSON(FWD_KEY, []).filter(x => x.inst === inst && x.bar === bar && x.b === b && x.mk === "market" && x.st === "void" && x.vr === "sl").length;
+    return { n: v.length, m: v.length ? v.reduce((a, c) => a + c, 0) / v.length : 0, high: all.filter(x => x.high).length, other: all.filter(x => !x.high && !same(x)).length, mkv };
   }
   function block(R, title) {
     const [tp, sl] = R.k.split("/").map(Number);
@@ -870,7 +872,7 @@ const SC = (() => {
       ${block(main, R.none ? `預設 ＋${PLAN_DEFAULT.tp}%／－${PLAN_DEFAULT.sl}%` : `＋${p.tp}%／－${p.sl}%`)}
       ${!R.none && R.k !== D.k ? `<div class="pp-note">對照預設 ＋${PLAN_DEFAULT.tp}%／－${PLAN_DEFAULT.sl}%：${GRADE[D.g].ic} 每單 <b class="${cl(D.m)}">${sg(D.m)}</b>（${D.n} 單、t ${D.t.toFixed(1)}）。</div>` : ""}
       <div class="pp-note">換其他止盈止損看看：常見的 ${core.length} 組裡有 <b>${pos}</b> 組是賺的${core.length ? (pos >= core.length * 0.8 ? "——大部分組合都賺，代表這條線本身有優勢，不是剛好挑到一組好數字。" : pos <= core.length * 0.4 ? "——大部分組合都虧，換數字救不太回來。" : "——好壞參半。") : ""}</div>
-      <div class="pp-note">📒 前瞻紀錄（開始記錄後的真實結果，跟上面同樣不算高風險、只算 ＋${ftp}%／－${fsl}% 這組）：${F.n ? `<b class="${cl(F.m)}">${sg(F.m)}</b>／單（${F.n} 單${F.n < 30 ? "，還太少，先別下結論" : ""}）` : "還沒有符合的已結束單。"}${F.high || F.other ? `<br><small>沒算進來：${[F.high && `高風險 ${F.high} 單`, F.other && `其他止盈止損 ${F.other} 單`].filter(Boolean).join("、")}（在「📒 前瞻紀錄」面板看得到）。</small>` : ""}<br><small>前瞻紀錄跟取值總覽一樣，價格碰到取值價就算成交；上面的成績要穿過取值價 0.05% 才算，比較保守，兩者會有一點差。</small></div>
+      <div class="pp-note">📒 前瞻紀錄（開始記錄後系統的前瞻結果，跟上面同樣不算高風險、只算 ＋${ftp}%／－${fsl}% 這組）：${F.n ? `<b class="${cl(F.m)}">${sg(F.m)}</b>／單（${F.n} 單${F.n < 30 ? "，還太少，先別下結論" : ""}）` : "還沒有符合的已結束單。"}${F.high || F.other || F.mkv ? `<br><small>沒算進來：${[F.high && `高風險 ${F.high} 單`, F.other && `其他止盈止損 ${F.other} 單`, F.mkv && `市價直接成交後先到止損價作廢 ${F.mkv} 單（系統記作廢，你實際已虧止損）`].filter(Boolean).join("、")}（在「📒 前瞻紀錄」面板看得到）。</small>` : ""}<br><small>前瞻紀錄跟取值總覽一樣，價格碰到取值價就算成交；上面的成績要穿過取值價 0.05% 才算，比較保守，兩者會有一點差。</small></div>
       <details class="dhelp"><summary>ⓘ 這些數字怎麼來的？</summary><div class="pp-note">
         ${R.S.local ? `這支手機在 ${R.S.updated} 自己分析的（${R.S.mode === "fine" ? "精確" : "快速"}模式${R.S.mode === "fine" ? "" : "：交叉當根不算進場、同一根 K 棒分不出先後一律算止損，<b>數字明顯偏保守、燈號可能低一級</b>，要定案請用精確模式重新分析"}）。` : `內建資料（研究程式、精確模式）。${!SCORE.k1 && R.S.updated < SCORE_K1 ? "這份是舊算法：高風險訊號直接拿掉、不佔住這條線；現在回測頁的健康檢查改成跟取值總覽一樣照常追蹤（佔住這條線、只是不算成績），在手機上重新檢查的數字會有些不同。" : ""}`}
         ${R.S.from} 起（${R.S.since} 年以前的不算）到 ${R.S.updated} 的 ${bar} K 棒，用跟回測頁健康檢查一樣的規則：略過高風險訊號（照取值總覽一樣追蹤，只是不算成績）、價格要穿過取值價 0.05% 才算成交（取值總覽碰到就算，這裡比較保守）；每單扣手續費（進場 0.02%、止盈 0.02%、止損 0.05%）與止損滑價 0.03%。<br>
@@ -1223,7 +1225,7 @@ const XC = (() => {
       const LL = r.round ? r.round.e : r.latest; if (!LL) return;
       const ended = r.round && !liveR(r.round);
       if (ended ? opt.ended === false : opt.live === false) return;   // 已結束的單：虛線、標籤變淡，標籤寫出狀態（跟卡片變暗一致）
-      const v = LL.value, color = colorOf(r.b), text = `${result.bar} MA${r.b}取值 ${fmt(v, pxd(result.inst, v))}${ended ? `（${ST_NAME[r.round.status] || "已結束"}）` : ""}`;
+      const v = LL.value, color = colorOf(r.b), text = `${result.bar} MA${r.b}取值 ${fmt(v, pxd(result.inst, v))}${ended ? `（${r.round.status === "void" ? `作廢・${r.round.cancelSL ? "先到止損價" : "越過 MA90"}` : ST_NAME[r.round.status] || "已結束"}）` : ""}`;
       let yy, label = text;
       ctx.globalAlpha = ended ? 0.45 : 1;
       if (v >= lo && v <= hi) {
@@ -1247,13 +1249,13 @@ const XC = (() => {
       const A = lsJSON("showA", false) && opt.A !== false ? result.A?.round : null;
       if (liveR(A)) items.push(["進場", A.entry, "#f0b429", "策略A"], ["止盈", A.tp, "#2ea043", "策略A"], ["止損", A.sl, "#f85149", "策略A"]);
       // 預告（還沒收盤）：預告取值線（你標示了預先掛單就寫「預掛」）和預估止盈止損，收盤前價格還會變
-      if (opt.pre !== false) (opt.preList || []).forEach(v => { const who = `MA${v.b}`, w = v.mine ? "預掛" : "預告";
+      if (opt.pre !== false) (opt.preList || []).forEach(v => { const who = `MA${v.b}`, w = v.filled ? "已成交" : v.mine ? "預掛" : "預告";   // 按了「我已成交」：圖上寫已成交（價格仍是系統的取值與止盈止損）
         items.push([`${w} 約`, v.value, "#d29922", who], ...(opt.tpsl === false ? [] : [[`${w}止盈`, v.tp, "#2ea043", who], [`${w}止損`, v.sl, "#f85149", who]])); });
       items.filter(x => x[1] != null).sort((p, q) => p[1] < lo && q[1] < lo ? p[1] - q[1] : q[1] - p[1]).forEach(([t, v, c, who]) => {
         const inView = v >= lo && v <= hi, txt = `${result.bar} ${who} ${t} ${fmt(v, pxd(result.inst, v))}`;
         let yy = inView ? y(v) : v > hi ? y(hi) + 10 : y(lo) - 10;
         const label = inView ? txt : (v > hi ? "↑ " : "↓ ") + txt;
-        if (inView) { ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.setLineDash(t === "進場" || /約$/.test(t) ? [6, 4] : /^預/.test(t) ? [1, 5] : [2, 4]);
+        if (inView) { ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.setLineDash(t === "進場" || /約$/.test(t) ? [6, 4] : /^(預|已成交)/.test(t) ? [1, 5] : [2, 4]);
           ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x1, yy); ctx.stroke(); ctx.setLineDash([]); }
         const w = ctx.measureText(label).width + 10; yy = place(yy, x1 - 4 - w, x1 - 4);
         ctx.fillStyle = "rgba(13,17,23,0.6)"; ctx.fillRect(x1 - 4 - w, yy - 8, w, 16);
