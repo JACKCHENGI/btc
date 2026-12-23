@@ -110,6 +110,7 @@
   #xStick .chev { font-size:12px; font-weight:700; color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:2px 9px; white-space:nowrap; }
   #xStick .rprice.sm { font-size:12px; }
   #xStick .chev::before { content:"收合 ▴"; }
+  #xStick .chev[data-lon]::before { content:"收合 " attr(data-lon) " ▴"; }   /* 卡片只展開一條線時 */
 </style>
 </head>
 <body>
