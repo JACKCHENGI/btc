@@ -96,7 +96,7 @@
   .pl { display:grid; grid-template-columns: auto auto minmax(0, 1fr); gap:4px 10px; align-items:center; font-size:13px; padding:6px 0; }
   .pl + .pl { border-top:1px dashed var(--line); }
   /* 每條線（含它的預告列、展開區塊）一個框：左邊粗色條＝這條 MA 線的顏色，底色帶一點同色，線和線之間留空隙，不容易看錯是哪條線 */
-  .lg { border:1px solid var(--line); border-left:5px solid var(--mc); border-radius:12px; padding:2px 6px 2px 8px; margin:2px 0; background:color-mix(in srgb, var(--mc) 6%, transparent); }
+  .lg { border:3px solid var(--mc); border-radius:12px; padding:2px 6px 2px 8px; margin:2px 0; background:color-mix(in srgb, var(--mc) 6%, transparent); }
   .lg > .pl + .pl { border-top:1px dashed var(--line); }
   .lg .pl .oinfo, .lg .pbox { border-left:1px solid var(--line); }   /* 框外已經有這條線的色條：裡面的掛單資訊、區塊不再重複一條同色粗線 */
   .lg .pbox.pvbox { border-left-color:var(--warn); }
@@ -210,6 +210,7 @@
   .ord.todo { color:var(--fg); border-style:dashed; border-color:var(--muted); font-weight:600; }
   button.ord { font-family:inherit; cursor:pointer; text-align:left; line-height:1.5; }
   .ord em { font-style:normal; font-weight:400; color:var(--accent); margin-left:8px; }
+  .ord .todoadd { font:inherit; font-weight:600; color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); border:1px solid var(--accent); border-radius:6px; padding:2px 8px; margin-left:8px; cursor:pointer; }   /* 只有這顆按鈕會標示掛單；旁邊的字點了＝展開這條線 */
   .plsum { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); }
   .plsum b { font:700 13px var(--mono); }
   .plsum .pk { font-size:11px; font-weight:700; color:#0d1117; background:var(--muted); border-radius:4px; padding:0 6px; }
@@ -728,7 +729,7 @@ function checkAll(res) { checkAlerts(res); ordAlerts(res); }
 // 系統這一輪已結束、但你的單比較晚成交還在持倉：卡片照系統變暗（使用者決定 O3-B），加一句說明免得以為系統怎麼了
 // 預先掛單還沒收盤確認（o.pre、沒有 o.R）：那是下一單，跟這一輪無關，不說明
 const lateNote = (R, os, ended, o) => !ended || !os?.live || !R || !o || (o.pre && !o.R) ? "" : `<div class="late">ⓘ 系統這次取值的紀錄已結束（${{ tp: "已止盈", sl: "已止損", expired: "未進場", void: `作廢（${R.cancelSL ? "先到止損價" : "越過 MA90"}）` }[R.status] || "已結束"}），所以卡片變暗；${o.mf ? "你已手動標示成交、還在持倉中" : "你的單比較晚成交、還在持倉中"}${o.R ? "，網頁照常追蹤你的單的止盈止損" : ""}，請看「📌 我的單」那一行。</div>`;
-const todoBtn = (id, p, os) => (!os || os.old) && isTodo(id, p) ? `<button class="ord todo" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${p.round.e.ts}">${todoText(p)}<em>＋ 我已掛這一單</em></button>` : "";
+const todoBtn = (id, p, os) => (!os || os.old) && isTodo(id, p) ? `<div class="ord todo">${todoText(p)}<button type="button" class="todoadd" data-ord="set" data-id="${esc(id)}" data-b="${p.b}" data-ts="${p.round.e.ts}">＋ 我已掛這一單</button></div>` : "";
 // 我的單：狀態＋按鈕放在卡片上（收合也能按），顏色跟右上角的狀態標示同一套
 function ordBar(id, p, os) {
   if (!os) return "";
@@ -1172,8 +1173,8 @@ $("list").addEventListener("click", e => {
   if (bf) { e.preventDefault(); const k = bf.dataset.bf; bodyFold.has(k) ? bodyFold.delete(k) : bodyFold.add(k); render(); return; }
   const lcb = e.target.closest("summary .lclose[data-lclose]");
   if (lcb) { e.preventDefault(); toggleLine(lcb.dataset.lclose, lcb); return; }
-  const lrow = e.target.closest("summary .pl[data-lk]") || (e.target.closest("summary .ldet .pbox > h3") && e.target.closest(".ldet[data-lk]"));
-  if (lrow && !e.target.closest("button, a, [data-sc], [data-ord], .oinfo, .obar, input, select, textarea")) {
+  const lrow = (e.target.closest(".ptrig") ? null : e.target.closest("summary .pl[data-lk]")) || (e.target.closest("summary .ldet .pbox > h3") && e.target.closest(".ldet[data-lk]"));
+  if (lrow && !e.target.closest("button, a, [data-sc], [data-ord], .oinfo, input, select, textarea")) {   // 「📌 我的單」「○ 等待進場」等字也能點（按鈕除外）
     e.preventDefault(); toggleLine(lrow.dataset.lk, lrow); return; }
   const h = e.target.closest("[data-ht]");
   if (h) { histTab.set(h.dataset.id, h.dataset.ht); render(); return; }
@@ -1208,7 +1209,8 @@ let jumpIds = [], jumpDots = new Map(), jumpCur = null, jumpPin = null, jumpBusy
 function renderJump(ids, marked, needs, need = 0) {
   const jb = $("jumpBar"); if (EMBED) return;
   jumpIds = ids; jumpDots = new Map();
-  ids.forEach(id => { const r = results.get(id), fresh = r?.pairs?.some(p => p.round && p.round.e.ts === r.lastClosedTs);
+  // 橘點＝有新取值、而且你還沒標示掛單；標示了就消失（變藍點），按「清除標示」又會出現（新取值還在的話）
+  ids.forEach(id => { const r = results.get(id), fresh = r?.pairs?.some(p => p.round && p.round.e.ts === r.lastClosedTs && getOrder(id, p.b, bar)?.ts !== p.round.e.ts);
     const dot = needs.has(id) ? "need" : fresh ? "fresh" : marked.has(id) ? "ord" : ""; if (dot) jumpDots.set(id, dot); });
   jb.hidden = false;
   const chip = id => `<button type="button" data-jump="${esc(id)}">${esc(nameOf(id).coin)}<i class="d-${jumpDots.get(id)}"></i></button>`;
@@ -1408,7 +1410,7 @@ document.addEventListener("click", e => {
   if (inBox && !closer) return;
   const t = e.target.closest(ACTIVE);
   // 點的是某條線（整列、展開區塊標題、底部收合鈕）：處理完「還沒儲存」後重做「展開／收合這條線」，不是點整張卡片
-  const ln = !e.target.closest("button:not(.lclose), a, [data-sc], [data-ord], .oinfo, .obar, input, select, textarea") && (e.target.closest("summary .lclose[data-lclose]") || e.target.closest("summary .pl[data-lk]") || (e.target.closest("summary .ldet .pbox > h3") && e.target.closest(".ldet[data-lk]")));
+  const ln = !e.target.closest("button:not(.lclose), a, [data-sc], [data-ord], .oinfo, input, select, textarea") && (e.target.closest("summary .lclose[data-lclose]") || e.target.closest("summary .pl[data-lk]") || (e.target.closest("summary .ldet .pbox > h3") && e.target.closest(".ldet[data-lk]")));
   const lk = ln && (ln.dataset.lclose || ln.dataset.lk);
   if (xGuard(lk ? () => toggleLine(lk, $("list").querySelector(`summary [data-lk="${CSS.escape(lk)}"]`)) : t ? () => t.click() : null)) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
