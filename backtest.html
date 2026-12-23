@@ -147,6 +147,27 @@
   .runBar span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .runBar button { flex:none; }
   details.xrule .rl { margin:6px 0; padding-left:1.2em; line-height:1.7; font-size:13px; }
+  /* 區塊分色：設定＝藍、結果＝綠、說明＝灰；標題寫用途 */
+  .box.cfgbox, .box.hcbox { border-left:4px solid var(--accent); }
+  #out > .box { border-left:4px solid var(--up); }
+  details.xrule { border-left:4px solid var(--line); padding:4px 10px; border-radius:8px; background:var(--panel); }
+  .sthd { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .sthd .no { flex:none; width:24px; height:24px; border-radius:50%; background:var(--accent); color:#0d1117; font:800 13px/24px var(--mono); text-align:center; }
+  .sthd h2 { flex:1; }
+  .sthd .tag { font-size:11px; font-weight:700; border-radius:999px; padding:2px 8px; border:1px solid; }
+  .sthd .tag.re { color:var(--warn); border-color:var(--warn); } .sthd .tag.ok { color:var(--up); border-color:var(--up); }
+  .sdesc { margin:-4px 0 0 32px; font-size:12px; color:var(--muted); }
+  .run.step { align-items:center; } .run.step .no { flex:none; width:24px; height:24px; border-radius:50%; background:var(--accent); color:#0d1117; font:800 13px/24px var(--mono); text-align:center; }
+  /* 結果的固定切換列：往下滑也能回設定、換結果分頁 */
+  #rnav { position:sticky; top:0; z-index:30; display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; padding:8px 2px; margin:0 -2px; background:color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); border-bottom:1px solid var(--line); }
+  #rnav::-webkit-scrollbar { display:none; }
+  #rnav button { flex:none; background:var(--panel2); border:1px solid var(--line); color:var(--muted); border-radius:999px; padding:6px 12px; font-size:13px; cursor:pointer; }
+  #rnav button.on { background:var(--up); border-color:var(--up); color:#0d1117; font-weight:700; }
+  #rnav button.cfg { color:var(--accent); border-color:var(--accent); }
+  /* 結果數字分主次 */
+  .tiles.main { grid-template-columns:1fr 1fr; } .tiles.main .tile { padding:10px 12px; } .tiles.main .tile b { font-size:22px; }
+  .tiles.sub { grid-template-columns:repeat(3, 1fr); gap:6px; } .tiles.sub .tile { padding:6px 8px; } .tiles.sub .tile b { font-size:14px; } .tiles.sub .tile small { font-size:10.5px; }
+  .hcnow { font-size:13px; padding:8px 10px; border-radius:8px; background:var(--panel2); border:1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -160,8 +181,9 @@
 
   <div class="pg" id="pgBt">
   <p class="lead">用你的止盈止損和資金設定，模擬過去每一單照做的結果會賺還是虧。</p>
-  <section class="box cfgbox">
-    <h2>範圍</h2>
+  <section class="box cfgbox" id="cfg1">
+    <div class="sthd"><span class="no">1</span><h2>回測什麼</h2><span class="tag re">改了要重跑</span></div>
+    <div class="sdesc">策略、幣種、週期、期間、止盈止損</div>
     <div class="row">
       <label>策略<select id="strat"><option value="ma">均線交叉取值（取值總覽的規則）</option><option value="A">策略 A：突破＋放量＋日線趨勢（研究報告）</option></select></label>
     </div>
@@ -217,7 +239,8 @@
   </section>
 
   <section class="box cfgbox">
-    <h2>資金與進場策略 <small>改這裡不用重跑，結果立刻更新</small></h2>
+    <div class="sthd"><span class="no">2</span><h2>怎麼下單</h2><span class="tag ok">改了不用重跑</span></div>
+    <div class="sdesc">每單金額、手續費、賺虧後怎麼加碼；改了結果立刻更新</div>
     <div class="row">
       <label>每單盈虧怎麼算<select id="pnlMode">
         <option value="bet">固定盈虧：賺 ＋1 單位、虧 －1 單位</option>
@@ -267,8 +290,9 @@
     </details>
   </section>
 
-  <div class="run"><button id="go">▶ 開始回測過去的結果</button><button class="sec" id="stop" hidden>停止</button></div>
+  <div class="run step"><span class="no">3</span><button id="go">▶ 開始回測過去的結果</button><button class="sec" id="stop" hidden>停止</button></div>
   <div id="progBox" hidden><div class="prog"><i id="prog"></i></div><div class="hint" id="progText"></div><div class="hint" id="runNote" hidden>回測中…跑完新的結果會顯示在這裡。</div></div>
+  <nav id="rnav" hidden aria-label="回測結果"></nav>
   <div id="out"></div>
 
   <details class="xrule"><summary>📖 回測規則說明</summary>
@@ -285,7 +309,9 @@
 
   <div class="pg" id="pgHc" hidden>
   <p class="lead">用固定標準檢查一個幣的 MA15、MA30，看這條線有沒有優勢、值不值得做。結果會變成取值總覽卡片上的 🟢🟡🔴 燈號。</p>
-  <section class="box">
+  <section class="box hcbox">
+    <div class="sthd"><span class="no">1</span><h2>選幣種開始檢查</h2></div>
+    <div class="sdesc">用固定標準，跟上一頁的設定無關</div>
     <div class="row"><label>幣種<select id="anaInst"></select></label>
       <label>週期<select id="anaBar"><option value="30m">30 分</option><option value="1H">1 小時</option><option value="2H">2 小時</option>
         <option value="4H">4 小時</option><option value="6H">6 小時</option><option value="12H">12 小時</option><option value="1D">日線</option></select></label>
@@ -293,7 +319,7 @@
       <label style="flex-basis:100%">模式<select id="anaMode"><option value="fine">精確（建議）</option><option value="fast">快速（只看大概，數字偏保守）</option></select></label></div>
     <div class="run"><button id="anaGo">▶ 開始健康檢查（約 2～3 分鐘）</button><button class="sec" id="anaStop" hidden>停止</button></div>
     <div id="anaProgBox" hidden><div class="prog"><i id="anaProg"></i></div><div class="hint" id="anaProgText"></div></div>
-    <div id="anaOut" class="hint"></div>
+    <div id="anaOut" class="hint hcnow"></div>
   </section>
 
   <details class="xrule"><summary>ⓘ 怎麼判斷的？</summary>
@@ -806,17 +832,21 @@ function showResult() {
   const head = `<section class="box"><div class="rwho"><b>${esc(who)}</b></div><div class="warnc" id="staleNote" hidden></div><h2>結果 <small>${last.bar}・${last.from} ～ ${last.to}・${last.mode === "fine" ? "精確" : "快速"}模式${SIDE_TXT[last.side] || ""}${riskTxt(last.risk, last.strat)}${last.pen ? `・穿價 ${last.pen}% 才成交` : ""}${cfg.pnlMode !== "bet" ? `・${esc(costTxt())}` : ""}</small></h2>
     ${info.map(x => `<div class="hint${x.warn ? " warn" : ""}">${esc(x.t)}</div>`).join("")}
     ${errs.length || late.length ? `<div class="warnc">${[...errs, ...late].map(esc).join("<br>")}</div>` : ""}
-    <div class="rtabs">${RTABS.map(([k, t]) => `<button data-rtab="${k}" class="${resTab === k ? "on" : ""}">${t}</button>`).join("")}</div></section>`;
+    </section>`;
+  $("rnav").hidden = false;
+  $("rnav").innerHTML = `<button class="cfg" data-goc>⚙ 設定</button>` + RTABS.map(([k, t]) => `<button data-rtab="${k}" class="${resTab === k ? "on" : ""}">${k === "sum" ? "📊 " : ""}${t}</button>`).join("");
   if (resTab !== "sum") { out.innerHTML = head + TAB_HTML[resTab](R, cls); staleMark(); return; }
   // 總覽：結果下面提示「找止盈止損」（很多人不知道有這功能、也不知道做什麼用）
   const findTip = `<section class="box findtip"><div><b>🎯 下一步：找更適合的止盈止損</b><div class="hint">同一批取值，換不同的止盈止損比例結果可能差很多。幫你在好幾個期間試一遍，挑出最穩的一組，可一鍵套用。</div></div><button data-rtab="scan">去找 ›</button></section>`;
   out.innerHTML = head + `
   <section class="box">
-    <div class="tiles">
+    <div class="tiles main">
       <div class="tile"><small>總盈虧（${R.n} 筆）</small><b class="${cls(R.pnl)}">${money(R.pnl, true)}</b><em><span class="up">賺 ${R.wins} 筆 ${money(R.winSum, true)}</span><br><span class="down">虧 ${R.n - R.wins} 筆 ${money(R.lossSum, true)}</span></em></div>
       <div class="tile"><small>期末資金</small><b>${money(R.end)}</b><em>起始 ${money(R.cap0)}<br>報酬率 ${money(R.pnl / R.cap0 * 100, true)}%</em></div>
       <div class="tile"><small>止盈比例</small><b>${rate.toFixed(1)}%</b><em>${R.n} 筆中賺 ${R.wins} 筆</em></div>
       <div class="tile"><small>最大回撤</small><b class="down">${money(-R.maxDD)}</b><em>${R.maxDDpct.toFixed(1)}%</em></div>
+    </div>
+    <div class="tiles sub">
       <div class="tile"><small>最長連賺</small><b class="up">${R.maxWin} 次</b><em>${R.maxWinAt ? `${esc(coin(R.maxWinAt.inst))} ${lineLab(R.maxWinAt.b)}` : "單一條線"}</em></div>
       <div class="tile"><small>最長連虧</small><b class="down">${R.maxLoss} 次</b><em>${R.maxLossAt ? `${esc(coin(R.maxLossAt.inst))} ${lineLab(R.maxLossAt.b)}` : "單一條線"}</em></div>
       <div class="tile"><small>${cfg.pnlMode === "margin" ? "最大保證金（U）" : "最大進場金額（U）"}</small><b>${money(R.maxStake)}</b><em>${+R.maxUnitsUsed.toFixed(2)} 單位</em></div>
@@ -836,12 +866,12 @@ function showResult() {
   </table></div></section>
   <section class="box"><h2>交易明細 <small><button class="chip" id="csv">⬇ 匯出 CSV</button></small></h2><div class="tscroll"><table>
     <tr><th>出場時間</th><th>交易對</th><th>方向</th><th class="n">取值價</th><th>結果</th><th class="n">${cfg.pnlMode === "margin" ? "保證金（U）" : "進場金額（U）"}</th><th class="n">盈虧（U）</th><th class="n">資金（U）</th></tr>
-    ${(() => { const rows = R.trades.slice().sort((a, b) => b.outTs - a.outTs), shown = showAll ? rows : rows.slice(0, 60);
+    ${(() => { const rows = R.trades.slice().sort((a, b) => b.outTs - a.outTs), shown = showAll ? rows : rows.slice(0, 10);
       return shown.map(t => { const d = pxd(t.inst, t.entry);
         return `<tr class="${t.skip ? "muted" : ""}"><td>${twy(t.outTs)}</td><td>${esc(coin(t.inst))} ${lineLab(t.b)}</td><td class="${t.long ? "up" : "down"}">${t.long ? "多" : "空"}</td>
           <td class="n">${fmt(t.entry, d)}</td><td class="${t.win ? "up" : "down"}">${t.skip ? "資金不足" : t.liq ? "爆倉" : t.win ? "止盈" : "止損"}${t.roundEnd ? `<br><small class="rend">一輪${ROUND_TXT[t.roundEnd]}結束</small>` : ""}</td>
           <td class="n">${t.skip ? "-" : money(t.stake)}</td><td class="n ${cls(t.pnl || 0)}">${t.skip ? "-" : money(t.pnl, true)}</td><td class="n">${t.skip ? "" : money(t.eq)}</td></tr>`; }).join("")
-        + (rows.length > shown.length ? `<tr><td colspan="8"><button class="chip" id="more">顯示全部 ${rows.length} 筆</button></td></tr>` : ""); })()}
+        + (rows.length > shown.length ? `<tr><td colspan="8"><button class="chip" id="more">顯示全部 ${rows.length} 筆 ▾</button></td></tr>` : ""); })()}
   </table></div></section>
   ${R.open.length ? `<section class="box"><h2>期末還在持倉 <small>不算進盈虧</small></h2><div class="tscroll"><table>
     <tr><th>取值</th><th>交易對</th><th>方向</th><th class="n">取值價</th><th class="n">${cfg.pnlMode === "margin" ? "保證金（U）" : "進場金額（U）"}</th><th class="n">期末浮動</th></tr>
@@ -1250,6 +1280,13 @@ const feeKey = () => [cfg[feeInK(last?.strat)], cfg.feeTp, cfg.feeSl, cfg.slip].
 const multiKey = (tps, sls, sel) => `${tps}|${sls}|${sel}|${last.to}|${feeKey()}`;
 const num0 = v => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
 const TAB_HTML = { streak: streakHtml, round: roundTabHtml, dir: dirHtml, cmp: cmpHtml, scan: scanHtml };
+// 上方固定的切換列：⚙ 設定＝捲回設定；結果分頁＝換分頁、捲到結果開頭
+$("rnav").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.goc !== undefined) return $("cfg1").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (b.dataset.rtab) { resTab = b.dataset.rtab; localStorage.setItem("btTab", resTab); showResult();
+    const y = $("rnav").getBoundingClientRect().top; if (y < 0 || y > 10) $("rnav").scrollIntoView({ block: "start" }); }
+});
 $("out").addEventListener("click", e => {
   const t = e.target.closest("[data-rtab],[data-sl],[data-sk],[data-cc],[data-cm],[data-cst],[data-cs],[data-cr],[data-hc],#scanGo,#scanStop,[data-mr],[data-mall],[data-mapply],#multiGo,#multiStop"); if (!t) return;
   const d = t.dataset;
@@ -1484,6 +1521,7 @@ $("go").addEventListener("click", async () => {
     last = { runs, s, e, bar: o.bar, from: o.from, to: o.to, mode: o.mode, side: o.side, risk: o.risk, strat: o.strat, pen: o.strat === "A" ? 0 : Math.max(0, parseFloat(o.pen) || 0),
       coins: o.coins, lines: o.strat === "A" ? ["A"] : o.lines, planMode: o.planMode, cTp: o.cTp, cSl: o.cSl, snap: runKey(o), psig, o }; stPick = null; scanPick = null;
     $("out").hidden = false; showResult();
+    setTimeout(() => $("rnav").scrollIntoView({ behavior: "smooth", block: "start" }), 50);   // 跑完：捲到結果
     $("progText").textContent = `完成，用了 ${Math.round((Date.now() - t0) / 1000)} 秒。`; $("prog").style.width = "100%";   // 只有跑完才到 100%
   } catch (err) {
     $("progText").textContent = stopFlag ? "已停止。" : `回測失敗：${errTxt(err)}`;
