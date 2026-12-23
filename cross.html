@@ -418,7 +418,7 @@
 </main>
 <button type="button" id="toTop" aria-label="回到最上面" hidden>↑</button>
 
-<script src="common.js?v=98"></script>
+<script src="common.js?v=99"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -1098,7 +1098,7 @@ function onAction(e) {
       const o1 = asOrder(all[k]); if (!o1?.mf) return;
       askBox("↩ 取消已成交", `${head}\n${os ? os.text : what(o1.ts)}\n\n要取消「我已成交」的標示嗎？\n取消後回到「${o1.pre ? "已預先掛單" : "已掛單"}」，網頁改回用價格判斷你的單有沒有成交。\n（只改網頁上的記號，不會動到你在交易所的單）`, "取消已成交").then(ok => { if (!ok) return;
         const all2 = lsJSON("orders", {}), o2 = asOrder(all2[k]); if (!o2?.mf) return;
-        const { mf, ...rest } = o2; all2[k] = rest; lsSet("orders", all2);
+        const { mf, ...rest } = o2; all2[k] = { ...rest, upd: Date.now() }; lsSet("orders", all2);
         fwdUnfill(id, bar, b, o2.ts);
         recompute(id); render(); });
       return;
@@ -1129,7 +1129,7 @@ function onAction(e) {
     else if (act === "set") all[k] = { ts: +btn.dataset.ts, at: Date.now(), bar };
     else {
       // 清除標示：還沒進場（系統這一輪還在等待、或只是預告）的那一單，解除標示時固定的止盈止損，回到跟著目前設定
-      const o0 = asOrder(all[k]); delete all[k];
+      const o0 = asOrder(all[k]); delete all[k]; if (o0) ordDelMark(k, o0.ts);   // 記下清除時間：跟另一台合併時不會被加回來
       if (o0?.mf && !os?.end) fwdUnfill(id, bar, b, o0.ts);   // 還沒結束的單：「我已成交」自動記的有成交一併拿掉
       if (o0?.ts) { const R0 = results.get(id)?.pairs?.find(x => x.b === b)?.rounds?.find(x => x.e.ts === o0.ts);
         if (!R0 || R0.status === "wait") { const sn = lsJSON(SNAP_KEY, {}), sk = `${id}|${bar}|${b}|${o0.ts}`; if (sn[sk]) { delete sn[sk]; lsSet(SNAP_KEY, sn); } } }
