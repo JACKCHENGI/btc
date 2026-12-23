@@ -58,6 +58,8 @@
   .grp button { background:var(--panel2); border:0; padding:4px 11px; font-size:12px; cursor:pointer; }
   .grp button + button { border-left:1px solid var(--line); }
   .grp button:disabled { color:var(--muted); opacity:.4; cursor:default; }
+  .grp.step button { min-height:38px; padding:6px 14px; font-size:13px; } .grp.step button[data-step="-1"], .grp.step button[data-step="1"] { min-width:44px; }   /* 手機好按 */
+  #legend .lg-x { font-size:12px; margin:2px 0; padding:2px 8px; border-left:3px solid var(--c); background:color-mix(in srgb, var(--c) 12%, transparent); border-radius:4px; display:inline-block; }
   .mini { background:var(--panel2); border:1px solid var(--accent); color:var(--accent); border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer; white-space:nowrap; flex:none; }
   #status { flex:1 1 140px; text-align:right; font-size:11px; color:var(--muted); min-width:0; }
   #status.err { color:var(--down); }
@@ -137,7 +139,7 @@
   </div>
   <div class="chart-tools">
     <span class="grp"><button id="zoomOut" aria-label="縮小">－</button><button id="zoomIn" aria-label="放大">＋</button></span>
-    <span class="grp" id="stepGrp" hidden><button data-step="-1" aria-label="上一個取值點">◀</button><button data-step="0" id="stepLbl">取值</button><button data-step="1" aria-label="下一個取值點">▶</button></span>
+    <span class="grp step" id="stepGrp" role="group" aria-label="切換取值點" hidden><button data-step="-1" aria-label="上一個取值點">◀</button><button data-step="0" id="stepLbl" aria-live="polite">取值</button><button data-step="1" aria-label="下一個取值點">▶</button></span>
     <button class="mini" id="toLatest" hidden>回到最新</button>
     <button class="mini xdraw" id="xDraw" aria-expanded="false" aria-controls="xLinesBox" title="選擇圖上要畫哪些線（下面卡片的取值、止盈止損、預告；用最新價、取值總覽的週期算的）">線 ▾</button>
     <span id="status" role="status">讀取中…</span>
@@ -408,7 +410,7 @@ async function query() {
     if (!live && centerSel) { view.off = candles.length - 1 - sel - Math.floor(view.n / 2); }
     centerSel = false;
     render();
-    setStatus((live ? `${new Date(data.got).toLocaleTimeString("zh-TW", { hour12: false })} 更新` : detached ? "只顯示指定時間以前的 K 棒" : "") + xErrNote(), !!xErr);
+    setStatus((live ? `${new Date(data.got).toLocaleTimeString("zh-TW", { hour12: false })} 更新` : detached ? "只顯示指定時間以前的 K 棒；按「回到即時」後才能跳到取值點" : "") + xErrNote(), !!xErr);
     if (pendingJump) { const pj = pendingJump; pendingJump = null; if (pj.k === dk0) setTimeout(() => jumpTo(pj.ts, pj)); }   // 換了幣或週期：不跳
   } catch (e) {
     if (qKey() !== k0) { pendingQuery = true; return; }   // 查詢途中換了設定：舊設定的錯誤不顯示，用新設定再查
@@ -475,6 +477,18 @@ function selVisible() {
   return data.sel >= e - Math.round(view.n) && data.sel < e;
 }
 
+// 用 ◀ 取值 ▶ 選到的取值點（圖表週期＝卡片週期時）：哪條線、做多做空、取值價、結果
+function selEvent() {
+  if (crossTs == null || !data || data.bar !== crossBar()) return null;
+  const r = XC.get(); if (!r || r.inst !== S.inst || !r.pairs) return null;
+  for (const p of r.pairs) {
+    const ev = p.events.find(e => e.rule && e.ts === crossTs); if (!ev) continue;
+    const R = p.rounds?.find(R => R.e?.ts === crossTs), col = data.lines.find(m => m.period === p.b && m.type !== "EMA")?.color || "#e6edf3";
+    const st = R && STATUS[R.status] ? STATUS[R.status].name + (R.status === "void" && R.voidAt ? `（${R.cancelSL ? "先到止損價" : "越過 MA90"}）` : "") : "";
+    return { b: p.b, ev, R, col, st };
+  }
+  return null;
+}
 // 圖左上角：K 線數值（十字線所在 K 棒，沒有十字線時為目前查詢的值），十字線時另顯示開高低收
 function renderLegend(ci) {
   const { candles, lines } = data;
@@ -489,7 +503,9 @@ function renderLegend(ci) {
       `<span>低 ${fmt(c.l, d)}</span><span>收 ${fmt(c.c, d)}</span>` +
       (chg == null ? "" : `<span class="${chg >= 0 ? "up" : "down"}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</span>`) + `</div>`;
   }
-  $("legend").innerHTML = head + `<div>${mas}</div>`;
+  const se = ci >= 0 && selEvent(), sd = se && pxd(data.inst, se.ev.value);
+  const pick = se ? `<div class="lg-x" style="--c:${esc(se.col)}">📍 <b>MA${se.b}</b> <span class="${se.ev.golden ? "up" : "down"}">${se.ev.golden ? "做多" : "做空"}</span> 取值 <b>${fmt(se.ev.value, sd)}</b>${se.st ? `・${esc(se.st)}` : ""}</div>` : "";
+  $("legend").innerHTML = head + pick + `<div>${mas}</div>`;
 }
 
 function drawChart() {
@@ -563,10 +579,10 @@ function drawChart() {
   if (ci >= 0) {
     ctx.strokeStyle = "rgba(230,237,243,.55)"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(x(ci), T); ctx.lineTo(x(ci), H - B); ctx.stroke();
-    const yc = y(candles[ci].c);
+    const se = selEvent(), pv = se ? se.ev.value : candles[ci].c, yc = y(pv);   // 選到取值點：橫線和右邊價格框標在取值價（不是收盤價）
     ctx.beginPath(); ctx.moveTo(L, yc); ctx.lineTo(W - R, yc); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#e6edf3"; ctx.fillRect(W - R + 1, yc - 8, R - 2, 16);
-    ctx.fillStyle = "#0d1117"; ctx.fillText(fmt(candles[ci].c, pxd(data.inst, candles[ci].c)), W - R + 4, yc);
+    ctx.fillStyle = se ? se.col : "#e6edf3"; ctx.fillRect(W - R + 1, yc - 8, R - 2, 16);
+    ctx.fillStyle = "#0d1117"; ctx.fillText(fmt(pv, pxd(data.inst, pv)), W - R + 4, yc);
   }
   // 時間軸
   ctx.fillStyle = "#8b949e"; ctx.textAlign = "center";
@@ -600,7 +616,7 @@ function jumpTo(ts, pj = {}) {
   const wait = more => { pendingJump = { ts, k: dkey(), n: pj.n || 0, sw: pj.sw, ...more }; };
   if (!data || isStale()) { wait(); return; }   // 新的交易對／週期還沒讀到：讀到後再跳
   if (S.bar !== crossBar()) {                                     // 圖表週期不同：先切到交叉取值週期
-    S.bar = crossBar(); crossTs = null; xNoteSync(); save(); renderBars && renderBars();
+    S.bar = crossBar(); crossTs = null; xNoteSync(); save(); renderBars && renderBars(); renderStep();
     wait({ sw: true }); query(); return;
   }
   if (data.detached) { setStatus("指定時間太早，圖上只有那段時間的 K 棒；按「回到即時」後才能跳到取值點", true); return; }
@@ -621,19 +637,20 @@ function jumpTo(ts, pj = {}) {
 function renderStep() {
   const evs = allEvents(), grp = $("stepGrp");
   grp.hidden = !evs.length; if (!evs.length) return;
-  const cur = crossTs, k = evs.findIndex(ev => ev.ts === cur);
+  const same = data && data.bar === crossBar(), cur = same ? crossTs : null, k = evs.findIndex(ev => ev.ts === cur);   // 圖表週期跟卡片不同：時間剛好一樣也不算選到取值點
   const [prev, lbl, next] = grp.querySelectorAll("button");
   const off = !!data?.detached;   // 指定時間很早：圖上只有那段時間的 K 棒，跳不到取值點
-  lbl.textContent = k >= 0 ? `取值 ${k + 1}/${evs.length}` : `取值 ${evs.length}`;
+  lbl.textContent = k >= 0 ? `取值 ${k + 1}/${evs.length}` : `取值（共 ${evs.length}）`;
   lbl.disabled = off;
-  prev.disabled = off || cur == null || !evs.some(ev => ev.ts < cur);    // 還沒選取值點、或前面沒有了（沒選時先按「取值」）
+  prev.disabled = off || (cur != null && !evs.some(ev => ev.ts < cur));    // 前面沒有了（還沒選時按 ◀＝從最新一個開始）
   next.disabled = off || cur == null || !evs.some(ev => ev.ts > cur);    // 後面沒有了
   grp.title = off ? "指定時間太早，圖上只有那段時間的 K 棒；按「回到即時」後才能跳到取值點" : "";
+  lbl.setAttribute("aria-label", k >= 0 ? `第 ${k + 1} 個取值點，共 ${evs.length} 個` : `跳到最新的取值點，共 ${evs.length} 個`);
 }
 $("stepGrp").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   const evs = allEvents(); if (!evs.length) return;
-  const dir = +b.dataset.step, cur = crossTs;
+  const dir = +b.dataset.step, cur = data && data.bar === crossBar() ? crossTs : null;
   let t = evs.at(-1);                                             // 「取值」或沒選取時：最新的取值點
   if (cur != null && dir < 0) t = evs.filter(ev => ev.ts < cur).at(-1);
   if (cur != null && dir > 0) t = evs.find(ev => ev.ts > cur);
@@ -811,8 +828,8 @@ let renderBars = null;
   }
 })();
 
-PP.bindSelect($("inst"), () => S.inst, id => { S.inst = id; goLatest(); crossTs = null; centerSel = true; syncUI(); save(); query(); });
-renderBars = BT.mount($("bars"), () => S.bar, b => { S.bar = b; goLatest(); crossTs = null; centerSel = true; xNoteSync(); save(); query(); });
+PP.bindSelect($("inst"), () => S.inst, id => { S.inst = id; goLatest(); crossTs = null; centerSel = true; syncUI(); save(); renderStep(); query(); });
+renderBars = BT.mount($("bars"), () => S.bar, b => { S.bar = b; goLatest(); crossTs = null; centerSel = true; xNoteSync(); save(); renderStep(); query(); });
 centerSel = S.timeMode === "at";
 renderMaList(); syncUI(); query();
 // 「取值總覽 ›」帶著目前的幣種與週期過去，總覽會捲到那張卡片
