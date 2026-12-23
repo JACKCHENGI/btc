@@ -65,7 +65,7 @@
   details.row[open] > summary .chev::before { content:"收合 ▴"; }
   details.row:not([open]) > summary .chev[data-lon]::before { content:"收合 " attr(data-lon) " ▴"; }   /* 只展開一條線時：按這裡收合那條線 */
   /* 只展開一條線時：卡片標題列也固定在上方（跟整張展開一樣），往下看不會忘了是哪個幣、隨時能收合 */
-  html:not(.embed) details.row:not([open]):has(summary .ldet) > summary .rhead { position:sticky; top:var(--jh, 0px); z-index:6; background:var(--panel); margin:-12px -14px 0; padding:12px 14px; border-radius:14px 14px 0 0; box-shadow:0 4px 10px rgba(0,0,0,.45); }
+  html:not(.embed) details.row:not([open]):has(summary .ldet) > summary .rhead { position:sticky; top:var(--jh, 0px); z-index:6; box-shadow:0 4px 10px rgba(0,0,0,.45); }   /* 底色、大小跟平常的標題列一樣 */
   details.row.fresh { border-color: var(--warn); }
   .mtag .grade { background:none; border:0; padding:0 0 0 4px; font-size:11px; cursor:pointer; line-height:1; }
   details.row.focus { border-color: var(--accent); box-shadow:0 0 0 2px var(--accent); }
@@ -116,13 +116,15 @@
   .bline .pbox > h3 { cursor:pointer; }
   .bline .pbox > h3::after { content:"▴"; font-size:12px; color:var(--muted); margin-left:6px; }
   .bline.folded .pbox > h3::after { content:"▾"; }
-  .bline.folded .pbox > :not(h3) { display:none; }   /* 收合的線：只留標題列 */
+  .bline.folded .pbox > :not(h3):not(.pord):not(.ppre) { display:none; }   /* 收合的線：留標題列、「📌 我的單」那一列和預告（看得出掛單了沒） */
+  .bline.folded .ppre .oinfo { display:none; }
   .bline.folded .pbox { padding-top:8px; padding-bottom:8px; }
   .mhist { gap:4px; padding:10px 12px; } .mhist h4 { margin:0 0 2px; font-size:13px; color:var(--muted); font-weight:600; }
   .mhist .mh { display:grid; grid-template-columns: 7.2em 1.6em minmax(0,1fr) auto; gap:6px; align-items:center; font-size:12px; padding:3px 0; border-top:1px dashed var(--line); }
   .mhist .mh .num { font-family:var(--mono); font-variant-numeric:tabular-nums; } .mhist .mh .tw2 { color:var(--muted); }
   .mhist .hall { align-self:flex-end; background:none; border:0; color:var(--accent); font-size:13px; font-weight:600; padding:4px 0; cursor:pointer; }
   .hsheet .htab { width:100%; }
+  .hall.hallall { display:block; width:100%; text-align:center; border:1px solid var(--line); border-radius:10px; padding:10px; margin:4px 0 8px; background:var(--panel); }
   .ldet .lclose { align-self:stretch; background:none; border:1px dashed var(--line); color:var(--muted); border-radius:10px; padding:8px; font-size:13px; cursor:pointer; }   /* 區塊很長時，底部也能收起這條線 */
   .ldet .pbox > h3::after { content:"▴"; font-size:12px; color:var(--muted); margin-left:6px; }   /* 點標題列收起這條線 */
   details.row[open] > summary .ldet { display:none; }
@@ -938,11 +940,6 @@ function render() {
       return `${preRow}<div class="pl${live ? "" : " ended"}"${LK} style="--mc:${esc(colorOf(p.b))}">${tag}<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}${isDone(id, R) ? (os?.live || os?.need ? "" : NEXT) : riskChip(R)}</span>
         ${live ? `<span class="m">${crossTxt(R)}${R.status === "wait" ? "" : "・價格已碰過取值價"}</span>` : ""}${preOb ? "" : ordBar(id, p, os) + lateNote(R, os, !live, p.order)}${todoBtn(id, p, os)}${live ? oinfo(id, R, R.plan || planFor(id, bar, p.b), d) : ""}</div>`;
     }).map((h, i) => `<div class="lg" style="--mc:${esc(colorOf(r.pairs[i].b))}">${h}</div>`).join("");   // 每條線（含它的預告列、展開區塊）包成一組，視覺上分開
-    const ht = histTab.get(id) || "all";
-    const hist = r.pairs.filter(p => ht === "all" || p.b === +ht).flatMap(p => p.rounds.map(R => ({ ...R, pair: `${p.a}×${p.b}`, b: p.b }))).sort((x, y) => y.e.ts - x.e.ts).slice(0, ht === "all" ? 10 : 20);
-    const snaps = lsJSON(SNAP_KEY, {}), ordPin = fwdOrd().k || {};
-    const htabs = `<div class="htabs">${[["all", "全部"], ...r.pairs.map(p => [String(p.b), `MA${p.b}`])].map(([v, t]) =>
-      `<button data-ht="${v}" data-id="${esc(id)}" class="${ht === v ? "on" : ""}">${t}</button>`).join("")}<span class="hbar">${esc([...$("bar").options].find(o => o.value === bar)?.textContent || bar)} 的取值紀錄</span></div>`;
     return `<details class="row${fresh ? " fresh" : ""}${id === flashId && Date.now() < flashUntil ? " focus" : ""}" data-id="${esc(id)}"${openRows.has(id) ? " open" : ""}>
       <summary>${head(fresh, fmt(r.price, d))}${lines}${aLine}${note}</summary>
       <div class="rbody">
@@ -952,12 +949,7 @@ function render() {
             <textarea data-note placeholder="記錄進場理由、倉位、想法…">${esc(notes[id] || "")}</textarea>
             <div class="saved" data-saved></div></div>
         </div>
-        ${htabs}
-        <table class="htab"><colgroup><col style="width:15%"><col style="width:19%"><col style="width:23%"><col style="width:23%"><col style="width:20%"></colgroup><tr><th>時間</th><th>線</th><th>取值</th><th><button class="hpct" data-act="hpct">${lsJSON("histPct", false) ? "止盈／損 %" : "止盈／損"} ⇄</button></th><th style="text-align:right">結果</th></tr>
-        ${hist.map(R => `<tr><td class="tw2">${tw(R.e.ts).replace(" ", "<br>")}</td><td>${ordPin[`${id}|${bar}|${R.b}|${R.e.ts}`] || getOrder(id, R.b, bar)?.ts === R.e.ts ? '<span class="hpin" title="你標示過掛單">📌</span>' : ""}${R.pair} <span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span>${R.e.risk?.high ? ' <span class="risk hi" title="高風險訊號">⚠</span>' : ""}</td>
-          <td class="num">${fmtS(R.entry, d)}</td><td class="num tpsl">${lsJSON("histPct", false)
-            ? `<span class="up">＋${(Math.abs(R.tp - R.entry) / R.entry * 100).toFixed(2)}%</span><span class="down">－${(Math.abs(R.sl - R.entry) / R.entry * 100).toFixed(2)}%</span>`
-            : `<span class="up">${fmtS(R.tp, d)}</span><span class="down">${fmtS(R.sl, d)}</span>`}${(t => `<small class="psrc p-${t}">${t}</small>`)(rowSrc(id, R.b, R, snaps))}</td><td style="text-align:right">${statusChip(id, R)}</td></tr>`).join("")}</table>
+        <button type="button" class="hall hallall" data-hall="${esc(id)}" data-b="all">📜 看全部取值紀錄 ›</button>   <!-- 紀錄表改成浮在畫面上的視窗（跟各線的「看全部紀錄」同一個） -->
         <div class="rfoot">${EMBED ? "<span></span>" : `<a href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}">即時行情 ›</a>`}<button data-act="collapse">收合 ▴</button></div>
       </div>
     </details>`;
@@ -1173,8 +1165,9 @@ $("list").addEventListener("click", e => {
   // 點這條線的整列（MA 標籤、價格、狀態、空白處）：只展開／收起這條線；按鈕、連結、燈號、掛單資訊框（留給選取複製數字）除外
   const ha = e.target.closest("[data-hall]");
   if (ha) { e.preventDefault(); openHist(ha.dataset.hall, ha.dataset.b); return; }
-  const cv = e.target.closest("summary .chev[data-lok]");
-  if (cv && !cv.closest("details.row").open) { e.preventDefault(); toggleLine(cv.dataset.lok, cv); return; }
+  // 只展開一條線時：點卡片標題列（「行情 ›」等按鈕除外）＝收合那條線，不是整張展開
+  const rh = e.target.closest("summary .rhead"), rk = rh && !rh.closest("details.row").open && !e.target.closest("a, button, [data-sc]") && rh.querySelector(".chev[data-lok]")?.dataset.lok;
+  if (rk) { e.preventDefault(); toggleLine(rk, rh.closest("details.row").querySelector(`summary [data-lk="${CSS.escape(rk)}"]`) || rh); return; }
   const bf = !e.target.closest("button, a, [data-sc], [data-ord], .oinfo, .obar, input, select, textarea") && e.target.closest(".rbody .bline .pbox > h3") && e.target.closest(".bline[data-bf]");
   if (bf) { e.preventDefault(); const k = bf.dataset.bf; bodyFold.has(k) ? bodyFold.delete(k) : bodyFold.add(k); render(); return; }
   const lcb = e.target.closest("summary .lclose[data-lclose]");
