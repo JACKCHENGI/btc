@@ -93,8 +93,10 @@
   .pl { display:grid; grid-template-columns: auto auto minmax(0, 1fr); gap:4px 10px; align-items:center; font-size:13px; padding:6px 0; }
   .pl + .pl { border-top:1px dashed var(--line); }
   /* 每條線（含它的預告列、展開區塊）一個框：左邊粗色條＝這條 MA 線的顏色，底色帶一點同色，線和線之間留空隙，不容易看錯是哪條線 */
-  .lg { border:1px solid var(--line); border-left:5px solid var(--mc); border-radius:12px; padding:2px 10px; margin:2px 0; background:color-mix(in srgb, var(--mc) 6%, transparent); }
+  .lg { border:1px solid var(--line); border-left:5px solid var(--mc); border-radius:12px; padding:2px 6px 2px 8px; margin:2px 0; background:color-mix(in srgb, var(--mc) 6%, transparent); }
   .lg > .pl + .pl { border-top:1px dashed var(--line); }
+  .lg .pl .oinfo, .lg .pbox { border-left:1px solid var(--line); }   /* 框外已經有這條線的色條：裡面的掛單資訊、區塊不再重複一條同色粗線 */
+  .lg .pbox.pvbox { border-left-color:var(--warn); }
   .lg > .pl.prerow + .pl { border-top:0; }
   details.row[open] > summary .lg { display:none; }   /* 整張卡片展開時，收合的各線（和空框）一起藏起來 */
   .ltag { display:inline-flex; align-items:center; gap:2px; cursor:pointer; }
@@ -759,6 +761,7 @@ function toggleLine(k, el) {
   const lineEl = () => $("list").querySelector(`summary [data-lk="${CSS.escape(k)}"]`);
   setTimeout(() => {
     render();
+    if (fr) window.__fit?.();   // 嵌在行情頁：先把卡片框高度調好（行情頁的捲動位置可能因此被拉回），再量位置
     // 點到的那條線留在原位（不在畫面內就捲到看得到）
     const now = lineEl();
     if (now && ref0 != null) {
@@ -828,10 +831,11 @@ function render() {
     const mtag = p => { const c = colorOf(p.b); return `<span class="mtag" style="background:${esc(c)};color:${textOn(c)}">MA${p.b}${grade(p)}</span>`; };
     const dir = R => `<span class="dir ${R.long ? "long" : "short"}">${R.long ? "做多" : "做空"}</span>`;
     const A = showA() ? r.A : null, aTag = `<span class="mtag atag">策略A</span>`;
-    const aLine = !showA() ? "" : !A ? `<div class="pl">${aTag}<span class="none">讀不到日線或成交量</span></div>`
+    const aLine0 = !showA() ? "" : !A ? `<div class="pl">${aTag}<span class="none">讀不到日線或成交量</span></div>`
       : A.round ? `<div class="pl${["wait", "profit", "loss"].includes(A.round.status) && !isDone(id, A.round) ? "" : " ended"}">${aTag}<span class="v${isDone(id, A.round) ? " done" : ""}">${fmt(A.round.entry, d)}</span><span class="s">${dir(A.round)}${statusChip(id, A.round)}${isDone(id, A.round) ? NEXT : ""}</span>
         <span class="m">${A.round.long ? "突破" : "跌破"} ${tw(A.round.e.ts)} · 盈 <b class="up">${fmt(A.round.tp, d)}</b> · 損 <b class="down">${fmt(A.round.sl, d)}</b></span></div>`
       : `<div class="pl">${aTag}<span class="none">近期沒有突破訊號</span><span class="m">${aWatch(A, d)}</span></div>`;
+    const aLine = aLine0 && `<div class="lg lga" style="--mc:var(--muted)">${aLine0}</div>`;   // 策略A 也一個框（灰色），跟上面各線對齊
     const note = notes[id] ? `<div class="note-sum">📝 ${esc(notes[id].split("\n")[0])}</div>` : "";
     // 展開：止盈止損設定、MA15／MA30 各一個區塊、筆記、紀錄
     const edThis = editing?.id === id;
