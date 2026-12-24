@@ -559,8 +559,13 @@ function statusChip(inst, round) {
   // 同一根 K 棒碰到兩邊、小週期 K 棒還沒讀到：還沒定案，不顯示「已止盈／已止損」
   if ((st.key === "sl" || st.key === "tp") && round.need?.length) return `<span class="st st-wait" title="同一根 K 棒裡分不出先後，正在讀小週期 K 棒確認">確認中…</span>`;
   const pnl = !st.manual && round.pnl != null ? ` ${round.pnl >= 0 ? "+" : ""}${round.pnl.toFixed(1)}%` : "";
-  const why = st.key === "void" && round.voidAt ? `<small style="display:block;font-size:9px;font-weight:400;line-height:1.2;opacity:.85">${round.cancelSL ? "先到止損價" : "越過 MA90"}</small>` : "";   // 作廢的原因
-  return `<span class="st ${st.cls}"${why ? ' style="text-align:center"' : ""}>${st.name}${pnl}${st.manual ? "·手動" : ""}${why}</span>`;
+  // 小字：作廢的原因；結束（止盈、止損、作廢）的時間；持倉中的進場時間
+  const sm = t => `<small style="display:block;font-size:9px;font-weight:400;line-height:1.2;opacity:.85">${t}</small>`;
+  const why = st.key === "void" && round.voidAt ? sm(round.cancelSL ? "先到止損價" : "越過 MA90") : st.key === "skipped" ? sm("持倉中") : "";   // 略過：這條線前一單還在持倉
+  const at = (st.key === "tp" || st.key === "sl") && round.result?.ts ? tw(round.result.ts) : st.key === "void" && round.voidAt ? tw(round.voidAt)
+    : (st.key === "profit" || st.key === "loss") && round.entryAt?.ts ? `${tw(round.entryAt.ts)} 進場` : "";
+  const when = at ? sm(at) : "";
+  return `<span class="st ${st.cls}"${why || when ? ' style="text-align:center"' : ""}>${st.name}${pnl}${st.manual ? "·手動" : ""}${why}${when}</span>`;
 }
 // 歷史統計：已結束的輪次
 function roundStats(rounds) {
