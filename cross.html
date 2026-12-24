@@ -137,6 +137,9 @@
   .mtag.atag { background:#f0b429; }
   .mtag { font-size:12px; font-weight:700; color:#0d1117; border-radius:6px; padding:2px 8px; min-width:52px; text-align:center; }
   .pl .v { font: 700 17px var(--mono); font-variant-numeric: tabular-nums; }
+  .pl.lp > .v { grid-column:2 / 4; }
+  .pl.lp > .s { grid-column:2 / 4; justify-content:flex-start; }
+  .pl .s > .dir, .pl .s > .st, .pl .s > .badge, .pl .s > .risk, .pl .s > .next { flex:none; white-space:nowrap; }   /* 標籤不斷行（不會擠成一個字一行） */
   .pl .s { display:flex; flex-wrap:wrap; gap:5px; align-items:center; justify-content:flex-end; min-width:0; }   /* 標籤太多就換行，不擠出框外 */
   .pl .v.done { color:var(--muted); }   /* 已止盈／止損：取值價變灰 */
   .pl .next, .pbox .next { font-size:12px; font-weight:700; color:var(--accent); border:1px dashed var(--accent); border-radius:999px; padding:1px 8px; white-space:nowrap; background:color-mix(in srgb, var(--accent) 10%, transparent); }   /* 等待新單：藍色虛線框，跟灰色的取值價區隔 */
@@ -307,6 +310,9 @@
   .htab td:nth-child(2) { white-space:normal; }
   .rname small { white-space:nowrap; }
   .rprice.sm { font-size:12px; }
+  .rhead.lp { flex-wrap:wrap; row-gap:6px; } .rhead.lp .rname { flex:1 0 auto; overflow:visible; } .rhead.lp .rright { margin-left:auto; }   /* 價格很長：標題分兩行，標籤不被切 */
+  .rname .badge { flex:none; }   /* 標題太擠時先讓「永續」縮掉，「新」「⏳ 預告」標籤保持完整 */
+  .rname small { min-width:0; overflow:hidden; text-overflow:clip; flex-shrink:1; }
   .htab .st { white-space:normal; font-size:11px; display:inline-block; text-align:center; line-height:1.25; padding:2px 5px; }
   .htab .tpsl span { display:block; }
   /* ⚙ 設定：分組、一行一項（左邊名稱＋說明，右邊狀態），比較好讀 */
@@ -880,7 +886,7 @@ function render() {
   $("list").innerHTML = ids.map(id => {
     const r = results.get(id), n = nameOf(id);
     const live = `<a class="golive" href="index.html?inst=${encodeURIComponent(id)}&bar=${bar}" data-live>行情 ›</a>`;
-    const head = (fresh, price) => `<div class="rhead"><span class="rname">${esc(n.coin)}<small>${n.kind}</small>${fresh ? '<span class="badge">新</span>' : ""}${hasPre(r) && r.bar === bar ? '<span class="badge pre">⏳ 預告</span>' : ""}</span>
+    const head = (fresh, price) => `<div class="rhead${String(price).length > 10 ? " lp" : ""}"><span class="rname">${esc(n.coin)}<small>${n.kind}</small>${fresh ? '<span class="badge">新</span>' : ""}${hasPre(r) && r.bar === bar ? '<span class="badge pre">⏳ 預告</span>' : ""}</span>
       ${r?.pending && r.bar === bar ? (r.fineErr ? '<span class="refine" title="同一根 K 棒裡分不出先後，要讀小週期 K 棒確認；讀不到，1 分鐘後自動重試。確認前不判斷、不提醒">讀不到小週期 K 棒・稍後重試</span>' : '<span class="refine">細算中</span>') : ""}${r?.loadErr && r.bar === bar ? `<span class="refine" title="${esc(r.loadErr)}">更新失敗・顯示 ${esc(r.okAt || "")} 的資料</span>` : ""}<span class="rright"><span class="rprice${String(price).length > 10 ? " sm" : ""}">${price}</span>${EMBED ? "" : live}${(ks => `<span class="chev" aria-hidden="true"${ks.length ? ` data-lok="${esc(ks.join(","))}" data-lon="${ks.length === 1 ? ` MA${esc(ks[0].split("|")[1])}` : ""}"` : ""}></span>`)([...lineOpen].filter(k => k.startsWith(id + "|")))}</span></div>`;
     if (!r || r.bar !== bar) return `<details class="row" data-id="${esc(id)}"><summary>${head(false, "讀取中…")}</summary></details>`;
     if (r.error) return `<details class="row"><summary>${head(false, "")}<div class="none err">讀取失敗：${esc(r.error)}</div></summary></details>`;
@@ -888,6 +894,7 @@ function render() {
     const fresh = r.pairs.some(p => p.round && p.round.e.ts === r.lastClosedTs);
     const grade = p => { const R = scoreOf(id, bar, p.b); return R && !R.none ? `<button class="grade" data-sc="${esc(id)}" data-b="${p.b}" title="策略成績單：${GRADE[R.g].name}">${GRADE[R.g].ic}</button>` : ""; };
     // 這條線在剛收盤的那根 K 棒出現新取值：MA 標籤旁標「新」（卡片標題的「新」看不出是哪一條）
+    const lpc = v => String(fmt(v, d)).length > 10 ? " lp" : "";   // 價格很長（PEPE 0.0000038857 這類）：標籤改放到價格下一行，免得擠成直的或疊到價格上
     const isNewLine = p => !!p.round && p.round.e.ts === r.lastClosedTs && r.bar === bar, NEW_MARK = '<span class="lnew" title="這條線剛出現新取值">新</span>';
     const mtag = p => { const c = colorOf(p.b); return `<span class="mtag" style="background:${esc(c)};color:${textOn(c)}">MA${p.b}${grade(p)}</span>`; };
     const dir = R => `<span class="dir ${R.long ? "long" : "short"}">${R.long ? "做多" : "做空"}</span>`;
@@ -939,14 +946,14 @@ function render() {
       const preOrd = !!pre && p.order?.pre && !p.order.R && pv && p.order.ts === pv.ts, preOb = preOrd ? ordBar(id, p, orderState(id, p)) : "";
       const tag = `<span class="ltag" data-lopen="${esc(lk)}" role="button" tabindex="0" aria-expanded="false" title="只展開這條線">${mtag(p)}<i class="lchev">▾</i></span>`,
         tagN = isNewLine(p) ? tag.replace('<i class="lchev">', `${NEW_MARK}<i class="lchev">`) : tag, LK = ` data-lk="${esc(lk)}"`;
-      const preRow = pre && !lop ? `<div class="pl prerow"${LK} style="--mc:${esc(colorOf(p.b))}">${tag}<span class="v">${pv.ready ? `約 ${fmt(pv.value, d)}` : ""}</span><span class="s">${pv.ready ? `<span class="dir ${pv.golden ? "long" : "short"}">${pv.golden ? "做多" : "做空"}</span>` : ""}${pv.ready ? '<span class="badge pre on">⏳ 預告取值</span>' : '<span class="badge pre">確認中</span>'}</span>${preOb}${pre}</div>` : "";
+      const preRow = pre && !lop ? `<div class="pl prerow${pv.ready ? lpc(pv.value) : ""}"${LK} style="--mc:${esc(colorOf(p.b))}">${tag}<span class="v">${pv.ready ? `約 ${fmt(pv.value, d)}` : ""}</span><span class="s">${pv.ready ? `<span class="dir ${pv.golden ? "long" : "short"}">${pv.golden ? "做多" : "做空"}</span>` : ""}${pv.ready ? '<span class="badge pre on">⏳ 預告取值</span>' : '<span class="badge pre">確認中</span>'}</span>${preOb}${pre}</div>` : "";
       if (lop) return `<div class="ldet" data-lk="${esc(lk)}">${dBox(p).replace(/<h3(?=[ >])/g, `<h3 tabindex="0" role="button" aria-expanded="true" title="收合這條線" data-lclose="${esc(lk)}"`)}${miniHist(id, p, d)}<button type="button" class="lclose" data-lclose="${esc(lk)}">收合 ${esc(nameOf(id).coin)} MA${p.b} ▴</button></div>`;   // 只展開這條線：直接用這條線的區塊（點區塊的標題列收起），不另外多一列標題，免得 MA 標籤出現兩次
       if (!R) { const os = orderState(id, p);
         return `${preRow}<div class="pl"${LK} style="--mc:${esc(colorOf(p.b))}">${tag}<span class="none">近期沒有符合規則的交叉</span>${preOb ? "" : ordBar(id, p, os)}</div>`; }
       R.inst = id;
       const os = orderState(id, p);
       const live = ["wait", "profit", "loss"].includes(R.status) && !isDone(id, R);   // 還沒結束的單：直接顯示掛單資訊；結束的單只留一行
-      return `${preRow}<div class="pl${live ? "" : " ended"}"${LK} style="--mc:${esc(colorOf(p.b))}">${tagN}<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}${isDone(id, R) ? (os?.live || os?.need ? "" : NEXT) : riskChip(R)}</span>
+      return `${preRow}<div class="pl${live ? "" : " ended"}${lpc(R.entry)}"${LK} style="--mc:${esc(colorOf(p.b))}">${tagN}<span class="v${isDone(id, R) ? " done" : ""}">${fmt(R.entry, d)}</span><span class="s">${dir(R)}${statusChip(id, R)}${isDone(id, R) ? (os?.live || os?.need ? "" : NEXT) : riskChip(R)}</span>
         ${live ? `<span class="m">${crossTxt(R)}${R.status === "wait" ? "" : "・價格已碰過取值價"}</span>` : ""}${preOb ? "" : ordBar(id, p, os) + lateNote(R, os, !live, p.order)}${todoBtn(id, p, os)}${live ? oinfo(id, R, R.plan || planFor(id, bar, p.b), d) : ""}</div>`;
     }).map((h, i) => `<div class="lg" style="--mc:${esc(colorOf(r.pairs[i].b))}">${h}</div>`).join("");   // 每條線（含它的預告列、展開區塊）包成一組，視覺上分開
     return `<details class="row${fresh ? " fresh" : ""}${id === flashId && Date.now() < flashUntil ? " focus" : ""}" data-id="${esc(id)}"${openRows.has(id) ? " open" : ""}>
