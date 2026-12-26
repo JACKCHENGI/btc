@@ -322,6 +322,7 @@
   .more .sgrp > * + * { border-top:1px solid #33404f; }
   .srow { display:block; width:100%; text-align:left; background:none; border:0; border-radius:0; color:var(--fg); font:inherit; font-size:15px; padding:11px 36px 11px 14px; cursor:pointer; position:relative; line-height:1.35; }
   .srow:active { background:#2a3644; }
+  a.srow { text-decoration:none; box-sizing:border-box; }
   .srow::after { content:attr(data-desc); display:block; font-size:12px; color:var(--muted); margin-top:2px; }
   .srow[data-desc=""]::after { display:none; }
   .srow.go::before { content:"›"; position:absolute; right:14px; top:50%; transform:translateY(-50%); font-size:22px; color:var(--muted); }
@@ -392,6 +393,7 @@
     <div class="sgrp">
       <button type="button" class="srow go" id="scBtn" data-desc="每個幣、每條線過去有沒有優勢">📋 策略成績單</button>
       <button type="button" class="srow go" id="fwdBtn" data-desc="網頁自動記下每次取值後來的結果">📒 前瞻紀錄</button>
+      <a class="srow go" href="ma6h.html" data-desc="BTC 每 6 小時收盤算一次要不要掛單">⏱ 6H MA7 掛單</a>
     </div>
     <div class="stitle">🗂 清單與資料</div>
     <div class="sgrp">
