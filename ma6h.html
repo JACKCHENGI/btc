@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="交叉取值">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>6H MA7</title>
+<link rel="stylesheet" href="common.css?v=53">
+<style>
+  /* 6 小時 MA7 掛單（研究建議的固定規則，2026-12-26）：每根 6H 收盤算一次要不要掛單；只顯示，不下單 */
+  header { align-items:center; }
+  header a.golink { font-size:14px; font-weight:700; white-space:nowrap; color:#0d1117; background:var(--accent); border-radius:999px; padding:6px 14px; text-decoration:none; flex:none; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
+  .box h2 { font-size:15px; margin:0; display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .box h2 small { font-weight:400; color:var(--muted); font-size:12px; }
+  .hint { font-size:12px; color:var(--muted); line-height:1.6; }
+  .warn { color:var(--warn); }
+  .verdict { border-radius:10px; padding:12px; background:var(--panel2); border:2px solid var(--line); display:flex; flex-direction:column; gap:8px; }
+  .verdict.long { border-color:var(--up); } .verdict.short { border-color:var(--down); }
+  .verdict .vt { font-size:20px; font-weight:800; }
+  .verdict.long .vt { color:var(--up); } .verdict.short .vt { color:var(--down); }
+  .verdict .vs { font-size:13px; color:var(--muted); line-height:1.5; }
+  .px { display:grid; grid-template-columns:auto 1fr auto; gap:6px 10px; align-items:center; }
+  .px span { font-size:13px; color:var(--muted); }
+  .px b { font:700 18px var(--mono); font-variant-numeric:tabular-nums; text-align:right; }
+  .px b.up { color:var(--up); } .px b.down { color:var(--down); }
+  .cp { font:inherit; font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid var(--line); background:var(--panel); color:var(--fg); }
+  .cp.ok { color:var(--up); border-color:var(--up); }
+  .live { font-size:13px; font-weight:700; border-radius:8px; padding:6px 10px; background:var(--panel); }
+  .conds { display:flex; flex-direction:column; gap:6px; }
+  .cd { display:grid; grid-template-columns:22px 1fr; gap:2px 6px; font-size:13px; background:var(--panel2); border-radius:8px; padding:8px 10px; }
+  .cd i { font-style:normal; font-weight:800; grid-row:1 / span 2; }
+  .cd i.y { color:var(--up); } .cd i.n { color:var(--down); }
+  .cd small { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+  .clock { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
+  .clock b { font-variant-numeric:tabular-nums; }
+  table.hx { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+  table.hx td, table.hx th { padding:5px 3px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  table.hx th { color:var(--muted); font-weight:400; }
+  .up { color:var(--up); } .down { color:var(--down); } .mut { color:var(--muted); }
+  details summary { cursor:pointer; font-weight:700; font-size:14px; }
+  details .hint { margin-top:6px; }
+  table.bt { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+  table.bt td, table.bt th { padding:4px 3px; border-bottom:1px solid var(--line); text-align:right; }
+  table.bt td:first-child, table.bt th:first-child { text-align:left; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>⏱ 6H MA7</h1>
+    <a class="golink" href="cross.html">取值總覽 ›</a>
+  </header>
+
+  <section class="box">
+    <h2>BTC 永續・6 小時 <small id="asof"></small></h2>
+    <div id="card"><div class="hint">讀取中…</div></div>
+    <div class="clock"><span>下次判斷 <b id="nextAt">--</b></span><span>還有 <b id="cd">--</b></span></div>
+    <div class="hint" id="status">讀取中…</div>
+  </section>
+
+  <section class="box">
+    <h2>三個條件 <small>都符合才掛單</small></h2>
+    <div class="conds" id="conds"></div>
+  </section>
+
+  <section class="box">
+    <h2>最近紀錄 <small>依規則模擬</small></h2>
+    <table class="hx" id="hist"></table>
+    <div class="hint">網頁照規則自己算的，不是你的實際下單；用來對照有沒有漏掉。最多往回算約 6 天。</div>
+  </section>
+
+  <details class="box">
+    <summary>📖 規則</summary>
+    <div class="hint">
+      ・用 OKX 圖上的「6小時」K 棒（台灣時間 02:00、08:00、14:00、20:00 開盤），每根<b>收盤</b>時判斷一次。<br>
+      ・<b>方向</b>：收盤價 &gt; MA7 做多；收盤價 &lt; MA7 做空。<br>
+      ・<b>30 天均線</b>：收盤價也要在 MA120 同一邊（6 小時 × 120 根＝30 天）。<br>
+      ・<b>波動</b>：近 20 根平均振幅（最高－最低）÷收盤 ≥ 近 120 根的平均。<br>
+      ・<b>掛單</b>：限價單價格＝剛收盤那根的 MA7；做多止盈 ×1.025、止損 ×0.976；做空止盈 ×0.975、止損 ×1.024。<br>
+      ・單只在<b>下一根</b>有效，下一根收盤前沒成交就撤單，再看新的收盤。<br>
+      ・有持倉時不掛新單；交易結束的那根不掛，<b>下一根收盤</b>才重新判斷。
+    </div>
+  </details>
+
+  <details class="box">
+    <summary>🔍 在 OKX 圖上自己核對</summary>
+    <div class="hint">
+      ・週期選「6小時」，加 <b>MA7</b>、<b>MA120</b> 兩條均線：數字應該跟上面一樣。<br>
+      ・波動可以加 <b>ATR(20)</b>、<b>ATR(120)</b> 兩個指標，ATR(20) ≥ ATR(120) 大致等於「波動比平常大」。這是近似：ATR 會把跳空算進去，邊界時偶爾跟網頁不同，以網頁為準。<br>
+      ・看 MA7 要等那根<b>收盤後</b>，收盤前數字還會變。
+    </div>
+  </details>
+
+  <details class="box">
+    <summary>📊 研究結果與限制</summary>
+    <div class="hint">BTC 2021-12 ～ 2026-12 回測（扣手續費、止損滑價、資金費率；止盈 2.5%／止損 2.4%）：</div>
+    <table class="bt"><tr><th>每年</th><th>2022</th><th>2023</th><th>2024</th><th>2025</th><th>2026</th></tr>
+      <tr><td>這套規則</td><td>+47%</td><td>+23%</td><td>+19%</td><td>−11%</td><td>+2%</td></tr>
+      <tr><td>只看 MA7（原版）</td><td>+12%</td><td>−12%</td><td>0%</td><td>−14%</td><td>−53%</td></tr></table>
+    <div class="hint">約 306 筆、勝率 56%、最大回落 28%；每筆平均約 +0.26%。</div>
+    <div class="hint warn">⚠ 統計上還不夠確定（可能是運氣），兩個條件的組合是看過資料才決定的，而且 2025–2026 大約打平。建議先用模擬單或很小的金額試 2～3 個月。<b>過去的表現不代表未來。</b></div>
+  </details>
+</main>
+<script src="common.js?v=100"></script>
+<script>
+const INST = "BTC-USDT-SWAP", H6 = 6 * 3600e3, TP = 0.025, SL = 0.024;
+const f1 = v => fmt(v, 1);
+let ST = null, nextClose = 0;
+
+async function load() {
+  $("status").textContent = "讀取 OKX 6 小時、15 分鐘 K 棒…";
+  try {
+    const a = await getJSON(`${OKX}/market/candles?instId=${INST}&bar=6Hutc&limit=300`);
+    const k6 = a.map(r => ({ ts: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], done: r[8] === "1" })).sort((x, y) => x.ts - y.ts);
+    await sleep(150);
+    const b = await getJSON(`${OKX}/market/candles?instId=${INST}&bar=15m&limit=300`);
+    await sleep(150);
+    const b2 = await getJSON(`${OKX}/market/history-candles?instId=${INST}&bar=15m&limit=300&after=${b.at(-1)[0]}`).catch(() => []);
+    const m15 = new Map();
+    for (const r of b.concat(b2)) m15.set(+r[0], { ts: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4] });
+    ST = simulate(k6, [...m15.values()].sort((x, y) => x.ts - y.ts));
+    $("status").textContent = `更新：${new Date().toLocaleTimeString("zh-TW", { hour12: false })}・收盤後約 1 分鐘自動更新`;
+    render();
+  } catch (e) { $("status").textContent = `讀取失敗：${e instanceof TypeError ? "無法連線 OKX" : e.message}，稍後重新整理再試。`; }
+}
+
+// 照研究規則逐根模擬（跟回測程式同一套：15 分 K 判斷先後；進場那根同時碰到止損算止損；同一根 15 分進場又碰到止盈，不算止盈）
+function simulate(k6, k15) {
+  const done = k6.filter(k => k.done), live = k6.find(k => !k.done) || null;
+  const C = done.map(k => k.c), rng = done.map(k => (k.h - k.l) / k.c);
+  const ma = (p, i) => { let s = 0; for (let j = i - p + 1; j <= i; j++) s += C[j]; return s / p; };
+  const avg = (arr, p, i) => { let s = 0; for (let j = i - p + 1; j <= i; j++) s += arr[j]; return s / p; };
+  const sub = t0 => k15.filter(x => x.ts >= t0 && x.ts < t0 + H6);
+  const first15 = k15[0]?.ts ?? Infinity;
+  const i0 = Math.max(120, done.findIndex(k => k.ts >= first15));   // 15 分資料涵蓋的第一根
+  const evalBar = i => {
+    const m7 = ma(7, i), m120 = ma(120, i), v20 = avg(rng, 20, i), v120 = avg(rng, 120, i);
+    const d = C[i] > m7 ? 1 : C[i] < m7 ? -1 : 0;
+    const c2 = d !== 0 && d * (C[i] - m120) > 0, c3 = v20 >= v120;
+    return { i, ts: done[i].ts, close: C[i], m7, m120, v20, v120, d, c2, c3, ok: d !== 0 && c2 && c3 };
+  };
+  const step = (a, bars) => {   // 回傳 true＝這張單／持倉在這段結束
+    const lg = a.d > 0;
+    for (const x of bars) {
+      const hs = lg ? x.l <= a.S : x.h >= a.S, ht = lg ? x.h >= a.T : x.l <= a.T;
+      if (!a.entAt) {
+        if (lg ? x.l <= a.E : x.h >= a.E) { a.entAt = x.ts; if (hs) { a.end = "止損"; a.endAt = x.ts; return true; } }
+        continue;
+      }
+      if (hs) { a.end = "止損"; a.endAt = x.ts; return true; }
+      if (ht) { a.end = "止盈"; a.endAt = x.ts; return true; }
+    }
+    return false;
+  };
+  const log = []; let pend = null, nxt = 0, lastEnd = null;
+  for (let i = i0; i < done.length; i++) {
+    if (pend) {
+      const ended = step(pend, sub(done[i].ts));
+      if (!pend.entAt) { pend.end = "沒成交・撤單"; pend = null; }
+      else if (ended) { lastEnd = { a: pend, i }; pend = null; nxt = i + 1; }
+    }
+    if (!pend && i >= nxt) {
+      const e = evalBar(i);
+      const row = { ...e };
+      if (e.ok) { Object.assign(row, { E: e.m7, T: e.m7 * (1 + e.d * TP), S: e.m7 * (1 - e.d * SL) }); pend = row; }
+      log.push(row);
+    } else if (pend && pend.entAt) {
+      log.push({ ts: done[i].ts, hold: true, a: pend });
+    } else if (!pend && i < nxt) {
+      log.push({ ts: done[i].ts, skip: true });
+    }
+  }
+  const N = done.length - 1, cur = evalBar(N);
+  // 目前這根（還沒收盤）的即時狀況
+  let liveInfo = null;
+  if (pend && live) {
+    const copy = { ...pend }; const ended = step(copy, sub(live.ts));
+    liveInfo = { entAt: copy.entAt, end: ended ? copy.end : null, endAt: copy.endAt, last: live.c };
+  }
+  const state = pend ? (pend.entAt ? "hold" : "order") : (nxt > N ? "skip" : "none");
+  return { done, live, cur, pend, state, lastEnd, log: log.slice(-12).reverse(), liveInfo };
+}
+
+const dirTxt = d => d > 0 ? "做多" : "做空";
+function copyBtn(v) { return `<button class="cp" data-v="${v.toFixed(1)}">複製</button>`; }
+function pxRows(a) {
+  const up = a.d > 0;
+  return `<div class="px">
+    <span>掛單價（MA7）</span><b>${f1(a.E)}</b>${copyBtn(a.E)}
+    <span>止盈 ${up ? "+" : "−"}2.5%</span><b class="${up ? "up" : "down"}">${f1(a.T)}</b>${copyBtn(a.T)}
+    <span>止損 ${up ? "−" : "+"}2.4%</span><b class="${up ? "down" : "up"}">${f1(a.S)}</b>${copyBtn(a.S)}</div>`;
+}
+function render() {
+  if (!ST) return;
+  const { done, cur, pend, state, lastEnd, liveInfo } = ST, N = done.length - 1, barTs = done[N].ts;
+  nextClose = barTs + 2 * H6;
+  $("asof").textContent = `依 ${tw(barTs + H6)} 收盤（${tw(barTs).slice(6)} 那根）`;
+  let html = "";
+  if (state === "order") {
+    const lv = liveInfo?.end ? `⚡ 已成交，而且已經${liveInfo.end}（${tw(liveInfo.endAt)}）` : liveInfo?.entAt ? `⚡ 已碰到掛單價，成交了（${tw(liveInfo.entAt)}）` : `還沒碰到掛單價（現價 ${f1(liveInfo?.last ?? cur.close)}）`;
+    html = `<div class="verdict ${pend.d > 0 ? "long" : "short"}"><div class="vt">掛 ${dirTxt(pend.d)} 限價單</div>
+      ${pxRows(pend)}
+      <div class="vs">有效到 <b>${tw(nextClose)}</b>（下一根收盤）。沒成交就撤單。下單時勾「止盈止損」填上面兩個價格。</div>
+      <div class="live">${lv}</div></div>`;
+  } else if (state === "hold") {
+    const lv = liveInfo?.end ? `⚡ 已經${liveInfo.end}（${tw(liveInfo.endAt)}），這根收盤不掛單，下一根收盤再看` : `持倉中（現價 ${f1(liveInfo?.last ?? cur.close)}）`;
+    html = `<div class="verdict ${pend.d > 0 ? "long" : "short"}"><div class="vt">持倉中・不掛新單</div>
+      <div class="vs">依規則：${tw(pend.ts + H6)} 收盤掛的${dirTxt(pend.d)}單，${tw(pend.entAt)} 成交。等止盈或止損。</div>${pxRows(pend)}<div class="live">${lv}</div></div>`;
+  } else if (state === "skip") {
+    const a = lastEnd?.a;
+    html = `<div class="verdict"><div class="vt">剛結束・這次跳過</div>
+      <div class="vs">依規則：上一筆${a ? `${dirTxt(a.d)}在 ${tw(a.endAt)} <b class="${a.end === "止盈" ? "up" : "down"}">${a.end}</b>` : "交易"}，結束的那根不掛單，<b>${tw(nextClose)}</b> 收盤再判斷。</div></div>`;
+  } else {
+    const why = cur.d === 0 ? "收盤剛好等於 MA7" : [!cur.c2 && "收盤跟 30 天均線（MA120）方向不同", !cur.c3 && "波動比平常小"].filter(Boolean).join("、");
+    html = `<div class="verdict"><div class="vt">這次不掛</div><div class="vs">原因：${why}。<b>${tw(nextClose)}</b> 收盤再判斷。</div></div>`;
+  }
+  $("card").innerHTML = html;
+  // 條件
+  const showC = state === "order" || state === "none";
+  const y = b => `<i class="${b ? "y" : "n"}">${b ? "✓" : "✗"}</i>`;
+  $("conds").innerHTML = (showC ? "" : `<div class="hint">${state === "hold" ? "持倉中，這根不用看條件；" : "這根跳過；"}下面是剛收盤那根的數字，給你對照。</div>`) + `
+    <div class="cd">${y(cur.d !== 0)}<span>方向：收盤 ${cur.d > 0 ? "&gt;" : cur.d < 0 ? "&lt;" : "＝"} MA7 → <b class="${cur.d > 0 ? "up" : "down"}">${cur.d ? dirTxt(cur.d) : "不掛"}</b></span><small>收盤 ${f1(cur.close)}・MA7 ${f1(cur.m7)}</small></div>
+    <div class="cd">${y(cur.c2)}<span>30 天均線同一邊</span><small>MA120 ${f1(cur.m120)}・收盤在${cur.close > cur.m120 ? "上" : "下"}面</small></div>
+    <div class="cd">${y(cur.c3)}<span>波動比平常大</span><small>近 20 根 ${(cur.v20 * 100).toFixed(2)}% ／ 近 120 根 ${(cur.v120 * 100).toFixed(2)}%</small></div>`;
+  // 最近紀錄
+  const res = r => r.end === "止盈" ? `<span class="up">止盈 +2.5%</span>` : r.end === "止損" ? `<span class="down">止損 −2.4%</span>`
+    : r.end ? `<span class="mut">${r.end}</span>` : r.entAt ? "持倉中" : r === ST.pend ? (ST.liveInfo?.end ? `已成交・${ST.liveInfo.end}` : ST.liveInfo?.entAt ? "已成交（這根）" : "掛單中") : "";
+  $("hist").innerHTML = `<tr><th>收盤</th><th>判斷</th><th>結果</th></tr>` + ST.log.map(r => {
+    const t = tw(r.ts + H6);
+    if (r.hold) return `<tr><td>${t}</td><td class="mut">持倉中</td><td></td></tr>`;
+    if (r.skip) return `<tr><td>${t}</td><td class="mut">剛結束・跳過</td><td></td></tr>`;
+    if (!r.ok) return `<tr><td>${t}</td><td class="mut">不掛（${r.d === 0 ? "等於 MA7" : [!r.c2 && "30 天線", !r.c3 && "波動小"].filter(Boolean).join("、")}）</td><td></td></tr>`;
+    return `<tr><td>${t}</td><td><b class="${r.d > 0 ? "up" : "down"}">${dirTxt(r.d)}</b> ${f1(r.E)}</td><td>${res(r)}${r.entAt && r.end !== "沒成交・撤單" ? `<br><small class="mut">成交 ${tw(r.entAt)}</small>` : ""}</td></tr>`;
+  }).join("");
+  tick();
+}
+function tick() {
+  if (!nextClose) return;
+  const ms = nextClose - Date.now();
+  $("nextAt").textContent = tw(nextClose);
+  $("cd").textContent = ms <= 0 ? "更新中…" : `${Math.floor(ms / 3600e3)} 小時 ${Math.floor(ms / 6e4) % 60} 分`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest(".cp"); if (!b) return;
+  navigator.clipboard?.writeText(b.dataset.v).then(() => { b.textContent = "已複製"; b.classList.add("ok"); setTimeout(() => { b.textContent = "複製"; b.classList.remove("ok"); }, 1500); });
+});
+setInterval(() => {
+  tick();
+  if (nextClose && Date.now() > nextClose + 60e3) { nextClose = 0; load(); }   // 收盤後約 1 分鐘重新讀取
+}, 15e3);
+setInterval(() => { if (ST && ST.state !== "none" && ST.state !== "skip") load(); }, 5 * 60e3);   // 掛單、持倉中：每 5 分鐘更新即時狀況
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+load();
+</script>
+</body>
+</html>
