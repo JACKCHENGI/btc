@@ -124,6 +124,9 @@
   .mhist { gap:4px; padding:10px 12px; } .mhist h4 { margin:0 0 2px; font-size:13px; color:var(--muted); font-weight:600; }
   .mhist .mh { display:grid; grid-template-columns: 7.2em 1.6em minmax(0,1fr) auto; gap:6px; align-items:center; font-size:12px; padding:3px 0; border-top:1px dashed var(--line); }
   .mhist .mh .num { font-family:var(--mono); font-variant-numeric:tabular-nums; } .mhist .mh .tw2 { color:var(--muted); }
+  .mhist .mh .mpin { font-size:10px; font-weight:700; color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:0 6px; white-space:nowrap; }
+  .mhist .mh .mrisk { grid-column:2 / -1; display:flex; flex-wrap:wrap; gap:4px; margin-top:-1px; }
+  .mhist .mh .mrisk .risk { margin-left:0; font-size:10px; padding:0 6px; }
   .mhist .hall { align-self:flex-end; background:none; border:0; color:var(--accent); font-size:13px; font-weight:600; padding:4px 0; cursor:pointer; }
   .hsheet .htab { width:100%; }
   .hall.hallall { display:block; width:100%; text-align:center; border:1px solid var(--line); border-radius:10px; padding:10px; margin:4px 0 8px; background:var(--panel); }
@@ -302,7 +305,8 @@
   .htab .psrc.p-自訂 { color:var(--accent); } .htab .psrc.p-推薦 { color:#3fb950; }
   .htab .hpct { background:none; border:1px solid var(--line); border-radius:6px; color:var(--accent); font-size:11px; padding:1px 5px; white-space:nowrap; cursor:pointer; }
   .htab .tw2 { font-size:12px; line-height:1.25; white-space:nowrap; }
-  .htab .risk.hi { font-size:10px; padding:0 4px; }
+  .htab .hrisk { display:flex; flex-wrap:wrap; gap:3px; margin-top:3px; }
+  .htab .hrisk .risk { margin-left:0; font-size:10px; padding:0 5px; }
   .htab { width:100%; table-layout:fixed; }
   .htab td { overflow-wrap:anywhere; }
   .htab td.num { font-size:11px; white-space:normal; word-break:break-all; }
@@ -337,11 +341,16 @@
   /* 篩選按鈕＋幣種跳轉一起固定在最上面（有篩選時，幣種面板只列篩選後的幣，所以篩選也要看得到） */
   .stick { position:sticky; top:0; z-index:8; background:var(--bg); padding-top:6px; margin:0 -2px; padding-left:2px; padding-right:2px; }
   .jump { display:flex; align-items:center; gap:6px; padding:8px 0; }
+  .jrow { display:flex; align-items:center; gap:6px; } .jrow > .jump { flex:1; min-width:0; }
+  /* 固定列上的週期按鈕：往下滑時不用回最上面就能換週期（獨立元素，價格更新重畫選幣列時不會把打開的選單關掉） */
+  .jbar { position:relative; flex:none; display:flex; align-items:center; gap:3px; font:700 13px var(--mono); color:var(--accent); background:none; border:1px solid var(--accent); border-radius:999px; padding:5px 10px; cursor:pointer; white-space:nowrap; }
+  .jbar i { font-style:normal; font-size:10px; }
+  .jbar select { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
   .jump .jcur { flex:none; font:700 13px var(--mono); color:var(--fg); background:#1e3a5f; border:1px solid var(--accent); border-radius:999px; padding:6px 12px; cursor:pointer; }
   .jump .jcur small { font:400 11px system-ui; color:var(--muted); margin-left:4px; }
   .jhot { flex:1; min-width:0; display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; padding:2px 2px 2px 4px; }
   .jhot::-webkit-scrollbar { display:none; }
-  .jhot:empty::before { content:"沒有需注意的幣"; font-size:12px; color:var(--muted); align-self:center; }
+  .jhot:empty::before { content:"沒有需注意的幣"; font-size:12px; color:var(--muted); align-self:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
   .jump .jhot button, .jgrid button { flex:none; position:relative; font:700 13px var(--mono); color:var(--fg); background:#212b37; border:1px solid #3d4a5a; border-radius:999px; padding:6px 13px; cursor:pointer; }
   .jhot button.on, .jgrid button.on { background:var(--accent); border-color:var(--accent); color:#0d1117; }
   .jump i, .jgrid i, .jleg i { position:absolute; top:-2px; right:-2px; width:9px; height:9px; border-radius:50%; border:2px solid var(--bg); }
@@ -409,7 +418,7 @@
   </div>
 
   <div class="stick" id="stickBar"><div class="ordbar" id="ordBar" hidden></div>
-  <div class="jump" id="jumpBar" hidden></div></div>
+  <div class="jrow"><div class="jump" id="jumpBar" hidden></div><label class="jbar" id="jbarPill" hidden title="切換週期"><b id="bar2Txt"></b><i>▾</i><select id="bar2" aria-label="週期"></select></label></div></div>
   <div class="status" id="focusMiss" hidden></div>
   <div class="list" id="list"></div>
 
@@ -776,7 +785,9 @@ const bodyFold = new Set();
 function miniHist(id, p, d) {
   const rs = [...p.rounds].sort((x, y) => y.e.ts - x.e.ts).slice(0, 5);
   if (!rs.length) return "";
-  return `<div class="box mhist"><h4>MA${p.b} 最近 ${rs.length} 次取值</h4>${rs.map(R => `<div class="mh"><span class="tw2">${tw(R.e.ts)}</span><span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span><span class="num">${fmtS(R.entry, d)}</span><span class="mst">${statusChip(id, R)}</span></div>`).join("")}
+  const ordPin = fwdOrd().k || {}, cur = getOrder(id, p.b, bar)?.ts;   // 你標示過掛單的那幾次：📌（跟「看全部紀錄」同一套）
+  const pin = R => ordPin[`${id}|${bar}|${p.b}|${R.e.ts}`] || cur === R.e.ts ? '<span class="mpin" title="你標示過掛單">📌 我的單</span>' : "";
+  return `<div class="box mhist"><h4>MA${p.b} 最近 ${rs.length} 次取值</h4>${rs.map(R => `<div class="mh"><span class="tw2">${tw(R.e.ts)}</span><span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span><span class="num">${fmtS(R.entry, d)}</span><span class="mst">${statusChip(id, R)}</span>${(c => c ? `<span class="mrisk">${c}</span>` : "")(pin(R) + riskChip(R))}</div>`).join("")}
     <button type="button" class="hall" data-hall="${esc(id)}" data-b="${p.b}">看全部紀錄 ›</button></div>`;
 }
 let histView = null, histSheet = null;
@@ -805,7 +816,7 @@ function showHist() {
   histSheet.querySelector(".hbody").innerHTML = `<div class="pp-seg">${[["all", "全部"], ...r.pairs.map(p => [String(p.b), `MA${p.b}`])].map(([v, t]) => `<button data-hvt="${v}" aria-pressed="${ht === v}">${t}</button>`).join("")}</div>
     <div class="pp-note">${esc([...$("bar").options].find(o => o.value === bar)?.textContent || bar)}・共 ${rows.length} 次：止盈 ${st.tp}、止損 ${st.sl}、未進場 ${st.out}${st.void ? `、作廢 ${st.void}` : ""}${st.tp + st.sl ? `・止盈比例 ${Math.round(st.tp / (st.tp + st.sl) * 100)}%` : ""}</div>
     <table class="htab"><colgroup><col style="width:15%"><col style="width:19%"><col style="width:23%"><col style="width:23%"><col style="width:20%"></colgroup><tr><th>時間</th><th>線</th><th>取值</th><th><button class="hpct" data-hvp>${pct ? "止盈／損 %" : "止盈／損"} ⇄</button></th><th style="text-align:right">結果</th></tr>
-    ${rows.map(R => `<tr><td class="tw2">${tw(R.e.ts).replace(" ", "<br>")}</td><td>${ordPin[`${id}|${bar}|${R.b}|${R.e.ts}`] || getOrder(id, R.b, bar)?.ts === R.e.ts ? '<span class="hpin" title="你標示過掛單">📌</span>' : ""}${R.pair} <span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span>${R.e.risk?.high ? ' <span class="risk hi" title="高風險訊號">⚠</span>' : ""}</td>
+    ${rows.map(R => `<tr><td class="tw2">${tw(R.e.ts).replace(" ", "<br>")}</td><td>${ordPin[`${id}|${bar}|${R.b}|${R.e.ts}`] || getOrder(id, R.b, bar)?.ts === R.e.ts ? '<span class="hpin" title="你標示過掛單">📌</span>' : ""}${R.pair} <span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span>${(c => c ? `<span class="hrisk">${c}</span>` : "")(riskChip(R))}</td>
       <td class="num">${fmtS(R.entry, d)}</td><td class="num tpsl">${pct ? `<span class="up">＋${(Math.abs(R.tp - R.entry) / R.entry * 100).toFixed(2)}%</span><span class="down">－${(Math.abs(R.sl - R.entry) / R.entry * 100).toFixed(2)}%</span>` : `<span class="up">${fmtS(R.tp, d)}</span><span class="down">${fmtS(R.sl, d)}</span>`}${(t => `<small class="psrc p-${t}">${t}</small>`)(rowSrc(id, R.b, R, snaps))}</td><td style="text-align:right">${statusChip(id, R)}</td></tr>`).join("")}</table>`;
 }   // 整張卡片展開時，收合起來的線（幣|線）
 const lineOpen = new Set();   // 只展開某一條線（幣|線）
@@ -1231,7 +1242,7 @@ function renderJump(ids, marked, needs, need = 0) {
   // 橘點＝有新取值、而且你還沒標示掛單；標示了就消失（變藍點），按「清除標示」又會出現（新取值還在的話）
   ids.forEach(id => { const r = results.get(id), fresh = r?.pairs?.some(p => p.round && p.round.e.ts === r.lastClosedTs && getOrder(id, p.b, bar)?.ts !== p.round.e.ts);
     const dot = needs.has(id) ? "need" : fresh ? "fresh" : marked.has(id) ? "ord" : ""; if (dot) jumpDots.set(id, dot); });
-  jb.hidden = false;
+  jb.hidden = false; $("jbarPill").hidden = false;
   const chip = id => `<button type="button" data-jump="${esc(id)}">${esc(nameOf(id).coin)}<i class="d-${jumpDots.get(id)}"></i></button>`;
   jb.innerHTML = `<button type="button" class="jcur" data-jpick></button>${need ? `<button type="button" class="jneed" data-need>⚠ ${need}</button>` : ""}<div class="jhot">${ids.filter(id => jumpDots.has(id)).map(chip).join("")}</div><button type="button" class="cmp" data-compact aria-pressed="${compact}">${compact ? "▤ 精簡中" : "▤ 精簡"}</button>`;
   jumpCur = undefined; jumpMark();
@@ -1466,8 +1477,37 @@ function edOutCheck() {
 const edOutSoon = () => { if (!edWatch) edWatch = requestAnimationFrame(edOutCheck); };
 addEventListener("scroll", edOutSoon, { passive: true });
 if (EMBED) try { parent.addEventListener("scroll", edOutSoon, { passive: true }); } catch {}
+// 有展開的卡片（整張或單獨展開的線）整張滑出畫面：全部收合（停止滑動 0.2 秒後才收，不打斷慣性滑動；收在畫面上方時補回高度差，畫面不跳）
+let cardT = 0;
+function cardOutCheck() {
+  cardT = 0;
+  if (guardOpen || jumpBusy || (histSheet && !histSheet.hidden)) return;
+  const ids = new Set([...lineOpen].map(k => k.slice(0, k.lastIndexOf("|"))));
+  $("list").querySelectorAll("details.row[open]").forEach(r => ids.add(r.dataset.id));
+  if (!ids.size) return;
+  const fr = EMBED ? window.frameElement : null, off = fr ? fr.getBoundingClientRect().top : 0, vh = fr ? parent.innerHeight : innerHeight;
+  const rowOf = id => $("list").querySelector(`details.row[data-id="${CSS.escape(id)}"]`);
+  const outs = [], above = [];
+  for (const id of ids) {
+    if (editing?.id === id) continue;                     // 止盈止損設定開著：交給設定區自己的收起流程
+    const row = rowOf(id); if (!row) continue;
+    const r = row.getBoundingClientRect(), top = r.top + off, bot = r.bottom + off;
+    if (bot > 0 && top < vh) continue;
+    outs.push(id); if (bot <= 0) above.push(id);
+  }
+  if (!outs.length) return;
+  const anchor = fr ? null : [...$("list").querySelectorAll("details.row")].find(r => !outs.includes(r.dataset.id) && r.getBoundingClientRect().bottom > 0);
+  const aId = anchor?.dataset.id, aTop = anchor?.getBoundingClientRect().top, h0 = document.documentElement.scrollHeight;
+  outs.forEach(id => { openRows.delete(id); [...lineOpen].forEach(k => { if (k.startsWith(id + "|")) lineOpen.delete(k); }); });
+  render();
+  if (fr) { if (above.length) { window.__fit?.(); parent.scrollBy(0, document.documentElement.scrollHeight - h0); } }
+  else if (aId) { const a = rowOf(aId); if (a) scrollBy(0, a.getBoundingClientRect().top - aTop); }
+}
+const cardOutSoon = () => { clearTimeout(cardT); cardT = setTimeout(cardOutCheck, 200); };
+addEventListener("scroll", cardOutSoon, { passive: true });
+if (EMBED) try { parent.addEventListener("scroll", cardOutSoon, { passive: true }); } catch {}
 // 點上方週期／排序：預設止盈止損改了還沒存，先跳「還沒儲存」（不要直接丟掉）
-["bar", "sort"].forEach(k => $(k).addEventListener("focus", e => { if (editing?.id === "__default" && editChanged()) { e.target.blur(); xGuard(closeMore); return; } closeMore(); }));
+["bar", "bar2", "sort"].forEach(k => $(k).addEventListener("focus", e => { if (editing?.id === "__default" && editChanged()) { e.target.blur(); xGuard(closeMore); return; } closeMore(); }));
 syncNotifyBtn();
 $("list").addEventListener("toggle", e => {
   const row = e.target, id = row.dataset?.id; if (!id) return;
@@ -1586,9 +1626,16 @@ $("bar").value = bar; $("sort").value = sort; $("freq").value = freq;
 let statusTime = "", statusFail = 0, typingPause = false;
 function showStatus() { if (!statusTime || $("status").classList.contains("err")) return;
   $("status").textContent = `每 ${freq} 秒更新・${statusTime}${statusFail ? `・${statusFail} 個沒更新到` : ""}${typingPause ? "・輸入中，畫面暫停更新" : ""}`; }
-function syncPills() { $("barTxt").textContent = $("bar").selectedOptions[0]?.textContent || bar; $("sortTxt").textContent = $("sort").selectedOptions[0]?.textContent || ""; }
+const BAR_SHORT = { "30m": "30分", "1H": "1H", "2H": "2H", "4H": "4H", "6H": "6H", "12H": "12H", "1D": "日線" };
+$("bar2").innerHTML = $("bar").innerHTML;
+$("bar2").addEventListener("change", e => { $("bar").value = e.target.value; $("bar").dispatchEvent(new Event("change", { bubbles: true })); });
+function syncPills() { $("bar2").value = bar; $("bar2Txt").textContent = BAR_SHORT[bar] || bar; $("barTxt").textContent = $("bar").selectedOptions[0]?.textContent || bar; $("sortTxt").textContent = $("sort").selectedOptions[0]?.textContent || ""; }
 syncPills();
 $("bar").addEventListener("change", e => {
+  if (!EMBED && scrollY > 40) {   // 往下滑時換週期：停在剛才看的那個幣（讀完新週期資料、排序變了也跟著；自己滑動就不再拉回）
+    const jb = $("jumpBar").getBoundingClientRect().bottom, a = [...$("list").querySelectorAll("details.row[data-id]")].find(r => r.getBoundingClientRect().bottom > jb + 40);
+    if (a) { focusId = a.dataset.id; flashUntil = Date.now(); ["touchstart", "wheel", "keydown"].forEach(ev => addEventListener(ev, () => { focusId = null; }, { once: true, passive: true })); }
+  }
   bar = e.target.value; store.set("xBar", bar); results = barMap(bar); syncPills(); showStatus(); lineOpen.clear();   // 換週期：單獨展開的線也收起
   if (editing && editing.id !== "__default" && editing.bar !== bar) editing = null;   // 打開的止盈止損設定是舊週期的（沒修改才走到這裡）：收起來，免得存到別的週期
   quiet.set(bar, new Set(listAll()));   // 切換週期：這次的結果只更新、不跳提醒
