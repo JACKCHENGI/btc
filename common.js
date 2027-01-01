@@ -126,9 +126,21 @@ function riskOf(c, ind, i, long, entry, trend, chk = { strong: true, daily: true
   const weakWhy = [wrong && (long ? "收盤已跌回取值價下方" : "收盤已漲回取值價上方"), rsiW && `RSI ${rsi.toFixed(0)}`].filter(Boolean);
   const strongWhy = [hot && `ADX ${adx.toFixed(0)}`, far && `離 MA90 ${Math.abs(dist).toFixed(1)}%`].filter(Boolean);
   const weak = wrong || rsiW, strong = hot || far;
-  return { weak, strong, against, high: weak || strong, weakWhy, strongWhy, rsi, adx, dist, chk,
+  const f90 = f90Of(close, m, ind.m90[i - 20], long);
+  return { weak, strong, against, high: weak || strong, weakWhy, strongWhy, rsi, adx, dist, chk, f90,
     tags: [weak && "弱進場", strong && "逆勢太強"].filter(Boolean) };
 }
+// 濾網（研究參考，2026-12-31 研究的「③＋傾斜」，xbot「MA15濾網」同一套）：只提示、不略過
+// side＝價格已在 MA90 另一邊（做多時已在 MA90 上面）；slope＝MA90 往交易方向傾斜（做多時比 20 根前高）；兩個都沒有＝符合
+function f90Of(price, m90, m90ago, long) {
+  if (m90 == null || m90ago == null || price == null) return null;
+  const L = long ? 1 : -1, side = L * (price - m90) > 0, slope = L * (m90 - m90ago) > 0;
+  return { side, slope, ok: !side && !slope };
+}
+const f90Live = (candles, long) => {   // 預告用：現價當收盤價，MA90 含還沒收盤這一根
+  const c = candles.map(x => x.c), n = c.length, avg = i => i >= 89 ? c.slice(i - 89, i + 1).reduce((a, b) => a + b, 0) / 90 : null;
+  return f90Of(c[n - 1], avg(n - 1), avg(n - 21), long);
+};
 // 每個取值事件加上 e.risk（daily 可以沒有：只是少了「日線逆向」）
 // 日線逆向用 SMA30（比較過 20／30／50／100／200 天）
 const RISK_DAILY_N = 30;
@@ -1088,7 +1100,7 @@ function previewCheck(res, silent) {
         c.done = true;
         if (!silent) msgs.push(`⏳ ${name} ${res.bar} MA${p.b} 預告：可能取值 約 ${fmt(e.value, pxd(res.inst, e.value))}（${e.golden ? "做多" : "做空"}），${closeAt(liveTs)} 收盤確認`);
       }
-      res.preview[p.b] = { ts: liveTs, value: e.value, golden: e.golden, ready: c.done, close: closeAt(liveTs) };
+      res.preview[p.b] = { ts: liveTs, value: e.value, golden: e.golden, ready: c.done, close: closeAt(liveTs), f90: f90Live(res.candles, e.golden) };
     } else if (cur) {
       const mine = getOrder(res.inst, p.b, res.bar), my = mine?.pre && mine.ts === cur.ts;
       const preOrd = !my ? "" : mine.mf ? "；你的單已成交，K 棒還沒收盤，交叉可能再出現；收盤後沒有取值再考慮平倉" : "；你已預先掛單，請考慮撤單";
