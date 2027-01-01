@@ -129,6 +129,9 @@
   .hpin.miss { font-size:10px; border:1px dashed; border-radius:999px; padding:0 4px; margin-right:2px; white-space:nowrap; }
   .mhist .mh .mpin { font-size:10px; font-weight:700; color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:0 6px; white-space:nowrap; }
   .mhist .mh .mrisk { grid-column:2 / -1; display:flex; flex-wrap:wrap; gap:4px; margin-top:-1px; }
+  .risk.f90ok { color:#2ea043; border:1px solid #2ea043; font-weight:600; }
+  .risk.f90no { color:var(--muted); border:1px dashed var(--muted); font-weight:400; }
+  .riskbox.f90n { opacity:.85; }
   .mhist .mh .mrisk .risk { margin-left:0; font-size:10px; padding:0 6px; }
   .mhist .hall { align-self:flex-end; background:none; border:0; color:var(--accent); font-size:13px; font-weight:600; padding:4px 0; cursor:pointer; }
   .hsheet .htab { width:100%; }
@@ -444,7 +447,7 @@
 </main>
 <button type="button" id="toTop" aria-label="回到最上面" hidden>↑</button>
 
-<script src="common.js?v=100"></script>
+<script src="common.js?v=101"></script>
 <script>
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
@@ -724,7 +727,10 @@ function orderState(id, p) {
         // 交叉消失但 K 棒還沒收盤：交叉可能再出現，收盤確認沒有取值才算需處理
         : mf ? { cls: "on", k, text: `⚠ 我的單：交叉已消失，你的單已成交${px}、${hold}；K 棒還沒收盤，交叉可能再出現；收盤後沒有取值再考慮平倉`, live: true } : { cls: "warn", text: "⚠ 我的單：交叉已消失，請考慮撤單", need: true };
     return mf ? { cls: "warn", k, text: `⚠ 我的單：${tw(o.ts + FBAR_MS[bar])} 預告取消（收盤沒有取值），但你的單已成交${px}、${hold}，請考慮平倉，平倉後按「我已手動出場」`, need: true, live: true }
-      : { cls: "warn", text: `⚠ 我的單：${tw(o.ts + FBAR_MS[bar])} 預告取消（收盤沒有取值），請撤單後清除標示（${tw(o.at)} 標示）`, need: true };
+      // 上一根預告取消、這一根又出現同方向預告：同一張交易所的單改價就好，不叫你撤單
+      : pv?.ready && pv.ts !== o.ts && (o.long == null || o.long === pv.golden)
+        ? { cls: "warn", repre: pv, text: `⚠ 我的單：${tw(o.ts + FBAR_MS[bar])} 上一根預告取消，但這一根又出現${o.long == null ? "" : "同方向"}預告（${pv.golden ? "做多" : "做空"} 約 ${fmt(pv.value, pxd(id, pv.value))}，${pv.close} 收盤確認）。可以把交易所的單改成新價格後按「＋ 我已預先掛單」，不用撤單；不想做就撤單後清除標示（${tw(o.at)} 標示）`, need: true }
+        : { cls: "warn", text: `⚠ 我的單：${tw(o.ts + FBAR_MS[bar])} 預告取消（收盤沒有取值），請撤單後清除標示（${tw(o.at)} 標示）`, need: true };
   }
   if (!R) return { cls: "warn", text: "⚠ 我的單：取值已超出資料範圍，請自行確認後清除標示", need: true };
   // 標記的是舊的一次取值：寫清楚是哪一筆，免得跟目前這一輪混在一起
@@ -784,7 +790,8 @@ function preLine(id, p, pv, d, compact = false) {   // compact：收合時的預
   const est = EL ? oinfo(id, EL, planFor(id, bar, p.b), d, true) : "";
   const trig = EL ? trigHtml(id, EL, d, true, true) : "";   // 收合時預估掛單藏起來：紅色提醒的精簡版放在預告列下面（展開時藏起來，看預估掛單裡的完整版）
   const txt = !pv.ready ? "交叉中，確認 20 秒…" : compact ? `${pv.close} 收盤確認・收盤前價格還會變` : `預告取值 約 <b>${fmt(pv.value, d)}</b> ${pv.golden ? "做多" : "做空"} · ${pv.close} 收盤確認`;
-  return `<span class="pre${pv.ready ? "" : " wait"}">${compact ? "" : "⏳ "}${txt}${btn}</span>` + trig + est;
+  const fc = pv.ready ? f90Chip(pv.f90) : "";   // 濾網（現價當收盤價算，收盤前還會變）
+  return `<span class="pre${pv.ready ? "" : " wait"}">${compact ? "" : "⏳ "}${txt}${fc}${btn}</span>` + trig + est;
 }
 const hasPre = r => r?.preview && Object.values(r.preview).some(v => v.ready);
 const bodyFold = new Set();
@@ -966,7 +973,7 @@ function render() {
         ${oinfo(id, R, R.plan || planFor(id, bar, p.b), d, false, crossTxt(R))}
         <div class="pbar${R.long ? "" : " short"}"><i style="left:${pos}%"></i><span style="left:${Math.max(12, Math.min(88, pos))}%">現價 ${fmt(r.price, d)}</span></div>
         <div class="stat">${when}</div>
-        ${riskBox(R, isDone(id, R))}
+        ${riskBox(R, isDone(id, R))}${f90Box(R.e.risk)}
         <div class="stat">近 ${stats.n} 次取值：止盈 ${stats.tp}、止損 ${stats.sl}、未進場 ${stats.out}${stats.void ? `、作廢 ${stats.void}` : ""}${stats.skip ? `（持倉中略過 ${stats.skip}）` : ""}${stats.rate == null ? "" : ` · 止盈比例 ${stats.rate}%`}</div>
       </div>`;
     };
@@ -1019,8 +1026,14 @@ const showA = () => lsJSON("showA", false);
 const isDone = (id, R) => ["tp", "sl", "exit", "void", "expired"].includes(shownStatus(id, R)?.key);
 const NEXT = '<span class="next">等待新單…</span>';
 // ---- 高風險訊號（弱進場、逆勢太強）：卡片標籤、展開說明、提示音設定 ----
+const f90Chip = f => !f ? "" : f.ok ? '<span class="risk f90ok" title="符合濾網：價格還沒到 MA90 另一邊、MA90 也沒往交易方向傾斜（研究參考）">🧪 濾網✓</span>'
+  : `<span class="risk f90no" title="不符合濾網：${[f.side && "價格已在 MA90 另一邊", f.slope && "MA90 往交易方向傾斜"].filter(Boolean).join("、")}（研究參考）">🧪 濾網✗</span>`;
 const riskChip = R => { const k = R.e.risk; if (!k) return "";
-  return k.tags.map(t => `<span class="risk hi">⚠ ${t}</span>`).join("") + (k.against ? '<span class="risk lo">日線逆向</span>' : ""); };
+  return k.tags.map(t => `<span class="risk hi">⚠ ${t}</span>`).join("") + (k.against ? '<span class="risk lo">日線逆向</span>' : "") + f90Chip(k.f90); };
+// 濾網說明（展開區塊的風險檢查下面）
+const f90Box = k => { const f = k?.f90; if (!f) return "";
+  const it = (on, t) => `${on ? "✗" : "✓"} ${t}`;
+  return `<div class="riskbox ${f.ok ? "ok" : "f90n"}">🧪 濾網（研究參考，不影響取值）：${f.ok ? "符合" : "不符合"}<br>${it(f.side, "價格還沒到 MA90 另一邊")}　${it(f.slope, "MA90 沒往交易方向傾斜")}<br><small>研究：只做MA15 原本 14 幣 5 年 +176%，但沒看過的 9 幣 −23%（沒通過驗證）；只測過 MA15 線。xbot「MA15濾網」記錄同一套。</small></div>`; };
 const n0 = (v, f = 0) => v == null ? "–" : v.toFixed(f);
 // done：這單已結束，卡片上的標籤收掉，這裡改成「進場時」的紀錄（灰色，不再建議）
 // 依合約只檢查驗證有效的項目（common.js 的 RISK_COINS）；沒檢查的項目在說明裡註明
@@ -1156,11 +1169,12 @@ function onAction(e) {
     if (act === "exit") msg = `${head}\n${os ? os.text : ""}\n\n你已經在交易所手動平倉了嗎？\n（標示為「已手動出場」後，網頁就不再追蹤這一單的止盈止損；網頁不會替你平倉）`;
     else if (act === "set" || act === "pre") {
       msg = `${head}\n${what(+btn.dataset.ts)}\n\n你已經在交易所${act === "pre" ? "預先掛了" : "掛了"}這一單，要在網頁上標示嗎？\n（標示只是記號，網頁會用標示之後的價格追蹤你的單有沒有成交、止盈或止損，記錄做為日後參考分析）`;
-      if (os?.need) msg = `⚠ 這條線還有一張舊單沒處理：\n${os.text}\n\n請先到交易所撤掉舊單，再標示新單（標示新單後，舊單的提醒就不會再出現）。\n\n` + msg;
+      if (act === "pre" && os?.repre) msg = `上一根的預先掛單會換成這一根：請先把交易所的單改成新價格（${os.repre.golden ? "做多" : "做空"} 約 ${fmt(os.repre.value, pxd(id, os.repre.value))}），再標示。\n\n` + msg;
+      else if (os?.need) msg = `⚠ 這條線還有一張舊單沒處理：\n${os.text}\n\n請先到交易所撤掉舊單，再標示新單（標示新單後，舊單的提醒就不會再出現）。\n\n` + msg;
       else if (os && os.cls !== "done") msg += `\n\n⚠ 原本的標示會被取代：\n${os.text}`;
     } else msg = `${head}\n${os ? os.text : what(+btn.dataset.ts)}\n\n要清除這個標示嗎？\n（只清除網頁上的記號，不會撤掉你在交易所的單）${os?.live ? "\n\n⚠ 你的單還在等待成交或持倉中，清除後網頁就不再追蹤它。" : ""}`;
-    const oldNeed = (act === "set" || act === "pre") && os?.need;   // 舊單還要撤：按鈕寫清楚「已撤掉舊單」才標示新單
-    askBox(oldNeed ? "⚠ 舊單還沒處理" : T[0], msg, oldNeed ? "已撤掉舊單，標示新單" : T[1]).then(ok => { if (!ok) return;
+    const oldNeed = (act === "set" || act === "pre") && os?.need && !(act === "pre" && os.repre);   // 舊單還要撤：按鈕寫清楚「已撤掉舊單」才標示新單
+    askBox(oldNeed ? "⚠ 舊單還沒處理" : T[0], msg, oldNeed ? "已撤掉舊單，標示新單" : act === "pre" && os?.repre ? "已改價，標示新單" : T[1]).then(ok => { if (!ok) return;
     // 視窗開著的時候資料還在更新：按確定時預告已經取消，就不標示，並說明原因
     if (act === "pre") { const pv = results.get(id)?.preview?.[b];
       if (!(pv && pv.ready && pv.ts === +btn.dataset.ts)) return uiTell("⏳ 預告已經取消", `${head}\n剛才確認的時候，這個預告已經取消（交叉消失或已收盤沒有取值），所以沒有標示。\n\n如果你已經在交易所掛了這一單，請撤單。`); }
@@ -1173,7 +1187,7 @@ function onAction(e) {
     { const lk = `${btn.dataset.id}|${btn.dataset.b}`, lo = asOrder(all[lk]); if (lo && (!lo.bar || lo.bar === bar)) delete all[lk]; }
     if (act === "set" || act === "pre") { fwdMarkOrd(id, bar, b, +btn.dataset.ts); planSnapSet(id, bar, b, +btn.dataset.ts, true); }   // 前瞻紀錄記下「這一單有下單」；止盈止損固定成現在的設定
     if (act === "exit") { if (all[k]) all[k] = { ...asOrder(all[k]), exit: Date.now() }; }
-    else if (act === "pre") all[k] = { ts: +btn.dataset.ts, at: Date.now(), pre: true, bar };
+    else if (act === "pre") { const pv = results.get(id)?.preview?.[b]; all[k] = { ts: +btn.dataset.ts, at: Date.now(), pre: true, bar, ...(pv ? { long: pv.golden } : {}) }; }   // 記下方向：下一根又出現預告時，判斷是不是同方向
     else if (act === "set") all[k] = { ts: +btn.dataset.ts, at: Date.now(), bar };
     else {
       // 清除標示：還沒進場（系統這一輪還在等待、或只是預告）的那一單，解除標示時固定的止盈止損，回到跟著目前設定
