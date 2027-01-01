@@ -114,6 +114,7 @@
   .pl.prerow + .pl { border-top:0; }
   .ldet { padding:4px 0 8px; display:flex; flex-direction:column; gap:8px; } .ldet .box { margin:0; }
   .ldet .pbox > h3, .ldet .pbox > .pord, .bline .pbox > .pord { cursor:pointer; }
+  .ldet .pbox, .ldet .mhist { cursor:pointer; } .ldet .oinfo b, .ldet .mhist .num { cursor:text; }   /* 點空白處收合這條線；數字可以長按複製 */
   .bline { display:flex; flex-direction:column; gap:8px; }
   .bline .pbox > h3 { cursor:pointer; }
   .bline .pbox > h3::after { content:"▴"; font-size:12px; color:var(--muted); margin-left:6px; }
@@ -130,6 +131,7 @@
   .mhist .hall { align-self:flex-end; background:none; border:0; color:var(--accent); font-size:13px; font-weight:600; padding:4px 0; cursor:pointer; }
   .hsheet .htab { width:100%; }
   .hall.hallall { display:block; width:100%; text-align:center; border:1px solid var(--line); border-radius:10px; padding:10px; margin:4px 0 8px; background:var(--panel); }
+  .bline > .lclose { display:block; width:100%; margin:6px 0 2px; background:none; border:1px dashed var(--line); color:var(--muted); border-radius:10px; padding:8px; font-size:13px; cursor:pointer; }
   .ldet .lclose { align-self:stretch; background:none; border:1px dashed var(--line); color:var(--muted); border-radius:10px; padding:8px; font-size:13px; cursor:pointer; }   /* 區塊很長時，底部也能收起這條線 */
   .ldet .pbox > h3::after { content:"▴"; font-size:12px; color:var(--muted); margin-left:6px; }   /* 點標題列收起這條線 */
   details.row[open] > summary .ldet { display:none; }
@@ -174,7 +176,10 @@
   .dir { font-size:11px; font-weight:700; border-radius:6px; padding:1px 7px; color:#0d1117; white-space:nowrap; }
   .odir { display:block; width:fit-content; margin-top:2px; }   /* 掛單資訊：掛單價下面標方向（放旁邊會把價差、% 擠在一起） */
   .dir.long { background:var(--up); } .dir.short { background:var(--down); color:#fff; }
-  .note-sum { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .note-sum { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; padding:4px 0 2px; }
+  .note-sum.empty { opacity:.55; }
+  .note-sum > div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .note-sum .nl2 { padding-left:1.45em; }
   .defaults { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 12px; }
   .defaults b { color:var(--fg); font-family:var(--mono); }
   .lock { margin-left:auto; white-space:nowrap; flex-shrink:0; font-size:12px; color:var(--accent); background:none; border:1px solid var(--accent); border-radius:999px; padding:3px 10px; cursor:pointer; }
@@ -917,7 +922,10 @@ function render() {
         <span class="m">${A.round.long ? "突破" : "跌破"} ${tw(A.round.e.ts)} · 盈 <b class="up">${fmt(A.round.tp, d)}</b> · 損 <b class="down">${fmt(A.round.sl, d)}</b></span></div>`
       : `<div class="pl">${aTag}<span class="none">近期沒有突破訊號</span><span class="m">${aWatch(A, d)}</span></div>`;
     const aLine = aLine0 && `<div class="lg lga" style="--mc:var(--muted)">${aLine0}</div>`;   // 策略A 也一個框（灰色），跟上面各線對齊
-    const note = notes[id] ? `<div class="note-sum">📝 ${esc(notes[id].split("\n")[0])}</div>` : "";
+    // 筆記：收合時點這一行就能直接寫（不用整張展開）；還沒有筆記時顯示淡淡的「📝 筆記」
+    const nl = notes[id] ? notes[id].split("\n").filter(x => x.trim()) : [];   // 收合時最多顯示兩行；更多行時第二行後面加「…」
+    const note = nl.length ? `<div class="note-sum" role="button" data-noteopen="${esc(id)}"><div>📝 ${esc(nl[0])}</div>${nl[1] ? `<div class="nl2">${esc(nl[1])}${nl.length > 2 ? " …" : ""}</div>` : ""}</div>`
+      : `<div class="note-sum empty" role="button" data-noteopen="${esc(id)}">📝 筆記</div>`;
     // 展開：止盈止損設定、MA15／MA30 各一個區塊、筆記、紀錄
     const edThis = editing?.id === id;
     const planBox = `<div class="box planbox"><button class="setbtn${edThis ? " on" : ""}" data-act="${edThis ? "cancel" : "edit"}" data-id="${esc(id)}" data-b="${ln}">⚙ 止盈止損、每單盈虧 設定${edThis ? " ▴" : " ▾"}</button>
@@ -951,7 +959,7 @@ function render() {
     };
     // 整張卡片展開時，每條線的區塊也能個別收合（點區塊標題列）
     const detail = r.pairs.map(p => { const k = `${id}|${p.b}`, f = bodyFold.has(k);
-      return `<div class="bline${f ? " folded" : ""}" data-bf="${esc(k)}">${dBox(p).replace(/<h3(?=[ >])/g, `<h3 tabindex="0" role="button" aria-expanded="${!f}" title="${f ? "打開" : "收合"}這條線"`)}${miniHist(id, p, d)}</div>`; }).join("");
+      return `<div class="bline${f ? " folded" : ""}" data-bf="${esc(k)}">${dBox(p).replace(/<h3(?=[ >])/g, `<h3 tabindex="0" role="button" aria-expanded="${!f}" title="${f ? "打開" : "收合"}這條線"`)}${miniHist(id, p, d)}${f ? "" : `<button type="button" class="lclose" data-bfclose="${esc(k)}">收合 MA${p.b} ▴</button>`}</div>`; }).join("");
     // 收合時每條線一列；有預告時預告列放在這條線最上面（亮起的 MA 標籤＋「預告取值」）；點那一條線的整列可以只展開這條線
     const lines = r.pairs.map(p => {
       const R = p.round, pv = r.preview?.[p.b], pre = preLine(id, p, pv, d, true), lk = `${id}|${p.b}`, lop = lineOpen.has(lk);
@@ -1184,6 +1192,31 @@ $("list").addEventListener("keydown", e => {   // 鍵盤：收合時在 MA 標�
   const t = e.target.closest?.("[data-lopen], [data-lclose]"); if (!t || t !== e.target || (e.key !== "Enter" && e.key !== " ")) return;
   e.preventDefault(); kbToggle = true; toggleLine(t.dataset.lopen || t.dataset.lclose, t);
 });
+// 收合時點「📝」：浮出筆記視窗直接寫，自動儲存（跟展開裡的筆記同一份）
+function openNote(id) {
+  const doc = uiDoc(), m = doc.createElement("div"), html = doc.documentElement, locked = html.classList.contains("pp-lock");
+  const name = `${id.split("-")[0]}${/-SWAP$/.test(id) ? " 永續" : ""}`;
+  m.className = "pp-mask ui-ask";
+  m.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="筆記"><div class="ua-t">📝 ${esc(name)} 筆記</div>
+    <textarea class="ua-note" placeholder="記錄進場理由、倉位、想法…" style="width:100%;box-sizing:border-box;min-height:160px;font-size:16px;padding:8px 10px;border-radius:8px;border:1px solid var(--line,#444);background:var(--panel2,#222);color:inherit;resize:vertical"></textarea>
+    <div class="ua-saved" style="font-size:12px;opacity:.7;min-height:16px;margin:4px 0 8px"></div>
+    <div class="ua-b"><button class="pp-btn primary" data-a="1">完成</button></div></div>`;
+  const ta = m.querySelector(".ua-note"), sv = m.querySelector(".ua-saved");
+  ta.value = lsJSON("notes", {})[id] || "";
+  ta.addEventListener("input", () => {
+    const notes = lsJSON("notes", {}), v = ta.value;
+    if (v.trim()) notes[id] = v; else delete notes[id];
+    lsSet("notes", notes);
+    sv.textContent = `已自動儲存 · ${new Date().toLocaleTimeString("zh-TW", { hour12: false, hour: "2-digit", minute: "2-digit" })}`;
+  });
+  const done = () => { ta.blur(); m.remove(); if (!locked) html.classList.remove("pp-lock"); render(); };
+  m.addEventListener("click", e => { if (e.target.closest("[data-a]") || e.target === m) done(); });
+  doc.body.appendChild(m); html.classList.add("pp-lock"); setTimeout(() => ta.focus(), 50);
+}
+$("list").addEventListener("click", e => {
+  const nb = e.target.closest("[data-noteopen]");
+  if (nb) { e.preventDefault(); e.stopPropagation(); openNote(nb.dataset.noteopen); }
+}, true);
 $("list").addEventListener("click", e => {
   // 卡片只有標題列（幣名那一列）能展開／收合；點下面的取值列不展開
   if (e.target.closest("details.row > summary") && !e.target.closest(".rhead")) e.preventDefault();
@@ -1200,12 +1233,23 @@ $("list").addEventListener("click", e => {
   // 整張展開：點各線區塊的標題列，或「📌 我的單…」「○ 等待進場」那一列的字（按鈕除外）＝收合／打開那條線
   const bf = !e.target.closest("button, a, [data-sc], [data-ord], .oinfo, input, select, textarea") && (e.target.closest(".rbody .bline .pbox > h3") || e.target.closest(".rbody .bline .pbox > .pord")) && e.target.closest(".bline[data-bf]");
   if (bf) { e.preventDefault(); const k = bf.dataset.bf; bodyFold.has(k) ? bodyFold.delete(k) : bodyFold.add(k); render(); return; }
+  const bfc = e.target.closest(".rbody [data-bfclose]");
+  if (bfc) { e.preventDefault(); bodyFold.add(bfc.dataset.bfclose); render(); return; }
   const lcb = e.target.closest("summary .lclose[data-lclose]");
   if (lcb) { e.preventDefault(); toggleLine(lcb.dataset.lclose, lcb); return; }
   // 只展開一條線：點區塊標題列，或「📌 我的單…」「○ 等待進場」那一列的字＝收合
   const lrow = (e.target.closest(".ptrig") ? null : e.target.closest("summary .pl[data-lk]")) || (e.target.closest("summary .ldet .pbox > .pord") && e.target.closest(".ldet[data-lk]")) || (e.target.closest("summary .ldet .pbox > h3") && e.target.closest(".ldet[data-lk]"));
   if (lrow && !e.target.closest("button, a, [data-sc], [data-ord], .oinfo, input, select, textarea")) {   // 「📌 我的單」「○ 等待進場」等字也能點（按鈕除外）
     e.preventDefault(); toggleLine(lrow.dataset.lk, lrow); return; }
+  // 點各線區塊（掛單資訊、近 5 次取值…）的空白處＝收合那條線；按鈕、連結、價格數字、📌 我的單不算；
+  // 長按選取文字（複製價格）時不收合；正在改止盈止損設定時不收合
+  const keep = e.target.closest("button, a, [data-sc], [data-ord], [data-ht], [data-hall], [data-act], input, select, textarea, label, b, .num, .mpin, .ptrig, .oset");
+  if (!keep && !editing && !String(window.getSelection?.() || "").trim()) {
+    const ld = e.target.closest("summary .ldet[data-lk]");
+    if (ld && e.target.closest(".ldet .pbox, .ldet .mhist")) { e.preventDefault(); toggleLine(ld.dataset.lk, ld); return; }
+    const bl = e.target.closest(".rbody .bline[data-bf]");
+    if (bl && !bl.classList.contains("folded") && e.target.closest(".bline .pbox, .bline .mhist")) { e.preventDefault(); bodyFold.add(bl.dataset.bf); render(); return; }
+  }
   const h = e.target.closest("[data-ht]");
   if (h) { histTab.set(h.dataset.id, h.dataset.ht); render(); return; }
   onAction(e);
