@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跟趨勢做單，台股適用嗎</title>
+<meta name="claude:search" content="一頁式的說明表格，比較「跟著趨勢做單」的常見做法在加密貨幣與台股上的差別，以及台股回測研究的結果。讀者可以快速看懂哪些觀念通用、台股要注意什麼。版面像精密儀表，鋁灰底、黑字、橘色重點。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111,#eceef0);--mute:light-dark(#5b5f66,#9aa0a8);--line:light-dark(#cfd2d6,#2e3136);--acc:#ff4f00;--ok:light-dark(#1f7a3a,#4cc27a);--no:light-dark(#b3261e,#ff6b5e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Geist","Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1100px;margin:0 auto;padding:28px 16px 48px}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.08;margin:0 0 10px;font-weight:700}
+h2{font-size:22px;margin:40px 0 12px}
+p{margin:0 0 10px;max-width:70ch}
+.lead{font-size:18px}
+.verdict{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:22px 0 8px}
+.verdict div{background:var(--card);border-radius:12px;padding:14px 16px;border-top:4px solid var(--ink)}
+.verdict div.hot{border-top-color:var(--acc)}
+.verdict b{display:block;font-size:17px;margin-bottom:4px}
+.verdict span{color:var(--mute);font-size:15px}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;font-size:15px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:700;background:color-mix(in srgb,var(--ink) 6%,transparent)}
+td:first-child{font-weight:700}
+.y{color:var(--ok);font-weight:700}.n{color:var(--no);font-weight:700}.w{color:var(--acc);font-weight:700}
+.note{color:var(--mute);font-size:14px;margin-top:8px}
+ol{padding-left:1.3em;max-width:72ch}li{margin:6px 0}
+.foot{margin-top:36px;padding:14px 16px;border-left:4px solid var(--acc);background:var(--card);border-radius:0 12px 12px 0;font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7em;white-space:normal;color:var(--mute);font-weight:500}.stack td:first-child{padding-inline-start:12px;font-size:16px}.stack td:first-child::before{display:none}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main>
+  <h1>跟著趨勢做單，台股適用嗎？</h1>
+  <p class="lead">觀念大多相通，但台股的<b>成本、交易時間、做空限制</b>都跟加密貨幣不一樣。我們用台股 2015～2026 年的資料回測過幾種做法，結果是：<b>短線跟趨勢很難贏，長期持有大盤（例如 0050）反而是最難打敗的對手。</b></p>
+
+  <div class="verdict">
+    <div><b>通用的觀念</b><span>看大週期定方向、回檔或突破才進場、停損放在趨勢線外、讓賺錢的單跑。</span></div>
+    <div class="hot"><b>台股最大的差別</b><span>一買一賣成本約 0.4%～0.6%，短線進出很吃虧；只有白天交易、有漲跌停、大多數人只能做多。</span></div>
+    <div><b>回測結論</b><span>日線均線交叉、大盤均線濾網、價格動能在台股都沒有贏過 0050。</span></div>
+  </div>
+
+  <h2>做單觀念對照：加密貨幣 vs 台股</h2>
+  <table class="stack">
+    <thead><tr><th>做單觀念</th><th>加密貨幣</th><th>台股</th><th>台股要注意</th></tr></thead>
+    <tbody>
+      <tr><td>先看大週期定方向</td><td class="y">適用</td><td class="y">適用</td><td>個股大多跟著大盤走，先看加權指數的週線、月線方向。</td></tr>
+      <tr><td>回檔到均線、趨勢線進場</td><td class="y">適用</td><td class="y">適用</td><td>除權息會讓股價跳一段，畫線、算均線要用「還原股價」，不然會看錯。</td></tr>
+      <tr><td>突破整理區間進場</td><td class="y">適用</td><td class="w">要挑股票</td><td>要有成交量配合；小型股容易假突破、被炒作。</td></tr>
+      <tr><td>停損放在趨勢線外</td><td class="y">24 小時都能停損</td><td class="w">只有白天</td><td>隔夜消息會跳空開盤；碰到跌停可能賣不掉，實際虧損會比停損價大。</td></tr>
+      <tr><td>讓賺錢的單跑、不急著出</td><td class="y">適用</td><td class="y">適用</td><td>台股長期上漲的股票集中在少數權值股，太早出場容易錯過。</td></tr>
+      <tr><td>空頭時做空</td><td class="y">合約多空都能做</td><td class="n">不方便</td><td>融券有限制、成本高，大多數人只做多。空頭時比較實際的做法是減碼或空手。</td></tr>
+      <tr><td>交易成本</td><td class="y">約 0.02%～0.1%</td><td class="n">約 0.4%～0.6%</td><td>手續費 0.1425% 買賣各一次（看券商折扣）加證交稅 0.3%（ETF 0.1%）。每週進出幾次，一年光成本就很可觀。</td></tr>
+      <tr><td>槓桿</td><td class="w">合約可以很高</td><td class="y">現股沒有槓桿</td><td>融資、期貨、權證才有槓桿，風險跟成本都更高。</td></tr>
+      <tr><td>長週期動量（過去幾個月漲的續漲）</td><td class="y">有證據</td><td class="w">證據較弱</td><td>研究文獻和我們的回測都顯示，價格動能在台股效果不穩定。</td></tr>
+      <tr><td>月營收動能</td><td>沒有這種資料</td><td class="w">台股特有</td><td>營收持續成長的公司有一些選股效果，但我們的回測近幾年仍輸 0050。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>我們的台股回測結果</h2>
+  <p>資料 2015～2026 年，有扣手續費、證交稅、滑價，並用「前段找規則、後段驗證」的方式，避免只是剛好符合過去。</p>
+  <table class="stack">
+    <thead><tr><th>做法</th><th>結果</th><th>白話說明</th></tr></thead>
+    <tbody>
+      <tr><td>0050 一直抱著（比較基準）</td><td>2015–21 年化 15.3%<br>2022–26 年化 23.3%</td><td>什麼都不做，就是最難打敗的對手。</td></tr>
+      <tr><td>日線均線交叉做多（0050 成分股）</td><td class="n">不及格</td><td>前段找到的最好組合，後段每單平均 0%，還不如隨機進場。</td></tr>
+      <tr><td>0050 ＋ 10 個月均線濾網（跌破就出場）</td><td class="n">不及格</td><td>報酬變少，大跌時也沒少跌：2020 年一個月就跌完，月線來不及反應；之後又常常錯過反彈。</td></tr>
+      <tr><td>營收動能選股</td><td class="w">有效果但輸 0050</td><td>贏過隨機選股，但 2022–26 年化 22.5% 略輸 0050，最大回落 42% 比 0050 的 34% 大。</td></tr>
+      <tr><td>價格動能選股（買近期漲最多的）</td><td class="n">不及格</td><td>連隨機選股都沒贏。</td></tr>
+    </tbody>
+  </table>
+  <p class="note">對照：同樣的方法套在加密貨幣上，只有「日線、看 1／3／12 個月漲跌」的長週期趨勢策略通過驗證；2 小時的均線交叉也是扣完成本就沒有優勢。</p>
+
+  <h2>如果想在台股跟趨勢做單</h2>
+  <ol>
+    <li><b>先看大盤方向</b>，大盤空頭時少做或不做，不要硬做空。</li>
+    <li><b>用週線以上的週期</b>，少進出。台股成本高，短線的小趨勢賺的常常不夠付成本。</li>
+    <li><b>挑有量、有基本面的股票</b>，避開成交量小、容易被炒作的股票。</li>
+    <li><b>停損要預留跳空</b>：部位不要大到一次跌停就受不了。</li>
+    <li><b>先跟 0050 比</b>：自己的方法如果長期贏不了直接買 0050，就不用花那麼多時間看盤。</li>
+  </ol>
+
+  <div class="foot">這是一般交易觀念與歷史回測整理，只供參考，不是投資建議，也不保證獲利；過去的表現不代表未來。投資前請依自己的狀況判斷風險。</div>
+</main>
+</body>
+</html>
