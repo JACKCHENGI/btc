@@ -46,6 +46,14 @@
   table.bt { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
   table.bt td, table.bt th { padding:4px 3px; border-bottom:1px solid var(--line); text-align:right; }
   table.bt td:first-child, table.bt th:first-child { text-align:left; }
+  table.lg { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+  table.lg td, table.lg th { padding:5px 3px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
+  table.lg td:first-child, table.lg th:first-child, table.lg td:last-child, table.lg th:last-child { text-align:left; }
+  table.lg th { color:var(--muted); font-weight:600; }
+  table.lg .tag { font-size:10px; color:var(--muted); border:1px dashed var(--muted); border-radius:999px; padding:0 5px; margin-right:3px; }
+  table.lg .tag.nf { color:var(--warn); border-color:var(--warn); }
+  .pos-up { color:var(--up); } .pos-dn { color:var(--down); }
+  details.box > summary small { font-weight:400; color:var(--muted); font-size:12px; margin-left:6px; }
 </style>
 </head>
 <body>
@@ -84,17 +92,20 @@
     <table class="bt"><tr><th></th><th>年化</th><th>Sharpe</th><th>最大回撤</th></tr>
       <tr><td>趨勢策略 C1</td><td>+31%</td><td>1.07</td><td>27.5%</td></tr>
       <tr><td>14 幣等權持有</td><td>+28%</td><td>0.46</td><td>56%</td></tr>
-      <tr><td>跟取值總覽系統各半</td><td>+29%</td><td>1.65</td><td>18%</td></tr></table>
+</table>
+    <div class="hint">2027-01-02 用沒參與研究的 6 個幣（XLM SUI PEPE TAO HYPE TRUMP）驗證，規則不改：Sharpe 0.54、最大回撤 18%（同波動持有 0.34／54%、等權持有 0.43／95%）；大跌少虧、抓大漲的特性也成立。（原本「跟取值總覽系統各半」那組數字用的是系統的理想成績，已作廢。）</div>
     <table class="bt"><tr><th>每年</th><th>2022</th><th>2023</th><th>2024</th><th>2025</th><th>2026</th></tr>
       <tr><td>C1</td><td>−11%</td><td>+25%</td><td>+87%</td><td>+17%</td><td>0%</td></tr>
       <tr><td>14 幣持有</td><td>−67%</td><td>+113%</td><td>+100%</td><td>−4%</td><td>−32%</td></tr></table>
     <div class="hint warn">⚠ 賺的年份集中在大趨勢（2024），盤整年小賺或持平；主要價值是空頭少虧。保留期只有約 3 年、14 個幣是事後挑的，結果可能偏樂觀。<b>過去的表現不代表未來。</b></div>
   </details>
 
-  <section class="box">
-    <h2>📒 前瞻紀錄 <small id="logInfo"></small></h2>
-    <div class="hint">每天打開這頁時，記下當天的建議部位（存在這支手機）。累積幾個月真實結果後，再決定要不要實際投入。</div>
-  </section>
+  <details class="box" id="logBox">
+    <summary>📒 前瞻紀錄 <small id="logInfo"></small></summary>
+    <div class="hint">打開這頁時記下當天的建議部位（存在這支手機）。隔幾天才打開，會從上次最後一筆的隔天<b>補算</b>到今天（同一套規則、只用每天 08:00 以前的資料）：約 3 個月以內完整；更早的沒有資金費率資料（不知道要不要減半），另外標註；最多補約 8 個月。第一次打開只從今天開始記，不往前補。筆電的 xbot 每天自動記錄、推 Telegram，最完整。</div>
+    <div class="sum" id="logSum"></div>
+    <div id="logList"></div>
+  </details>
 </main>
 <script src="common.js?v=102"></script>
 <script>
@@ -113,7 +124,9 @@ async function loadCoin(c) {
   for (let k = 0; k < 2; k++) { await sleep(150); const b = await getJSON(`${OKX}/market/history-candles?instId=${id}&bar=1Dutc&limit=100&after=${after}`); if (!b.length) break; rows = rows.concat(b); after = +b.at(-1)[0]; }
   const closed = rows.filter(r => r[8] === "1").map(r => ({ ts: +r[0], c: +r[4] })).sort((x, y) => x.ts - y.ts);
   await sleep(150);
-  const f = await getJSON(`${OKX}/public/funding-rate-history?instId=${id}&limit=30`).catch(() => []);
+  // 資金費率：最多讀 3 頁（每頁 100 筆，OKX 大約保留 3 個月），中間沒打開的日子才補算得準
+  let f = await getJSON(`${OKX}/public/funding-rate-history?instId=${id}&limit=100`).catch(() => []);
+  for (let k = 0, last = f; k < 2 && last.length === 100; k++) { await sleep(150); last = await getJSON(`${OKX}/public/funding-rate-history?instId=${id}&limit=100&after=${f.at(-1).fundingTime}`).catch(() => []); f = f.concat(last); }
   return { c, closed, fund: f.map(x => ({ t: +x.fundingTime, r: +(x.realizedRate || x.fundingRate) })) };
 }
 // 用第 i 根（已收盤）日線算：訊號、波動、資金費率是否過熱
@@ -128,12 +141,55 @@ function sig(d, i) {
   return { up, s, sd, f7, hot, ts: C[i].ts };
 }
 function weights(data, back) {   // back=0：今天；1：昨天
-  const xs = data.map(d => ({ c: d.c, x: sig(d, d.closed.length - 1 - back) })).filter(o => o.x);
+  return weightsBy(data, d => d.closed.length - 1 - back);
+}
+const RULE_V = "C1-2026-12-21";   // 規則版本：以後規則改了，補算的紀錄看得出用哪一版
+const weightsAt = (data, ts) => weightsBy(data, d => d.closed.findIndex(x => x.ts === ts));
+function weightsBy(data, idxOf) {
+  const xs = data.map(d => ({ c: d.c, x: sig(d, idxOf(d)) })).filter(o => o.x);
   const N = xs.length, w = {};
   for (const { c, x } of xs) { let v = x.s * (0.25 / Math.sqrt(N)) / x.sd; if (x.hot && v > 0) v /= 2; w[c] = v; }
   const g = Object.values(w).reduce((a, v) => a + Math.abs(v), 0);
   if (g > 2) for (const c in w) w[c] *= 2 / g;
-  return { w, sig: Object.fromEntries(xs.map(o => [o.c, o.x])), ts: xs[0]?.x.ts };
+  return { w, sig: Object.fromEntries(xs.map(o => [o.c, o.x])), ts: xs[0]?.x.ts, nf: xs.some(o => o.x.f7 == null) };
+}
+// 前瞻紀錄：log[ts] ＝ { w, src: "live"（當天打開）｜"fill"（補算）, nf: 沒有資金費率資料, v: 規則版本 }；舊格式只有 w
+const logEnt = v => v && v.w ? v : { w: v || {}, src: "live" };
+function recordLog(data, T0) {
+  const log = lsJSON(LOGK, {}), keys = Object.keys(log).map(Number).sort((a, b) => a - b);
+  if (!T0.ts || log[T0.ts]) return log;
+  if (keys.length) {   // 上次最後一筆的隔天 → 昨天：補算
+    const days = data.find(d => d.c === "BTC")?.closed.map(x => x.ts).filter(t => t > keys.at(-1) && t < T0.ts) || [];
+    for (const t of days) { const W = weightsAt(data, t); log[t] = W.ts === t ? { w: W.w, src: "fill", nf: W.nf, v: RULE_V } : { w: {}, src: "none", v: RULE_V }; }
+  }
+  log[T0.ts] = { w: T0.w, src: "live", nf: T0.nf, v: RULE_V };
+  lsSet(LOGK, log); return log;
+}
+function renderLog() {
+  const log = lsJSON(LOGK, {}), ks = Object.keys(log).map(Number).sort((a, b) => a - b);
+  const nFill = ks.filter(k => logEnt(log[k]).src === "fill").length;
+  $("logInfo").textContent = `已記錄 ${ks.length} 天${nFill ? `（補算 ${nFill} 天）` : ""}`;
+  if (!DATA || !ks.length) { $("logSum").innerHTML = ""; $("logList").innerHTML = ""; return; }
+  const px = {}; for (const d of DATA) px[d.c] = new Map(d.closed.map(x => [x.ts, x.c]));
+  const rows = []; let eq = 0, prev = null;
+  for (const k of ks) {
+    const e = logEnt(log[k]); let r = null;
+    if (prev && e.src !== "none") {   // 照前一天的部位，算到這天收盤的漲跌，扣調整成本（跟 xbot 一樣）
+      let g = 0, ok = true;
+      for (const [c, v] of Object.entries(prev.w)) { if (!v) continue; const a = px[c]?.get(prev.ts), b = px[c]?.get(k); if (a && b) g += v * (b / a - 1); else ok = false; }
+      const cs = new Set([...Object.keys(prev.w), ...Object.keys(e.w)]); let tc = 0; for (const c of cs) tc += Math.abs((e.w[c] || 0) - (prev.w[c] || 0)) * 0.0007;
+      if (ok) { r = g - tc; eq = (1 + eq) * (1 + r) - 1; }
+    }
+    rows.push({ k, e, r }); if (e.src !== "none") prev = { ts: k, w: e.w };
+  }
+  const d0 = new Date(ks[0] + DAYMS + 8 * 3600e3), dd = t => { const x = new Date(t + DAYMS + 8 * 3600e3); return `${x.getUTCMonth() + 1}/${x.getUTCDate()}`; };
+  const z = v => Math.abs(v) < 5e-5 ? 0 : v, cl = v => z(v) > 0 ? "pos-up" : z(v) < 0 ? "pos-dn" : "", sg = v => `${z(v) > 0 ? "+" : z(v) < 0 ? "−" : ""}${Math.abs(z(v) * 100).toFixed(2)}%`;
+  $("logSum").innerHTML = `<div><small>模擬累計（${d0.getUTCFullYear()}/${d0.getUTCMonth() + 1}/${d0.getUTCDate()} 起）</small><b class="${cl(eq)}">${sg(eq)}</b></div><div><small>記錄天數</small><b>${ks.length}</b></div><div><small>補算</small><b>${nFill}</b></div>`;
+  $("logList").innerHTML = `<table class="lg"><tr><th>日期</th><th>做多</th><th>總部位</th><th>當天損益</th><th>備註</th></tr>${rows.slice().reverse().map(({ k, e, r }) => {
+    const on = Object.values(e.w).filter(v => v > 0).length, tot = Object.values(e.w).reduce((a, v) => a + v, 0);
+    const note = [e.src === "fill" && '<span class="tag">補算</span>', e.src === "none" && '<span class="tag nf">資料不足，沒補</span>', e.nf && e.src === "fill" && '<span class="tag nf">沒有資金費率資料</span>', e.v && e.v !== RULE_V && `<span class="tag">規則 ${esc(e.v)}</span>`].filter(Boolean).join("");
+    return `<tr><td>${dd(k)}</td><td>${e.src === "none" ? "–" : on}</td><td>${e.src === "none" ? "–" : (tot * 100).toFixed(1) + "%"}</td><td class="${r == null ? "" : cl(r)}">${r == null ? "–" : sg(r)}</td><td>${note}</td></tr>`; }).join("")}</table>
+    <div class="hint">當天損益＝前一天的建議部位，算到這天 08:00 收盤的漲跌，扣調整成本（每調整 1 倍本金 0.07%）；資金費率沒算。單位是本金的 %。</div>`;
 }
 let DATA = null, T0 = null, T1 = null;
 function render() {
@@ -155,7 +211,7 @@ function render() {
       <span class="pos">${w > 0 ? `做多 ${fmt(w * cap, 0)} U` : "空手"}<small>${w > 0 ? `本金 ${(w * 100).toFixed(1)}%` : ""}</small></span><span class="tr">${lab}</span>
       <span class="sig">${sg}${x.hot ? '<span class="fund">資金費率過熱・減半</span>' : ""}</span>${chg}</div>`;
   }).join("");
-  const log = lsJSON(LOGK, {}); $("logInfo").textContent = `已記錄 ${Object.keys(log).length} 天`;
+  renderLog();
 }
 async function load() {
   $("status").textContent = "讀取 14 個幣的日線與資金費率…";
@@ -163,7 +219,7 @@ async function load() {
     const out = [];
     for (const c of TCOINS) { out.push(await loadCoin(c)); $("status").textContent = `讀取中… ${out.length}／${TCOINS.length}`; }
     DATA = out; T0 = weights(DATA, 0); T1 = weights(DATA, 1);
-    const log = lsJSON(LOGK, {}); if (T0.ts && !log[T0.ts]) { log[T0.ts] = T0.w; lsSet(LOGK, log); }   // 前瞻紀錄：每天記一次
+    recordLog(DATA, T0);   // 前瞻紀錄：每天記一次；中間沒打開的日子補算
     $("status").textContent = `更新：${new Date().toLocaleTimeString("zh-TW", { hour12: false })}・下次更新：明天早上 8:00 後`;
     render();
   } catch (e) { $("status").textContent = `讀取失敗：${e instanceof TypeError ? "無法連線 OKX" : e.message}，稍後重新整理再試。`; }
