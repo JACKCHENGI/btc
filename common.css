@@ -140,6 +140,8 @@ select option:disabled { color:var(--muted); }
 
 /* 前瞻紀錄 */
 .fwd-body { display:flex; flex-direction:column; gap:10px; overflow-y:auto; overscroll-behavior:contain; }
+/* 前瞻紀錄：清單區要能縮、自己捲（原本不縮又擋住往外捲，手機上整個滑不動） */
+.pp-sheet > .fwd-body { flex:1 1 auto; min-height:0; padding-bottom:48px; }
 .fwd-t { width:100%; border-collapse:collapse; font-size:13px; }
 .fwd-t th, .fwd-t td { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; }
 .fwd-t th { color:var(--muted); font-weight:600; }
