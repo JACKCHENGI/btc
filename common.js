@@ -1641,7 +1641,12 @@ const BK = (() => {
     await applyCode(m[1]);
   }
   // 匯入後：把這台原本的「我的單」跟匯入的合併；留下這台的那一單，它固定的止盈止損也用這台的
-  function mergeOrdersIn(curOrders, curDel, curSnap) {
+  function mergeOrdersIn(curOrders, curDel, curSnap, curRes) {
+    try {   // 清除標示時記下的「你的單結果」（ordRes）：兩邊合併，同一單用比較新的
+      const inR = lsJSON("ordRes", {}), R = { ...(curRes || {}) };
+      for (const [k, v] of Object.entries(inR)) if (!R[k] || (v?.at || 0) > (R[k].at || 0)) R[k] = v;
+      if (Object.keys(R).length) lsSet("ordRes", R);
+    } catch {}
     try {
       const { O, D, win } = ordMerge(curOrders, curDel, lsJSON("orders", {}), lsJSON("ordDel", {}));
       lsSet("orders", O); if (Object.keys(D).length) lsSet("ordDel", D);
@@ -1657,11 +1662,11 @@ const BK = (() => {
       const mins = Math.round((Date.now() - obj.t) / 6e4);
       const age = mins < 1 ? "剛剛" : mins < 60 ? `${mins} 分鐘前` : mins < 1440 ? `${Math.round(mins / 60)} 小時前` : `${Math.round(mins / 1440)} 天前`;
       if (!(await uiAsk("🔄 匯入同步資料", `產生時間：${age}${mins >= 30 ? "（有點舊，確認是最新的再匯入）" : ""}\n內容：${summary(obj.d)}\n\n這台裝置的交易對、止盈止損、筆記會被覆蓋。\n「我的單」會合併：兩邊的標示都保留，同一單用比較新的。`, "匯入"))) return;
-      const curOrders = lsJSON("orders", {}), curDel = lsJSON("ordDel", {}), curSnap = lsJSON("planSnap", {});
+      const curOrders = lsJSON("orders", {}), curDel = lsJSON("ordDel", {}), curSnap = lsJSON("planSnap", {}), curRes = lsJSON("ordRes", {});
       for (const k of Object.keys(collect())) if (!LOCAL.has(k)) localStorage.removeItem(k);   // 全部同步項目先清掉（止盈止損沒帶＝都用預設）
       for (const [k, v] of Object.entries(obj.d)) if (typeof v === "string" && !SKIP.has(k) && !LOCAL.has(k) && k !== "planSnapSync") localStorage.setItem(k, v);
       try { if (obj.d.planSnapSync) lsSet("planSnap", { ...lsJSON("planSnap", {}), ...JSON.parse(obj.d.planSnapSync) }); } catch {}   // 已固定的止盈止損：合併（以傳過來的為主）
-      mergeOrdersIn(curOrders, curDel, curSnap);
+      mergeOrdersIn(curOrders, curDel, curSnap, curRes);
       localStorage.removeItem("planSeen");   // 提醒紀錄重新開始，避免匯入後一次跳一堆
       lsSet("bkHash", hash(collect()));
       await uiTell("✅ 已同步", "頁面將重新載入。", "重新載入"); location.reload();
@@ -1760,14 +1765,14 @@ const BK = (() => {
         + (newer ? `\n\n⚠ 這台在備份之後還有操作（最後一次標示我的單：${fmtT(myLast)}）。` : "")
         + `\n\n筆記、止盈止損、交易對等設定會被備份檔覆蓋。\n「我的單」會合併：兩邊的標示都保留，同一單用比較新的。\n前瞻紀錄也會合併，不會變少。`;
       if (!(await uiAsk("📂 用備份檔還原", msg, "還原"))) return;
-      const curOrders = lsJSON("orders", {}), curDel = lsJSON("ordDel", {}), curSnap = lsJSON("planSnap", {});
+      const curOrders = lsJSON("orders", {}), curDel = lsJSON("ordDel", {}), curSnap = lsJSON("planSnap", {}), curRes = lsJSON("ordRes", {});
       const curOrd = lsJSON(FWD_ORD, null), curLog = lsJSON(FWD_KEY, []), curStarts = lsJSON("fwdStarts", null), curBars = lsJSON("fwdBars", null);
       for (const k of Object.keys(collect())) localStorage.removeItem(k);
       for (const [k, v] of Object.entries(obj.data)) if (typeof v === "string" && !SKIP.has(k)) localStorage.setItem(k, v);
       // 前瞻紀錄：合併而不是取代；記錄的週期取兩邊的聯集，開始時間取比較早的
       const bkLog = lsJSON(FWD_KEY, []), bkStarts = lsJSON("fwdStarts", null) || {}, bkBars = lsJSON("fwdBars", null) || [];
       lsSet(FWD_KEY, fwdMerge(curLog, bkLog));
-      mergeOrdersIn(curOrders, curDel, curSnap);
+      mergeOrdersIn(curOrders, curDel, curSnap, curRes);
       const bkOrd = lsJSON(FWD_ORD, null);                 // 掛單標示紀錄：聯集，開始時間取比較早的
       if (curOrd || bkOrd) lsSet(FWD_ORD, { since: Math.min(curOrd?.since ?? Infinity, bkOrd?.since ?? Infinity), k: { ...(bkOrd?.k || {}), ...(curOrd?.k || {}) } });
       const st = { ...bkStarts }; for (const [b, t] of Object.entries(curStarts || {})) st[b] = st[b] ? Math.min(st[b], t) : t;
