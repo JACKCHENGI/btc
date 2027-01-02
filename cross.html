@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>交叉取值總覽</title>
 <script>if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed");</script>
-<link rel="stylesheet" href="common.css?v=53">
+<link rel="stylesheet" href="common.css?v=54">
 <style>
   /* 交叉取值總覽：上方控制列，下方每個交易對一列（共用樣式在 common.css） */
   select, input[type=search] { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 9px; min-width:0; }
@@ -125,6 +125,8 @@
   .mhist { gap:4px; padding:10px 12px; } .mhist h4 { margin:0 0 2px; font-size:13px; color:var(--muted); font-weight:600; }
   .mhist .mh { display:grid; grid-template-columns: 7.2em 1.6em minmax(0,1fr) auto; gap:6px; align-items:center; font-size:12px; padding:3px 0; border-top:1px dashed var(--line); }
   .mhist .mh .num { font-family:var(--mono); font-variant-numeric:tabular-nums; } .mhist .mh .tw2 { color:var(--muted); }
+  button.mpin, button.hpin { font:inherit; background:none; cursor:pointer; }
+  button.hpin:not(.miss) { border:none; padding:0; }
   .mpin.miss, .hpin.miss { color:var(--muted) !important; border-color:var(--muted) !important; border-style:dashed !important; font-weight:400; }
   .hpin.miss { font-size:10px; border:1px dashed; border-radius:999px; padding:0 4px; margin-right:2px; white-space:nowrap; }
   .mhist .mh .mpin { font-size:10px; font-weight:700; color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:0 6px; white-space:nowrap; }
@@ -798,6 +800,33 @@ const bodyFold = new Set();
 // 只展開一條線時：區塊下面列這條線最近 5 次取值；「看全部紀錄」打開完整紀錄表（浮在畫面上的視窗，關掉回原地）
 // 你標示過掛單的取值：mine＝我的單（還標示著、或成交過）；miss＝標示過但沒成交（清除時記下；舊的用系統那一輪沒進場判斷）
 let pinMemo = { t: 0, m: new Map(), r: {} };
+// 點取值清單的「📌」：改你的單實際結果（有成交／碰到沒成交／沒下單），同時寫進前瞻紀錄和 ordRes（會同步到其他裝置）
+function pinFix(id, b, ts) {
+  const k = `${id}|${bar}|${b}|${ts}`, doc = uiDoc(), m = doc.createElement("div"), html = doc.documentElement, locked = html.classList.contains("pp-lock");
+  const cur = pinMemo.m.get(k) || lsJSON("ordRes", {})[k]?.r || "";
+  const name = `${id.split("-")[0]}${/-SWAP$/.test(id) ? " 永續" : ""} ${bar} MA${b}`;
+  m.className = "pp-mask ui-ask";
+  m.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-label="改實際結果"><div class="ua-t">📌 ${esc(name)} ${tw(ts)}</div>
+    <div class="ua-m">你在交易所的這一單，實際結果是？\n（只改你的紀錄和取值清單的標示；系統的取值、回測、成績不變）</div>
+    <div class="ua-b" style="flex-wrap:wrap">${[["fill", "有成交"], ["miss", "碰到沒成交"], ["none", "沒下單"]].map(([v, t]) => `<button class="pp-btn${cur === v || (v === "fill" && /^(tp|sl|exit|fill)$/.test(cur)) ? " primary" : ""}" data-pv="${v}">${t}</button>`).join("")}<button class="pp-btn" data-pv="">取消</button></div></div>`;
+  const done = () => { m.remove(); if (!locked) html.classList.remove("pp-lock"); };
+  m.addEventListener("click", e => {
+    const bt = e.target.closest("[data-pv]");
+    if (!bt) { if (e.target === m) done(); return; }
+    const v = bt.dataset.pv; done(); if (!v) return;
+    const log = lsJSON(FWD_KEY, []), x = log.find(y => y.k === k);
+    if (x) { x.m = v; delete x.mAuto; if (v !== "fill") delete x.mk; if (!x.ord) x.ord = 1; lsSet(FWD_KEY, log); }
+    const OR = lsJSON("ordRes", {}); OR[k] = { r: v, at: Date.now() }; lsSet("ordRes", OR);
+    const O = fwdOrd(); if (!O.k[k]) { O.k[k] = 1; lsSet(FWD_ORD, O); }
+    pinMemo.t = 0; render(); if (histView && !histSheet?.hidden) showHist();
+  });
+  doc.body.appendChild(m); html.classList.add("pp-lock");
+}
+document.addEventListener("click", e => {
+  const pf = e.target.closest("[data-pinfix]"); if (!pf) return;
+  e.preventDefault(); e.stopPropagation();
+  const [id, b, ts] = pf.dataset.pinfix.split("|"); pinFix(id, +b, +ts);
+}, true);
 function pinOf(id, b, R) {
   const O = fwdOrd(), k = `${id}|${bar}|${b}|${R.e.ts}`;
   if (getOrder(id, b, bar)?.ts === R.e.ts) return "mine";
@@ -805,14 +834,15 @@ function pinOf(id, b, R) {
   const res = pinMemo.r[k]?.r || O.res?.[k], m = pinMemo.m.get(k);
   if (!O.k?.[k] && !res) return null;
   if (m === "fill") return "mine";                                   // 前瞻紀錄你自己標的（或按過「我已成交」）優先
-  if (m === "miss" || m === "none" || res === "miss") return "miss";
+  if (m === "miss" || m === "none" || res === "miss" || res === "none") return "miss";
   if (res || O.k[k] === 2) return "mine";
   return R.status === "expired" || R.status === "void" ? "miss" : "mine";   // 舊紀錄：系統那一輪都沒進場，你的單也不會成交
 }
 function miniHist(id, p, d) {
   const rs = [...p.rounds].sort((x, y) => y.e.ts - x.e.ts).slice(0, 5);
   if (!rs.length) return "";
-  const pin = R => ({ mine: '<span class="mpin" title="你標示過掛單">📌 我的單</span>', miss: '<span class="mpin miss" title="你標示過掛單，但沒有成交">📌 沒成交</span>' })[pinOf(id, p.b, R)] || "";
+  const pin = R => { const v = pinOf(id, p.b, R), a = `type="button" data-pinfix="${esc(id)}|${p.b}|${R.e.ts}"`;
+    return v === "mine" ? `<button ${a} class="mpin" title="你標示過掛單（點一下可以改實際結果）">📌 我的單</button>` : v === "miss" ? `<button ${a} class="mpin miss" title="你標示過掛單，但沒有成交（點一下可以改）">📌 沒成交</button>` : ""; };
   return `<div class="box mhist"><h4>MA${p.b} 最近 ${rs.length} 次取值</h4>${rs.map(R => `<div class="mh"><span class="tw2">${tw(R.e.ts)}</span><span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span><span class="num">${fmtS(R.entry, d)}</span><span class="mst">${statusChip(id, R)}</span>${(c => c ? `<span class="mrisk">${c}</span>` : "")(pin(R) + riskChip(R))}</div>`).join("")}
     <button type="button" class="hall" data-hall="${esc(id)}" data-b="${p.b}">看全部紀錄 ›</button></div>`;
 }
@@ -842,7 +872,7 @@ function showHist() {
   histSheet.querySelector(".hbody").innerHTML = `<div class="pp-seg">${[["all", "全部"], ...r.pairs.map(p => [String(p.b), `MA${p.b}`])].map(([v, t]) => `<button data-hvt="${v}" aria-pressed="${ht === v}">${t}</button>`).join("")}</div>
     <div class="pp-note">${esc([...$("bar").options].find(o => o.value === bar)?.textContent || bar)}・共 ${rows.length} 次：止盈 ${st.tp}、止損 ${st.sl}、未進場 ${st.out}${st.void ? `、作廢 ${st.void}` : ""}${st.tp + st.sl ? `・止盈比例 ${Math.round(st.tp / (st.tp + st.sl) * 100)}%` : ""}</div>
     <table class="htab"><colgroup><col style="width:15%"><col style="width:19%"><col style="width:23%"><col style="width:23%"><col style="width:20%"></colgroup><tr><th>時間</th><th>線</th><th>取值</th><th><button class="hpct" data-hvp>${pct ? "止盈／損 %" : "止盈／損"} ⇄</button></th><th style="text-align:right">結果</th></tr>
-    ${rows.map(R => `<tr><td class="tw2">${tw(R.e.ts).replace(" ", "<br>")}</td><td>${({ mine: '<span class="hpin" title="你標示過掛單">📌</span>', miss: '<span class="hpin miss" title="你標示過掛單，但沒有成交">📌沒成交</span>' })[pinOf(id, R.b, R)] || ""}${R.pair} <span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span>${(c => c ? `<span class="hrisk">${c}</span>` : "")(riskChip(R))}</td>
+    ${rows.map(R => `<tr><td class="tw2">${tw(R.e.ts).replace(" ", "<br>")}</td><td>${(v => v === "mine" ? `<button type="button" data-pinfix="${esc(id)}|${R.b}|${R.e.ts}" class="hpin" title="你標示過掛單（點一下可以改實際結果）">📌</button>` : v === "miss" ? `<button type="button" data-pinfix="${esc(id)}|${R.b}|${R.e.ts}" class="hpin miss" title="你標示過掛單，但沒有成交（點一下可以改）">📌沒成交</button>` : "")(pinOf(id, R.b, R))}${R.pair} <span class="${R.long ? "up" : "down"}">${R.long ? "多" : "空"}</span>${(c => c ? `<span class="hrisk">${c}</span>` : "")(riskChip(R))}</td>
       <td class="num">${fmtS(R.entry, d)}</td><td class="num tpsl">${pct ? `<span class="up">＋${(Math.abs(R.tp - R.entry) / R.entry * 100).toFixed(2)}%</span><span class="down">－${(Math.abs(R.sl - R.entry) / R.entry * 100).toFixed(2)}%</span>` : `<span class="up">${fmtS(R.tp, d)}</span><span class="down">${fmtS(R.sl, d)}</span>`}${(t => `<small class="psrc p-${t}">${t}</small>`)(rowSrc(id, R.b, R, snaps))}</td><td style="text-align:right">${statusChip(id, R)}</td></tr>`).join("")}</table>`;
 }   // 整張卡片展開時，收合起來的線（幣|線）
 const lineOpen = new Set();   // 只展開某一條線（幣|線）
